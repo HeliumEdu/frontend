@@ -15,6 +15,7 @@ import 'package:heliumapp/data/models/auth/request/forgot_password_request_model
 import 'package:heliumapp/data/models/auth/login_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/refresh_token_request_model.dart';
 import 'package:heliumapp/data/models/auth/register_request_model.dart';
+import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/domain/repositories/auth_repository.dart';
 import 'package:heliumapp/presentation/bloc/auth/auth_event.dart';
@@ -31,6 +32,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     : super(AuthInitial()) {
     on<RegisterEvent>(_onRegister);
     on<VerifyEmailEvent>(_onVerifyEmail);
+    on<ResendVerificationEvent>(_onResendVerification);
     on<LoginEvent>(_onLogin);
     on<LogoutEvent>(_onLogout);
     on<CheckAuthEvent>(_onCheckAuth);
@@ -42,6 +44,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<ChangePasswordEvent>(_onChangePassword);
     on<ForgotPasswordEvent>(_onForgotPassword);
     on<DeleteAccountEvent>(_onDeleteAccount);
+    on<DeleteExampleScheduleEvent>(_onDeleteExampleSchedule);
   }
 
   Future<void> _onRegister(RegisterEvent event, Emitter<AuthState> emit) async {
@@ -74,7 +77,29 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     try {
       await authRepository.verifyEmail(event.username, event.code);
 
-      emit(AuthEmailVerified());
+      emit(AuthLoggedIn());
+    } on HeliumException catch (e) {
+      // Show friendly message for verification errors (400/404) to avoid revealing user existence
+      if (e.httpStatusCode == 400 || e.httpStatusCode == 404) {
+        emit(AuthError(message: 'That code doesn\'t look right. Please check and try again.'));
+      } else {
+        emit(AuthError(message: e.message));
+      }
+    } catch (e) {
+      emit(AuthError(message: 'An unexpected error occurred: $e'));
+    }
+  }
+
+  Future<void> _onResendVerification(
+      ResendVerificationEvent event,
+      Emitter<AuthState> emit,
+      ) async {
+    emit(AuthLoading());
+
+    try {
+      await authRepository.resendVerificationEmail(event.username);
+
+      emit(AuthVerificationResent());
     } on HeliumException catch (e) {
       emit(AuthError(message: e.message));
     } catch (e) {
@@ -134,7 +159,13 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
       emit(AuthLoggedIn());
     } on HeliumException catch (e) {
-      emit(AuthError(message: e.message));
+      // Check for inactive account error
+      if (e.code == 'account_inactive') {
+        final username = e.details is Map ? e.details['username'] ?? event.username : event.username;
+        emit(AuthAccountInactive(message: e.message, username: username));
+      } else {
+        emit(AuthError(message: e.message, code: e.code, httpStatusCode: e.httpStatusCode));
+      }
     } catch (e) {
       emit(AuthError(message: 'An unexpected error occurred: $e'));
     }
@@ -241,6 +272,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     try {
       await authRepository.updateUserSettings(event.request);
       final UserModel user = await authRepository.getUser();
+      await dioClient.saveSettings(user.settings);
 
       emit(AuthProfileUpdated(user: user));
     } on HeliumException catch (e) {
@@ -307,6 +339,26 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       emit(AuthError(message: e.message, code: e.code));
     } on HeliumException catch (e) {
       emit(AuthError(message: e.message, code: e.code));
+    } catch (e) {
+      emit(AuthError(message: 'An unexpected error occurred: $e'));
+    }
+  }
+
+  Future<void> _onDeleteExampleSchedule(
+    DeleteExampleScheduleEvent event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(AuthLoading());
+
+    try {
+      await authRepository.deleteExampleSchedule();
+      await authRepository.updateUserSettings(
+        UpdateSettingsRequestModel(showGettingStarted: false),
+      );
+
+      emit(AuthExampleScheduleDeleted());
+    } on HeliumException catch (e) {
+      emit(AuthError(message: e.message));
     } catch (e) {
       emit(AuthError(message: 'An unexpected error occurred: $e'));
     }

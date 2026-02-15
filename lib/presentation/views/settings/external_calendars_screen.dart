@@ -8,7 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:heliumapp/config/app_routes.dart';
+import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/route_args.dart';
 import 'package:heliumapp/data/models/planner/external_calendar_model.dart';
@@ -35,23 +35,21 @@ import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 
 /// Shows as a dialog on desktop, or navigates on mobile.
-void showExternalCalendars(BuildContext context) {
-  final externalCalendarBloc = context.read<ExternalCalendarBloc>();
+void showExternalCalendars(
+  BuildContext context, {
+  required ExternalCalendarBloc externalCalendarBloc,
+}) {
+  final args = ExternalCalendarsArgs(
+    externalCalendarBloc: externalCalendarBloc,
+  );
 
   if (Responsive.isMobile(context)) {
-    context.push(
-      AppRoutes.externalCalendarsScreen,
-      extra: ExternalCalendarsArgs(externalCalendarBloc: externalCalendarBloc),
-    );
+    context.push(AppRoute.externalCalendarsScreen, extra: args);
   } else {
     showScreenAsDialog(
       context,
       child: const ExternalCalendarsScreen(),
-      providers: [
-        BlocProvider<ExternalCalendarBloc>.value(
-          value: externalCalendarBloc,
-        ),
-      ],
+      extra: args,
       width: AppConstants.leftPanelDialogWidth,
       alignment: Alignment.centerLeft,
       insetPadding: const EdgeInsets.all(0),
@@ -126,14 +124,14 @@ class _ExternalCalendarsProvidedScreenState
           if (state is ExternalCalendarsFetched) {
             _populateInitialStateData(state);
           } else if (state is ExternalCalendarCreated) {
-            showSnackBar(context, 'External calendar saved');
+            showSnackBar(context, 'External calendar created');
 
             setState(() {
               _externalCalendars.add(state.externalCalendar);
               Sort.byTitle(_externalCalendars);
             });
           } else if (state is ExternalCalendarUpdated) {
-            showSnackBar(context, 'External calendar saved');
+            // No snackbar on updates
 
             setState(() {
               _externalCalendars[_externalCalendars.indexWhere(

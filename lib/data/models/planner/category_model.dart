@@ -18,31 +18,33 @@ class CategoryModel extends BaseTitledModel {
   final double? overallGrade;
   final double? gradeByWeight;
   final double? trend;
-  final int? numHomeworkGraded;
+  final int? numHomework;
 
   CategoryModel({
     required super.id,
     required super.title,
+    super.shownOnCalendar,
     required this.color,
     required this.course,
     required this.weight,
     this.overallGrade,
     this.gradeByWeight,
     this.trend,
-    this.numHomeworkGraded,
+    this.numHomework,
   });
 
   factory CategoryModel.fromJson(Map<String, dynamic> json) {
     return CategoryModel(
       id: json['id'],
       title: json['title'],
+      shownOnCalendar: json['shown_on_calendar'],
       color: HeliumColors.hexToColor(json['color']),
       course: json['course'],
       weight: HeliumConversion.toDouble(json['weight'])!,
       overallGrade: HeliumConversion.toDouble(json['overall_grade']),
       gradeByWeight: HeliumConversion.toDouble(json['grade_by_weight']),
       trend: HeliumConversion.toDouble(json['trend']),
-      numHomeworkGraded: json['num_homework_graded'],
+      numHomework: HeliumConversion.toInt(json['num_homework']),
     );
   }
 
@@ -56,7 +58,7 @@ class CategoryModel extends BaseTitledModel {
       'overall_grade': overallGrade,
       'grade_by_weight': gradeByWeight,
       'trend': trend,
-      'num_homework_graded': numHomeworkGraded,
+      'num_homework': numHomework,
     };
   }
 }

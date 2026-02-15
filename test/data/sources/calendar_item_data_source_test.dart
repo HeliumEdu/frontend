@@ -53,8 +53,9 @@ void main() {
 
   tearDownAll(() {
     // Restore default debounce duration
-    CalendarItemDataSource.filterDebounceDuration =
-        const Duration(milliseconds: 16);
+    CalendarItemDataSource.filterDebounceDuration = const Duration(
+      milliseconds: 16,
+    );
   });
 
   setUp(() async {
@@ -64,25 +65,34 @@ void main() {
     mockExternalCalendarRepository = MockExternalCalendarRepository();
 
     // Default mocks for handleLoadMore
-    when(() => mockHomeworkRepository.getHomeworks(
-          from: any(named: 'from'),
-          to: any(named: 'to'),
-          shownOnCalendar: any(named: 'shownOnCalendar'),
-        )).thenAnswer((_) async => []);
-    when(() => mockEventRepository.getEvents(
-          from: any(named: 'from'),
-          to: any(named: 'to'),
-        )).thenAnswer((_) async => []);
-    when(() => mockCourseScheduleRepository.getCourseScheduleEvents(
-          from: any(named: 'from'),
-          to: any(named: 'to'),
-          shownOnCalendar: any(named: 'shownOnCalendar'),
-        )).thenAnswer((_) async => []);
-    when(() => mockExternalCalendarRepository.getExternalCalendarEvents(
-          from: any(named: 'from'),
-          to: any(named: 'to'),
-          shownOnCalendar: any(named: 'shownOnCalendar'),
-        )).thenAnswer((_) async => []);
+    when(
+      () => mockHomeworkRepository.getHomeworks(
+        from: any(named: 'from'),
+        to: any(named: 'to'),
+        shownOnCalendar: any(named: 'shownOnCalendar'),
+      ),
+    ).thenAnswer((_) async => []);
+    when(
+      () => mockEventRepository.getEvents(
+        from: any(named: 'from'),
+        to: any(named: 'to'),
+      ),
+    ).thenAnswer((_) async => []);
+    when(
+      () => mockCourseScheduleRepository.getCourseScheduleEvents(
+        courses: any(named: 'courses'),
+        from: any(named: 'from'),
+        to: any(named: 'to'),
+        shownOnCalendar: any(named: 'shownOnCalendar'),
+      ),
+    ).thenAnswer((_) async => []);
+    when(
+      () => mockExternalCalendarRepository.getExternalCalendarEvents(
+        from: any(named: 'from'),
+        to: any(named: 'to'),
+        shownOnCalendar: any(named: 'shownOnCalendar'),
+      ),
+    ).thenAnswer((_) async => []);
 
     userSettings = UserSettingsModel(
       timeZone: tz.getLocation('America/Los_Angeles'),
@@ -91,6 +101,7 @@ void main() {
       weekStartsOn: 0,
       allDayOffset: 0,
       whatsNewVersionSeen: 0,
+      showGettingStarted: false,
       eventsColor: const Color(0xFF4CAF50),
       materialColor: const Color(0xFF2196F3),
       gradeColor: const Color(0xFFF44336),
@@ -178,15 +189,28 @@ void main() {
 
       test('getStartTime returns DateTime with priority adjustment', () {
         final startTime = dataSource.getStartTime(0);
-        // Homework has priority 0, so gets 3 seconds subtracted
-        expect(startTime, DateTime.parse('2025-01-15T10:00:00Z').subtract(const Duration(seconds: 3)));
+        // Homework: (3-0)*1000 + (100-0) = 3100 seconds subtracted
+        expect(
+          startTime,
+          DateTime.parse(
+            '2025-01-15T10:00:00Z',
+          ).subtract(const Duration(seconds: 3100)),
+        );
       });
 
-      test('getEndTime returns DateTime with priority adjustment for non-allDay events', () {
-        final endTime = dataSource.getEndTime(0);
-        // Homework has priority 0, so gets 3 minutes subtracted
-        expect(endTime, DateTime.parse('2025-01-15T11:00:00Z').subtract(const Duration(minutes: 3)));
-      });
+      test(
+        'getEndTime returns DateTime with priority adjustment for non-allDay events',
+        () {
+          final endTime = dataSource.getEndTime(0);
+          // Homework: baseMin=3, posMin=1.667, total=4.667 → 4min 40sec
+          expect(
+            endTime,
+            DateTime.parse(
+              '2025-01-15T11:00:00Z',
+            ).subtract(const Duration(minutes: 4, seconds: 40)),
+          );
+        },
+      );
 
       test('getEndTime subtracts 1 day for allDay events', () {
         final allDayHomework = _createHomeworkModel(
@@ -233,8 +257,7 @@ void main() {
 
       setUp(() {
         course = _createCourseModel(id: 1, color: const Color(0xFFFF5722));
-        category =
-            _createCategoryModel(id: 1, color: const Color(0xFF9C27B0));
+        category = _createCategoryModel(id: 1, color: const Color(0xFF9C27B0));
 
         dataSource.courses = [course];
         dataSource.categoriesMap = {1: category};
@@ -246,8 +269,7 @@ void main() {
         expect(color, userSettings.eventsColor);
       });
 
-      test('returns category color for HomeworkModel when colorByCategory',
-          () {
+      test('returns category color for HomeworkModel when colorByCategory', () {
         final colorByCategorySettings = UserSettingsModel(
           timeZone: tz.getLocation('America/Los_Angeles'),
           defaultView: 0,
@@ -255,6 +277,7 @@ void main() {
           weekStartsOn: 0,
           allDayOffset: 0,
           whatsNewVersionSeen: 0,
+          showGettingStarted: false,
           eventsColor: const Color(0xFF4CAF50),
           materialColor: const Color(0xFF2196F3),
           gradeColor: const Color(0xFFF44336),
@@ -275,25 +298,21 @@ void main() {
         colorByCategoryDataSource.courses = [course];
         colorByCategoryDataSource.categoriesMap = {1: category};
 
-        final homework = _createHomeworkModel(
-          courseId: 1,
-          categoryId: 1,
-        );
+        final homework = _createHomeworkModel(courseId: 1, categoryId: 1);
 
         final color = colorByCategoryDataSource.getColorForItem(homework);
         expect(color, category.color);
       });
 
-      test('returns course color for HomeworkModel when not colorByCategory',
-          () {
-        final homework = _createHomeworkModel(
-          courseId: 1,
-          categoryId: 1,
-        );
+      test(
+        'returns course color for HomeworkModel when not colorByCategory',
+        () {
+          final homework = _createHomeworkModel(courseId: 1, categoryId: 1);
 
-        final color = dataSource.getColorForItem(homework);
-        expect(color, course.color);
-      });
+          final color = dataSource.getColorForItem(homework);
+          expect(color, course.color);
+        },
+      );
 
       test('returns item color for CourseScheduleEventModel', () {
         final scheduleEvent = _createCourseScheduleEventModel(
@@ -370,18 +389,12 @@ void main() {
       });
 
       test('filters by multiple selected courses', () {
-        dataSource.setFilteredCourses({
-          1: true,
-          2: true,
-        });
+        dataSource.setFilteredCourses({1: true, 2: true});
         expect(dataSource.filteredHomeworks, hasLength(3));
       });
 
       test('filters out when course not selected', () {
-        dataSource.setFilteredCourses({
-          1: true,
-          2: false,
-        });
+        dataSource.setFilteredCourses({1: true, 2: false});
         final filtered = dataSource.filteredHomeworks;
 
         expect(filtered, hasLength(2));
@@ -397,10 +410,14 @@ void main() {
       });
 
       test('filters CourseScheduleEventModels by course', () {
-        final scheduleEvent1 =
-            _createCourseScheduleEventModel(id: 10, ownerId: '1');
-        final scheduleEvent2 =
-            _createCourseScheduleEventModel(id: 11, ownerId: '2');
+        final scheduleEvent1 = _createCourseScheduleEventModel(
+          id: 10,
+          ownerId: '1',
+        );
+        final scheduleEvent2 = _createCourseScheduleEventModel(
+          id: 11,
+          ownerId: '2',
+        );
         dataSource.addCalendarItem(scheduleEvent1);
         dataSource.addCalendarItem(scheduleEvent2);
 
@@ -408,8 +425,10 @@ void main() {
         dataSource.setFilterTypes(['Class Schedules']);
 
         expect(dataSource.appointments, hasLength(1));
-        expect((dataSource.appointments![0] as CourseScheduleEventModel).ownerId,
-            '1');
+        expect(
+          (dataSource.appointments![0] as CourseScheduleEventModel).ownerId,
+          '1',
+        );
       });
     });
 
@@ -864,10 +883,7 @@ void main() {
         dataSource.setCompletedOverride(1, true);
         final overrides = dataSource.completedOverrides;
 
-        expect(
-          () => overrides[2] = true,
-          throwsUnsupportedError,
-        );
+        expect(() => overrides[2] = true, throwsUnsupportedError);
       });
     });
 
@@ -884,7 +900,11 @@ void main() {
       });
 
       test('setTimeOverride stores override', () {
-        dataSource.setTimeOverride(1, '2025-01-16T14:00:00Z', '2025-01-16T15:00:00Z');
+        dataSource.setTimeOverride(
+          1,
+          '2025-01-16T14:00:00Z',
+          '2025-01-16T15:00:00Z',
+        );
 
         final override = dataSource.getTimeOverride(1);
         expect(override, isNotNull);
@@ -897,30 +917,56 @@ void main() {
       });
 
       test('clearTimeOverride removes override', () {
-        dataSource.setTimeOverride(1, '2025-01-16T14:00:00Z', '2025-01-16T15:00:00Z');
+        dataSource.setTimeOverride(
+          1,
+          '2025-01-16T14:00:00Z',
+          '2025-01-16T15:00:00Z',
+        );
         dataSource.clearTimeOverride(1);
 
         expect(dataSource.getTimeOverride(1), isNull);
       });
 
       test('getStartTime uses override when present', () {
-        dataSource.setTimeOverride(1, '2025-01-20T09:00:00Z', '2025-01-20T10:00:00Z');
+        dataSource.setTimeOverride(
+          1,
+          '2025-01-20T09:00:00Z',
+          '2025-01-20T10:00:00Z',
+        );
 
         final startTime = dataSource.getStartTime(0);
-        // Start time should be based on override, minus priority adjustment (3 seconds for homework)
-        expect(startTime, DateTime.parse('2025-01-20T09:00:00Z').subtract(const Duration(seconds: 3)));
+        // Start time: override - 3100 seconds (homework priority + position)
+        expect(
+          startTime,
+          DateTime.parse(
+            '2025-01-20T09:00:00Z',
+          ).subtract(const Duration(seconds: 3100)),
+        );
       });
 
       test('getEndTime uses override when present', () {
-        dataSource.setTimeOverride(1, '2025-01-20T09:00:00Z', '2025-01-20T10:00:00Z');
+        dataSource.setTimeOverride(
+          1,
+          '2025-01-20T09:00:00Z',
+          '2025-01-20T10:00:00Z',
+        );
 
         final endTime = dataSource.getEndTime(0);
-        // End time should be based on override, minus priority adjustment (3 minutes for homework)
-        expect(endTime, DateTime.parse('2025-01-20T10:00:00Z').subtract(const Duration(minutes: 3)));
+        // End time: override - 4min 40sec (homework)
+        expect(
+          endTime,
+          DateTime.parse(
+            '2025-01-20T10:00:00Z',
+          ).subtract(const Duration(minutes: 4, seconds: 40)),
+        );
       });
 
       test('updateCalendarItem clears time override', () {
-        dataSource.setTimeOverride(1, '2025-01-20T09:00:00Z', '2025-01-20T10:00:00Z');
+        dataSource.setTimeOverride(
+          1,
+          '2025-01-20T09:00:00Z',
+          '2025-01-20T10:00:00Z',
+        );
         expect(dataSource.getTimeOverride(1), isNotNull);
 
         final updated = _createHomeworkModel(
@@ -941,7 +987,11 @@ void main() {
         );
         dataSource.addCalendarItem(event);
 
-        dataSource.setTimeOverride(2, '2025-01-18T16:00:00Z', '2025-01-18T17:00:00Z');
+        dataSource.setTimeOverride(
+          2,
+          '2025-01-18T16:00:00Z',
+          '2025-01-18T17:00:00Z',
+        );
 
         final override = dataSource.getTimeOverride(2);
         expect(override, isNotNull);
@@ -950,7 +1000,7 @@ void main() {
     });
 
     group('priority-based time adjustments', () {
-      test('homework gets 3 seconds subtracted from start time', () {
+      test('homework gets 3100 seconds subtracted from start time', () {
         final homework = _createHomeworkModel(
           id: 1,
           start: DateTime.parse('2025-01-15T10:00:00Z'),
@@ -959,18 +1009,30 @@ void main() {
         dataSource.addCalendarItem(homework);
 
         final startTime = dataSource.getStartTime(0);
-        expect(startTime, DateTime.parse('2025-01-15T10:00:00Z').subtract(const Duration(seconds: 3)));
+        // Homework: (3-0)*1000 + (100-0) = 3100 seconds
+        expect(
+          startTime,
+          DateTime.parse(
+            '2025-01-15T10:00:00Z',
+          ).subtract(const Duration(seconds: 3100)),
+        );
       });
 
-      test('course schedule gets 2 seconds subtracted from start time', () {
+      test('course schedule gets 2100 seconds subtracted from start time', () {
         final schedule = _createCourseScheduleEventModel(id: 1);
         dataSource.addCalendarItem(schedule);
 
         final startTime = dataSource.getStartTime(0);
-        expect(startTime, DateTime.parse('2025-01-15T10:00:00Z').subtract(const Duration(seconds: 2)));
+        // CourseSchedule: (3-1)*1000 + (100-0) = 2100 seconds
+        expect(
+          startTime,
+          DateTime.parse(
+            '2025-01-15T10:00:00Z',
+          ).subtract(const Duration(seconds: 2100)),
+        );
       });
 
-      test('event gets 1 second subtracted from start time', () {
+      test('event gets 1100 seconds subtracted from start time', () {
         final event = _createEventModel(
           id: 1,
           start: DateTime.parse('2025-01-15T10:00:00Z'),
@@ -979,15 +1041,25 @@ void main() {
         dataSource.addCalendarItem(event);
 
         final startTime = dataSource.getStartTime(0);
-        expect(startTime, DateTime.parse('2025-01-15T10:00:00Z').subtract(const Duration(seconds: 1)));
+        // Event: (3-2)*1000 + (100-0) = 1100 seconds
+        expect(
+          startTime,
+          DateTime.parse(
+            '2025-01-15T10:00:00Z',
+          ).subtract(const Duration(seconds: 1100)),
+        );
       });
 
-      test('external event gets 0 seconds subtracted from start time', () {
+      test('external event gets 100 seconds subtracted from start time', () {
         final external = _createExternalCalendarEventModel(id: 1);
         dataSource.addCalendarItem(external);
 
         final startTime = dataSource.getStartTime(0);
-        expect(startTime, DateTime.parse('2025-01-15T10:00:00Z'));
+        // External: (3-3)*1000 + (100-0) = 100 seconds
+        expect(
+          startTime,
+          DateTime.parse('2025-01-15T10:00:00Z').subtract(const Duration(seconds: 100)),
+        );
       });
 
       test('all-day events do not get seconds subtracted from start time', () {
@@ -1004,7 +1076,7 @@ void main() {
         expect(startTime, DateTime.parse('2025-01-15T00:00:00Z'));
       });
 
-      test('homework gets 3 minutes subtracted from end time', () {
+      test('homework gets 4min 40sec subtracted from end time', () {
         final homework = _createHomeworkModel(
           id: 1,
           start: DateTime.parse('2025-01-15T10:00:00Z'),
@@ -1013,10 +1085,16 @@ void main() {
         dataSource.addCalendarItem(homework);
 
         final endTime = dataSource.getEndTime(0);
-        expect(endTime, DateTime.parse('2025-01-15T11:00:00Z').subtract(const Duration(minutes: 3)));
+        // Homework: 3 + (100/60) = 4.667 → 4min 40sec
+        expect(
+          endTime,
+          DateTime.parse(
+            '2025-01-15T11:00:00Z',
+          ).subtract(const Duration(minutes: 4, seconds: 40)),
+        );
       });
 
-      test('event gets 1 minute subtracted from end time', () {
+      test('event gets 2min 40sec subtracted from end time', () {
         final event = _createEventModel(
           id: 1,
           start: DateTime.parse('2025-01-15T10:00:00Z'),
@@ -1025,30 +1103,43 @@ void main() {
         dataSource.addCalendarItem(event);
 
         final endTime = dataSource.getEndTime(0);
-        expect(endTime, DateTime.parse('2025-01-15T11:00:00Z').subtract(const Duration(minutes: 1)));
+        // Event: 1 + (100/60) = 2.667 → 2min 40sec
+        expect(
+          endTime,
+          DateTime.parse(
+            '2025-01-15T11:00:00Z',
+          ).subtract(const Duration(minutes: 2, seconds: 40)),
+        );
       });
 
-      test('priority adjustments ensure homework sorts before event at same time', () {
-        final event = _createEventModel(
-          id: 1,
-          start: DateTime.parse('2025-01-15T10:00:00Z'),
-          end: DateTime.parse('2025-01-15T11:00:00Z'),
-        );
-        final homework = _createHomeworkModel(
-          id: 2,
-          start: DateTime.parse('2025-01-15T10:00:00Z'),
-          end: DateTime.parse('2025-01-15T11:00:00Z'),
-        );
-        dataSource.addCalendarItem(event);
-        dataSource.addCalendarItem(homework);
+      test(
+        'priority adjustments ensure homework sorts before event at same time',
+        () {
+          final event = _createEventModel(
+            id: 1,
+            start: DateTime.parse('2025-01-15T10:00:00Z'),
+            end: DateTime.parse('2025-01-15T11:00:00Z'),
+          );
+          final homework = _createHomeworkModel(
+            id: 2,
+            start: DateTime.parse('2025-01-15T10:00:00Z'),
+            end: DateTime.parse('2025-01-15T11:00:00Z'),
+          );
+          dataSource.addCalendarItem(event);
+          dataSource.addCalendarItem(homework);
 
-        // Homework (priority 0) gets -3 seconds, Event (priority 2) gets -1 second
-        // So homework's adjusted start is earlier and should sort first
-        final homeworkAdjustedStart = DateTime.parse('2025-01-15T10:00:00Z').subtract(const Duration(seconds: 3));
-        final eventAdjustedStart = DateTime.parse('2025-01-15T10:00:00Z').subtract(const Duration(seconds: 1));
+          // Homework (priority 0) gets -3 seconds, Event (priority 2) gets -1 second
+          // So homework's adjusted start is earlier and should sort first
+          final homeworkAdjustedStart = DateTime.parse(
+            '2025-01-15T10:00:00Z',
+          ).subtract(const Duration(seconds: 3));
+          final eventAdjustedStart = DateTime.parse(
+            '2025-01-15T10:00:00Z',
+          ).subtract(const Duration(seconds: 1));
 
-        expect(homeworkAdjustedStart.isBefore(eventAdjustedStart), isTrue);
-      });
+          expect(homeworkAdjustedStart.isBefore(eventAdjustedStart), isTrue);
+        },
+      );
     });
 
     group('clearFilters', () {
@@ -1088,25 +1179,34 @@ void main() {
         reset(mockExternalCalendarRepository);
 
         // Re-setup default mocks
-        when(() => mockHomeworkRepository.getHomeworks(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            )).thenAnswer((_) async => []);
-        when(() => mockEventRepository.getEvents(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-            )).thenAnswer((_) async => []);
-        when(() => mockCourseScheduleRepository.getCourseScheduleEvents(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            )).thenAnswer((_) async => []);
-        when(() => mockExternalCalendarRepository.getExternalCalendarEvents(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            )).thenAnswer((_) async => []);
+        when(
+          () => mockHomeworkRepository.getHomeworks(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        ).thenAnswer((_) async => []);
+        when(
+          () => mockEventRepository.getEvents(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+          ),
+        ).thenAnswer((_) async => []);
+        when(
+          () => mockCourseScheduleRepository.getCourseScheduleEvents(
+            courses: any(named: 'courses'),
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        ).thenAnswer((_) async => []);
+        when(
+          () => mockExternalCalendarRepository.getExternalCalendarEvents(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        ).thenAnswer((_) async => []);
 
         // Create a fresh data source without the pre-loaded cache
         freshDataSource = CalendarItemDataSource(
@@ -1141,25 +1241,34 @@ void main() {
         reset(mockCourseScheduleRepository);
         reset(mockExternalCalendarRepository);
 
-        when(() => mockHomeworkRepository.getHomeworks(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            )).thenAnswer((_) async => []);
-        when(() => mockEventRepository.getEvents(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-            )).thenAnswer((_) async => []);
-        when(() => mockCourseScheduleRepository.getCourseScheduleEvents(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            )).thenAnswer((_) async => []);
-        when(() => mockExternalCalendarRepository.getExternalCalendarEvents(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            )).thenAnswer((_) async => []);
+        when(
+          () => mockHomeworkRepository.getHomeworks(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        ).thenAnswer((_) async => []);
+        when(
+          () => mockEventRepository.getEvents(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+          ),
+        ).thenAnswer((_) async => []);
+        when(
+          () => mockCourseScheduleRepository.getCourseScheduleEvents(
+            courses: any(named: 'courses'),
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        ).thenAnswer((_) async => []);
+        when(
+          () => mockExternalCalendarRepository.getExternalCalendarEvents(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        ).thenAnswer((_) async => []);
 
         // Same range should use cache
         await freshDataSource.handleLoadMore(
@@ -1167,11 +1276,13 @@ void main() {
           DateTime(2025, 1, 31),
         );
 
-        verifyNever(() => mockHomeworkRepository.getHomeworks(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            ));
+        verifyNever(
+          () => mockHomeworkRepository.getHomeworks(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        );
       });
 
       test('fetches for different date ranges', () async {
@@ -1186,11 +1297,13 @@ void main() {
           DateTime(2025, 2, 28),
         );
 
-        verify(() => mockHomeworkRepository.getHomeworks(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            )).called(2);
+        verify(
+          () => mockHomeworkRepository.getHomeworks(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        ).called(2);
       });
 
       test('fetches calendar items from all repositories', () async {
@@ -1199,25 +1312,34 @@ void main() {
         final scheduleEvent = _createCourseScheduleEventModel(id: 102);
         final externalEvent = _createExternalCalendarEventModel(id: 103);
 
-        when(() => mockHomeworkRepository.getHomeworks(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            )).thenAnswer((_) async => [homework]);
-        when(() => mockEventRepository.getEvents(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-            )).thenAnswer((_) async => [event]);
-        when(() => mockCourseScheduleRepository.getCourseScheduleEvents(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            )).thenAnswer((_) async => [scheduleEvent]);
-        when(() => mockExternalCalendarRepository.getExternalCalendarEvents(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            )).thenAnswer((_) async => [externalEvent]);
+        when(
+          () => mockHomeworkRepository.getHomeworks(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        ).thenAnswer((_) async => [homework]);
+        when(
+          () => mockEventRepository.getEvents(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+          ),
+        ).thenAnswer((_) async => [event]);
+        when(
+          () => mockCourseScheduleRepository.getCourseScheduleEvents(
+            courses: any(named: 'courses'),
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        ).thenAnswer((_) async => [scheduleEvent]);
+        when(
+          () => mockExternalCalendarRepository.getExternalCalendarEvents(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        ).thenAnswer((_) async => [externalEvent]);
 
         await freshDataSource.handleLoadMore(
           DateTime(2025, 1, 1),
@@ -1231,11 +1353,13 @@ void main() {
       test('deduplicates items across overlapping date ranges', () async {
         final homework = _createHomeworkModel(id: 100);
 
-        when(() => mockHomeworkRepository.getHomeworks(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: any(named: 'shownOnCalendar'),
-            )).thenAnswer((_) async => [homework]);
+        when(
+          () => mockHomeworkRepository.getHomeworks(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: any(named: 'shownOnCalendar'),
+          ),
+        ).thenAnswer((_) async => [homework]);
 
         // Load two different ranges that both return the same item
         await freshDataSource.handleLoadMore(
@@ -1257,13 +1381,14 @@ void main() {
           DateTime(2025, 1, 31),
         );
 
-        verify(() => mockHomeworkRepository.getHomeworks(
-              from: any(named: 'from'),
-              to: any(named: 'to'),
-              shownOnCalendar: true,
-            )).called(1);
+        verify(
+          () => mockHomeworkRepository.getHomeworks(
+            from: any(named: 'from'),
+            to: any(named: 'to'),
+            shownOnCalendar: true,
+          ),
+        ).called(1);
       });
-
     });
 
     group('typed getters', () {
@@ -1283,23 +1408,31 @@ void main() {
         expect(dataSource.allEvents, hasLength(2));
       });
 
-      test('allCourseScheduleEvents returns only CourseScheduleEventModels',
-          () {
-        dataSource.addCalendarItem(_createCourseScheduleEventModel(id: 107));
-        dataSource.addCalendarItem(_createEventModel(id: 108));
-        dataSource.addCalendarItem(_createCourseScheduleEventModel(id: 109));
+      test(
+        'allCourseScheduleEvents returns only CourseScheduleEventModels',
+        () {
+          dataSource.addCalendarItem(_createCourseScheduleEventModel(id: 107));
+          dataSource.addCalendarItem(_createEventModel(id: 108));
+          dataSource.addCalendarItem(_createCourseScheduleEventModel(id: 109));
 
-        expect(dataSource.allCourseScheduleEvents, hasLength(2));
-      });
+          expect(dataSource.allCourseScheduleEvents, hasLength(2));
+        },
+      );
 
-      test('allExternalCalendarEvents returns only ExternalCalendarEventModels',
-          () {
-        dataSource.addCalendarItem(_createExternalCalendarEventModel(id: 110));
-        dataSource.addCalendarItem(_createEventModel(id: 111));
-        dataSource.addCalendarItem(_createExternalCalendarEventModel(id: 112));
+      test(
+        'allExternalCalendarEvents returns only ExternalCalendarEventModels',
+        () {
+          dataSource.addCalendarItem(
+            _createExternalCalendarEventModel(id: 110),
+          );
+          dataSource.addCalendarItem(_createEventModel(id: 111));
+          dataSource.addCalendarItem(
+            _createExternalCalendarEventModel(id: 112),
+          );
 
-        expect(dataSource.allExternalCalendarEvents, hasLength(2));
-      });
+          expect(dataSource.allExternalCalendarEvents, hasLength(2));
+        },
+      );
     });
 
     group('convertAppointmentToObject', () {
@@ -1324,10 +1457,7 @@ void main() {
           endTime: DateTime.now(),
         );
 
-        final result = dataSource.convertAppointmentToObject(
-          null,
-          appointment,
-        );
+        final result = dataSource.convertAppointmentToObject(null, appointment);
 
         expect(result, isNull);
       });

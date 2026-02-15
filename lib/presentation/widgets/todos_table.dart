@@ -16,7 +16,6 @@ import 'package:heliumapp/presentation/views/calendar/todos_table_controller.dar
 import 'package:heliumapp/presentation/widgets/category_title_label.dart';
 import 'package:heliumapp/presentation/widgets/course_title_label.dart';
 import 'package:heliumapp/presentation/widgets/drop_down.dart';
-import 'package:heliumapp/presentation/widgets/empty_card.dart';
 import 'package:heliumapp/presentation/widgets/grade_label.dart';
 import 'package:heliumapp/presentation/widgets/helium_icon_button.dart';
 import 'package:heliumapp/presentation/widgets/loading_indicator.dart';
@@ -51,9 +50,6 @@ class TodosTable extends StatefulWidget {
   State<TodosTable> createState() => TodosTableState();
 }
 
-// TODO: Enhancement: consider migrating to https://pub.dev/packages/syncfusion_flutter_datagrid, gives us ability for adjustable column widths easily
-// TODO: Enhancement: when results are empty, still show table framing. Same with the loading indicator, show it as an overlay to the table as soon as that can be rendered (similar to SfCalendar)
-
 class TodosTableState extends State<TodosTable> {
   static const List<int> _itemsPerPageOptions = [5, 10, 25, 50, 100, -1];
   bool _isInitialized = false;
@@ -67,14 +63,13 @@ class TodosTableState extends State<TodosTable> {
 
   Future<void> _initializeData() async {
     await _expandDataWindowForAllCourses();
-    if (mounted) {
-      setState(() {
-        _isInitialized = true;
-      });
-      // Navigate to today only on first initialization
-      if (!widget.controller.hasInitializedNavigation) {
-        widget.controller.goToToday(widget.dataSource.filteredHomeworks);
-      }
+    if (!mounted) return;
+    setState(() {
+      _isInitialized = true;
+    });
+    // Navigate to today only on first initialization
+    if (!widget.controller.hasInitializedNavigation) {
+      widget.controller.goToToday(widget.dataSource.filteredHomeworks);
     }
   }
 
@@ -85,9 +80,9 @@ class TodosTableState extends State<TodosTable> {
   }
 
   void _onControllerChanged() {
-    if (mounted) {
-      setState(() {});
-    }
+    if (!mounted) return;
+
+    setState(() {});
   }
 
   @override
@@ -95,13 +90,10 @@ class TodosTableState extends State<TodosTable> {
     final dataSource = widget.dataSource;
     final controller = widget.controller;
 
-    // Show loading until TodosTable's data window expansion is complete
-    if (!_isInitialized) {
-      return const Center(child: LoadingIndicator(expanded: false));
-    }
-
     // Sort homework based on selected column
-    final sortedHomeworks = _sortHomeworks(dataSource.filteredHomeworks);
+    final sortedHomeworks = _isInitialized
+        ? _sortHomeworks(dataSource.filteredHomeworks)
+        : <HomeworkModel>[];
 
     // Calculate pagination
     final totalItems = sortedHomeworks.length;
@@ -111,7 +103,9 @@ class TodosTableState extends State<TodosTable> {
         : controller.itemsPerPage;
     final totalPages = isShowingAll
         ? 1
-        : (totalItems / effectiveItemsPerPage).ceil();
+        : totalItems > 0
+        ? (totalItems / effectiveItemsPerPage).ceil()
+        : 1;
 
     // Reset to page 1 if current page is beyond valid range (e.g., after filtering)
     var effectiveCurrentPage = controller.currentPage;
@@ -130,20 +124,46 @@ class TodosTableState extends State<TodosTable> {
     final endIndex = isShowingAll
         ? totalItems
         : (startIndex + effectiveItemsPerPage).clamp(0, totalItems);
-    final paginatedHomeworks = sortedHomeworks.sublist(
-      startIndex.clamp(0, totalItems),
-      endIndex,
-    );
+    final paginatedHomeworks = totalItems > 0
+        ? sortedHomeworks.sublist(startIndex.clamp(0, totalItems), endIndex)
+        : <HomeworkModel>[];
 
-    if (totalItems == 0) {
-      // Distinguish between "no assignments at all" vs "filters hiding everything"
+    // Build the table body content
+    Widget tableBody;
+    if (!_isInitialized) {
+      // Loading state - show empty area (loading overlay will cover it)
+      tableBody = const SizedBox.shrink();
+    } else if (totalItems == 0) {
+      // Empty state - show message inside table frame
       final hasAssignments = dataSource.allHomeworks.isNotEmpty;
-      return EmptyCard(
-        icon: Icons.assignment_outlined,
-        message: hasAssignments
-            ? 'No assignments match the applied filters'
-            : 'No assignments found',
-        expanded: false,
+      tableBody = Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.assignment_outlined,
+              size: 48,
+              color: context.colorScheme.onSurface.withValues(alpha: 0.3),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              hasAssignments
+                  ? 'No assignments match the applied filters'
+                  : 'No assignments found',
+              style: AppStyles.standardBodyTextLight(context).copyWith(
+                color: context.colorScheme.onSurface.withValues(alpha: 0.5),
+              ),
+            ),
+          ],
+        ),
+      );
+    } else {
+      // Normal state - show list
+      tableBody = ListView.builder(
+        itemCount: paginatedHomeworks.length,
+        itemBuilder: (context, index) {
+          return _buildTodoRow(paginatedHomeworks[index]);
+        },
       );
     }
 
@@ -154,14 +174,7 @@ class TodosTableState extends State<TodosTable> {
           child: Column(
             children: [
               _buildTableHeader(),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: paginatedHomeworks.length,
-                  itemBuilder: (context, index) {
-                    return _buildTodoRow(paginatedHomeworks[index]);
-                  },
-                ),
-              ),
+              Expanded(child: tableBody),
               _buildTableFooter(
                 startIndex: startIndex,
                 endIndex: endIndex,
@@ -173,6 +186,14 @@ class TodosTableState extends State<TodosTable> {
             ],
           ),
         ),
+        // Loading overlay
+        if (!_isInitialized || widget.dataSource.isRefreshing)
+          Positioned.fill(
+            child: Container(
+              color: context.colorScheme.surface.withValues(alpha: 0.7),
+              child: const Center(child: LoadingIndicator(expanded: false)),
+            ),
+          ),
       ],
     );
   }
@@ -203,8 +224,6 @@ class TodosTableState extends State<TodosTable> {
       }
     }
 
-    // TODO: Enhancement: within the data source, we should have a separate from/to window for homework only, since this page only renders homework; would load quicker; (separate so we know in calendar-based views, the from/to for non-homework items still needs to be expanded on date change)
-
     // Trigger data source to expand its window
     if (from != null && to != null) {
       _log.info('Date window for ${courses.length} courses: $from to $to');
@@ -214,18 +233,23 @@ class TodosTableState extends State<TodosTable> {
 
   // Order to hide columns, based on screen size:
   // 1. Priority
-  // 2. Resources
-  // 3. Category
-  // 4. Grade
-  // 5. Actions
-  // 6. Class
+  // 2. Attachments
+  // 3. Resources
+  // 4. Category
+  // 5. Grade
+  // 6. Actions
+  // 7. Class
 
   bool _shouldShowPriorityColumn(BuildContext context) {
     return MediaQuery.of(context).size.width >= 1150;
   }
 
-  bool _shouldShowResourcesColumn(BuildContext context) {
+  bool _shouldShowAttachmentsColumn(BuildContext context) {
     return MediaQuery.of(context).size.width >= 1000;
+  }
+
+  bool _shouldShowResourcesColumn(BuildContext context) {
+    return MediaQuery.of(context).size.width >= 950;
   }
 
   bool _shouldShowCategoryColumn(BuildContext context) {
@@ -251,12 +275,13 @@ class TodosTableState extends State<TodosTable> {
 
   Widget _buildTableHeader() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: context.colorScheme.surfaceContainerHighest.withValues(
           alpha: 0.5,
         ),
       ),
+      height: 40,
       child: Row(
         children: [
           SizedBox(
@@ -286,6 +311,8 @@ class TodosTableState extends State<TodosTable> {
               child: _buildSortableHeader('Grade', 'grade'),
             ),
           if (_shouldShowResourcesColumn(context))
+            const SizedBox(width: 30, child: SizedBox.shrink()),
+          if (_shouldShowAttachmentsColumn(context))
             const SizedBox(width: 30, child: SizedBox.shrink()),
           if (!_shouldHideActionsColumn(context))
             SizedBox(
@@ -379,8 +406,9 @@ class TodosTableState extends State<TodosTable> {
   }
 
   Widget _buildItemsCountText(int startIndex, int endIndex, int totalItems) {
+    final displayStart = totalItems > 0 ? startIndex + 1 : 0;
     return Text(
-      '${!Responsive.isMobile(context) ? 'Showing ' : ''}${startIndex + 1} to $endIndex of $totalItems',
+      '${!Responsive.isMobile(context) ? 'Showing ' : ''}$displayStart to $endIndex of $totalItems',
       style: AppStyles.standardBodyTextLight(
         context,
       ).copyWith(color: context.colorScheme.onSurface.withValues(alpha: 0.7)),
@@ -522,45 +550,48 @@ class TodosTableState extends State<TodosTable> {
     final controller = widget.controller;
     final isActive = controller.sortColumn == column;
 
-    return GestureDetector(
-      onTap: () {
-        Feedback.forTap(context);
-        if (controller.sortColumn == column) {
-          controller.sortAscending = !controller.sortAscending;
-        } else {
-          controller.sortColumn = column;
-          controller.sortAscending = true;
-        }
-      },
-      child: Row(
-        mainAxisAlignment: isCheckbox
-            ? MainAxisAlignment.center
-            : MainAxisAlignment.start,
-        children: [
-          if (isCheckbox)
-            Icon(
-              Icons.check_box_outline_blank,
-              size: 16,
-              color: context.colorScheme.onSurface.withValues(alpha: 0.6),
-            )
-          else
-            Text(
-              label,
-              style: AppStyles.standardBodyText(
-                context,
-              ).copyWith(color: context.colorScheme.onSurface),
-            ),
-          if (isActive) ...[
-            const SizedBox(width: 4),
-            Icon(
-              controller.sortAscending
-                  ? Icons.arrow_upward
-                  : Icons.arrow_downward,
-              size: 14,
-              color: context.colorScheme.primary,
-            ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () {
+          Feedback.forTap(context);
+          if (controller.sortColumn == column) {
+            controller.sortAscending = !controller.sortAscending;
+          } else {
+            controller.sortColumn = column;
+            controller.sortAscending = true;
+          }
+        },
+        child: Row(
+          mainAxisAlignment: isCheckbox
+              ? MainAxisAlignment.center
+              : MainAxisAlignment.start,
+          children: [
+            if (isCheckbox)
+              Icon(
+                Icons.check_box_outline_blank,
+                size: 16,
+                color: context.colorScheme.onSurface.withValues(alpha: 0.6),
+              )
+            else
+              Text(
+                label,
+                style: AppStyles.standardBodyText(
+                  context,
+                ).copyWith(color: context.colorScheme.onSurface),
+              ),
+            if (isActive) ...[
+              const SizedBox(width: 4),
+              Icon(
+                controller.sortAscending
+                    ? Icons.arrow_upward
+                    : Icons.arrow_downward,
+                size: 14,
+                color: context.colorScheme.primary,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -617,9 +648,35 @@ class TodosTableState extends State<TodosTable> {
           comparison = (a.priority).compareTo(b.priority);
           break;
         case 'grade':
-          final gradeA = a.currentGrade ?? '';
-          final gradeB = b.currentGrade ?? '';
-          comparison = gradeA.compareTo(gradeB);
+          final isCompletedA = dataSource.isHomeworkCompleted(a);
+          final isCompletedB = dataSource.isHomeworkCompleted(b);
+
+          // Incomplete items come first
+          if (!isCompletedA && isCompletedB) {
+            comparison = -1;
+          } else if (isCompletedA && !isCompletedB) {
+            comparison = 1;
+          } else if (!isCompletedA && !isCompletedB) {
+            // Both incomplete, equal
+            comparison = 0;
+          } else {
+            // Both complete, sort by grade
+            final parsedGradeA = Format.parseGrade(a.currentGrade);
+            final parsedGradeB = Format.parseGrade(b.currentGrade);
+
+            // Items without grade come before items with grade
+            if (parsedGradeA == null && parsedGradeB != null) {
+              comparison = -1;
+            } else if (parsedGradeA != null && parsedGradeB == null) {
+              comparison = 1;
+            } else if (parsedGradeA == null && parsedGradeB == null) {
+              // Both have no grade, equal
+              comparison = 0;
+            } else {
+              // Both have grades, compare numerically
+              comparison = parsedGradeA!.compareTo(parsedGradeB!);
+            }
+          }
           break;
       }
 
@@ -704,7 +761,10 @@ class TodosTableState extends State<TodosTable> {
                   const SizedBox(width: 4),
                   _buildResourcesColumn(homework, userSettings),
                 ],
-                // TODO: Enhancement: show attachments in a similar way to resources, with attachment icon, when clicked open a menu and list as rows with titles and download buttons
+                if (_shouldShowAttachmentsColumn(context)) ...[
+                  const SizedBox(width: 4),
+                  _buildAttachmentsColumn(homework, userSettings),
+                ],
                 if (!hideActions) ...[
                   const SizedBox(width: 4),
                   _buildActionsColumn(actionButtons, isCompact),
@@ -803,7 +863,6 @@ class TodosTableState extends State<TodosTable> {
     );
   }
 
-  // TODO: Enhancement: the CourseTitleLabel should shrink-to-fix its text rather than expanding to fill the entire row
   Widget _buildClassColumn(dynamic course) {
     return Expanded(
       flex: 2,
@@ -815,7 +874,6 @@ class TodosTableState extends State<TodosTable> {
     );
   }
 
-  // TODO: Enhancement: the CategoryTitleLabel should shrink-to-fix its text rather than expanding to fill the entire row
   Widget _buildCategoryColumn(CategoryModel category) {
     return Expanded(
       flex: 2,
@@ -827,7 +885,6 @@ class TodosTableState extends State<TodosTable> {
     );
   }
 
-  // TODO: Enhancement: implement where if the user clicks on this, a menu appears with the full resource names / links
   Widget _buildResourcesColumn(
     HomeworkModel homework,
     UserSettingsModel userSettings,
@@ -841,14 +898,42 @@ class TodosTableState extends State<TodosTable> {
                 Icon(
                   Icons.book_outlined,
                   size: 14,
-                  color: userSettings.materialColor,
+                  color: userSettings.materialColor.withValues(alpha: 0.9),
                 ),
                 const SizedBox(width: 4),
                 Text(
                   homework.materials.length.toString(),
-                  style: AppStyles.smallSecondaryTextLight(
-                    context,
-                  ).copyWith(color: userSettings.materialColor),
+                  style: AppStyles.smallSecondaryTextLight(context).copyWith(
+                    color: userSettings.materialColor.withValues(alpha: 0.9),
+                  ),
+                ),
+              ],
+            )
+          : const SizedBox.shrink(),
+    );
+  }
+
+  Widget _buildAttachmentsColumn(
+    HomeworkModel homework,
+    UserSettingsModel userSettings,
+  ) {
+    return SizedBox(
+      width: 30,
+      child: homework.attachments.isNotEmpty
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.attachment,
+                  size: 14,
+                  color: context.colorScheme.primary.withValues(alpha: 0.9),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  homework.attachments.length.toString(),
+                  style: AppStyles.smallSecondaryTextLight(context).copyWith(
+                    color: context.colorScheme.primary.withValues(alpha: 0.9),
+                  ),
                 ),
               ],
             )

@@ -9,29 +9,24 @@ import 'package:dio/dio.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/helium_exception.dart';
-import 'package:heliumapp/data/models/planner/course_schedule_event_model.dart';
 import 'package:heliumapp/data/models/planner/course_schedule_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_schedule_request_model.dart';
 import 'package:heliumapp/data/sources/base_data_source.dart';
-import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:logging/logging.dart';
 
 final _log = Logger('data.sources');
 
 abstract class CourseScheduleRemoteDataSource extends BaseDataSource {
-  Future<List<CourseScheduleEventModel>> getCourseScheduleEvents({
-    required DateTime from,
-    required DateTime to,
-    String? search,
+  Future<List<CourseScheduleModel>> getCourseSchedules({
     bool? shownOnCalendar,
+    bool forceRefresh = false,
   });
-
-  Future<List<CourseScheduleModel>> getCourseSchedules({bool? shownOnCalendar});
 
   Future<CourseScheduleModel> getCourseScheduleForCourse(
     int groupId,
-    int courseId,
-  );
+    int courseId, {
+    bool forceRefresh = false,
+  });
 
   Future<CourseScheduleModel> createCourseSchedule(
     int groupId,
@@ -54,62 +49,9 @@ class CourseScheduleRemoteDataSourceImpl
   CourseScheduleRemoteDataSourceImpl({required this.dioClient});
 
   @override
-  Future<List<CourseScheduleEventModel>> getCourseScheduleEvents({
-    required DateTime from,
-    required DateTime to,
-    String? search,
-    bool? shownOnCalendar,
-  }) async {
-    try {
-      _log.info('Fetching CourseScheduleEvents ...');
-
-      final Map<String, dynamic> queryParameters = {
-        'from': HeliumDateTime.formatDateForApi(from),
-        'to': HeliumDateTime.formatDateForApi(to),
-      };
-      if (search != null) queryParameters['search'] = search;
-      if (shownOnCalendar != null) {
-        queryParameters['shown_on_calendar'] = shownOnCalendar;
-      }
-
-      final response = await dioClient.dio.get(
-        ApiUrl.plannerSchedulesEvents,
-        queryParameters: queryParameters.isEmpty ? null : queryParameters,
-      );
-
-      if (response.statusCode == 200) {
-        if (response.data is List) {
-          final List<dynamic> data = response.data;
-          final events = data
-              .map((json) => CourseScheduleEventModel.fromJson(json))
-              .toList();
-          _log.info('... fetched ${events.length} CourseScheduleEvent(s)');
-          return events;
-        } else {
-          throw ServerException(
-            message: 'Invalid response format',
-            code: '200',
-          );
-        }
-      } else {
-        throw ServerException(
-          message: 'Failed to fetch course schedule events',
-        );
-      }
-    } on DioException catch (e, s) {
-      throw handleDioError(e, s);
-    } catch (e, s) {
-      _log.severe('An unexpected error occurred', e, s);
-      if (e is HeliumException) {
-        rethrow;
-      }
-      throw HeliumException(message: 'An unexpected error occurred: $e');
-    }
-  }
-
-  @override
   Future<List<CourseScheduleModel>> getCourseSchedules({
     bool? shownOnCalendar,
+    bool forceRefresh = false,
   }) async {
     try {
       _log.info('Fetching CourseSchedules ...');
@@ -121,6 +63,7 @@ class CourseScheduleRemoteDataSourceImpl
 
       final response = await dioClient.dio.get(
         ApiUrl.plannerCourseSchedulesUrl,
+        options: forceRefresh ? dioClient.cacheService.forceRefreshOptions() : null,
       );
 
       if (response.statusCode == 200) {
@@ -156,13 +99,15 @@ class CourseScheduleRemoteDataSourceImpl
   @override
   Future<CourseScheduleModel> getCourseScheduleForCourse(
     int groupId,
-    int courseId,
-  ) async {
+    int courseId, {
+    bool forceRefresh = false,
+  }) async {
     try {
       _log.info('Fetching CourseSchedule for Course $courseId ...');
 
       final schedulesResponse = await dioClient.dio.get(
         ApiUrl.plannerCourseGroupsCoursesSchedulesListUrl(groupId, courseId),
+        options: forceRefresh ? dioClient.cacheService.forceRefreshOptions() : null,
       );
 
       if (schedulesResponse.data.length == 0) {
@@ -176,6 +121,7 @@ class CourseScheduleRemoteDataSourceImpl
           courseId,
           scheduleId,
         ),
+        options: forceRefresh ? dioClient.cacheService.forceRefreshOptions() : null,
       );
 
       if (response.statusCode == 200) {
@@ -218,6 +164,7 @@ class CourseScheduleRemoteDataSourceImpl
         _log.info(
           '... CourseSchedule ${schedule.id} created for Course $courseId',
         );
+        await dioClient.cacheService.invalidateAll();
         return schedule;
       } else {
         throw ServerException(
@@ -257,6 +204,7 @@ class CourseScheduleRemoteDataSourceImpl
 
       if (response.statusCode == 200) {
         _log.info('... CourseSchedule $scheduleId updated');
+        await dioClient.cacheService.invalidateAll();
         return CourseScheduleModel.fromJson(response.data);
       } else {
         throw ServerException(

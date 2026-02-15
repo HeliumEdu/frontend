@@ -10,6 +10,8 @@ import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/data/models/drop_down_item.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
 
+final rootScaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
 enum CalendarItemType { event, homework, external, courseSchedule }
 
 enum HeliumView { month, week, day, agenda, todos }
@@ -47,6 +49,7 @@ class FallbackConstants {
   static const defaultColorSchemeTheme = 2; // System
   static const defaultAllDayOffset = 0;
   static const defaultWhatsNewVersionSeen = 0;
+  static const defaultShowGettingStarted = false;
   static const defaultEventsColor = '#418eb9'; // seedColor hex
   static const defaultMaterialColor = '#418eb9'; // seedColor hex
   static const defaultGradeColor = '#418eb9'; // seedColor hex

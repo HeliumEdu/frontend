@@ -8,10 +8,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:heliumapp/config/app_routes.dart';
+import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/presentation/bloc/auth/auth_bloc.dart';
 import 'package:heliumapp/presentation/bloc/auth/auth_event.dart';
+import 'package:heliumapp/presentation/views/core/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/views/core/notification_screen.dart';
 import 'package:heliumapp/presentation/widgets/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/widgets/loading_indicator.dart';
@@ -19,7 +20,6 @@ import 'package:heliumapp/presentation/widgets/settings_button.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
-import 'package:nested/nested.dart';
 
 enum ScreenType { page, subPage, entityPage }
 
@@ -32,7 +32,7 @@ class PageHeader extends StatelessWidget {
   final Function? saveAction;
   final bool showLogout;
   final VoidCallback? onLogoutConfirmed;
-  final List<SingleChildWidget>? inheritableProviders;
+  final List<BlocProvider>? inheritableProviders;
 
   const PageHeader({
     super.key,
@@ -57,15 +57,18 @@ class PageHeader extends StatelessWidget {
             IconButton(
               visualDensity: VisualDensity.compact,
               onPressed: () {
-                if (Navigator.canPop(ctx)) {
+                // In dialog mode, close all dialogs and go to main screen
+                if (DialogModeProvider.isDialogMode(ctx)) {
+                  ctx.go(AppRoute.plannerScreen);
+                } else if (Navigator.canPop(ctx)) {
                   ctx.pop();
                 } else {
-                  ctx.go(AppRoutes.plannerScreen);
+                  ctx.go(AppRoute.plannerScreen);
                 }
               },
               icon: Icon(
                 Icons.keyboard_arrow_left,
-                color: ctx.colorScheme.onSurface,
+                color: ctx.colorScheme.secondary,
               ),
             )
           else if (screenType == ScreenType.entityPage)
@@ -74,7 +77,7 @@ class PageHeader extends StatelessWidget {
               onPressed: () {
                 cancelAction?.call();
               },
-              icon: Icon(Icons.cancel, color: ctx.colorScheme.primary),
+              icon: Icon(Icons.cancel, color: ctx.colorScheme.secondary),
             )
           else if (Responsive.isMobile(ctx) ||
               (!Responsive.isTouchDevice(ctx) &&
@@ -117,7 +120,11 @@ class PageHeader extends StatelessWidget {
                           saveAction?.call();
                         },
                   icon: isLoading
-                      ? const LoadingIndicator(size: 20, expanded: false)
+                      ? const LoadingIndicator(
+                          size: 20,
+                          expanded: false,
+                          strokeWidth: 2.5,
+                        )
                       : Icon(
                           Icons.check_circle,
                           color: ctx.colorScheme.primary,
@@ -163,7 +170,6 @@ class PageHeader extends StatelessWidget {
   void _showLogoutDialog(BuildContext parentContext) {
     bool isSubmitting = false;
 
-    // TODO: Cleanup: refactor to a separate class
     showDialog(
       context: parentContext,
       builder: (dialogContext) => StatefulBuilder(

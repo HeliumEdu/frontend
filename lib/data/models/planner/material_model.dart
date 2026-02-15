@@ -10,7 +10,6 @@ import 'package:heliumapp/data/models/base_model.dart';
 class MaterialModel extends BaseTitledModel {
   final int status;
   final int condition;
-  // TODO: Cleanup: change this to a URL
   final String website;
   final String? price;
   final String? details;
@@ -20,6 +19,7 @@ class MaterialModel extends BaseTitledModel {
   MaterialModel({
     required super.id,
     required super.title,
+    super.shownOnCalendar,
     required this.status,
     required this.condition,
     required this.website,
@@ -33,6 +33,7 @@ class MaterialModel extends BaseTitledModel {
     return MaterialModel(
       id: json['id'],
       title: json['title'],
+      shownOnCalendar: json['shown_on_calendar'],
       status: json['status'],
       condition: json['condition'],
       website: json['website'],

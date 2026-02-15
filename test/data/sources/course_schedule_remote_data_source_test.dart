@@ -6,6 +6,7 @@
 // For details regarding the license, please refer to the LICENSE file.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:heliumapp/core/cache_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/data/sources/course_schedule_remote_data_source.dart';
@@ -16,87 +17,25 @@ import '../../mocks/mock_dio.dart';
 
 class MockDioClient extends Mock implements DioClient {}
 
+class MockCacheService extends Mock implements CacheService {}
+
 void main() {
   late CourseScheduleRemoteDataSourceImpl dataSource;
   late MockDioClient mockDioClient;
   late MockDio mockDio;
+  late MockCacheService mockCacheService;
 
   setUp(() {
     mockDioClient = MockDioClient();
     mockDio = MockDio();
+    mockCacheService = MockCacheService();
     when(() => mockDioClient.dio).thenReturn(mockDio);
+    when(() => mockDioClient.cacheService).thenReturn(mockCacheService);
+    when(() => mockCacheService.invalidateAll()).thenAnswer((_) async {});
     dataSource = CourseScheduleRemoteDataSourceImpl(dioClient: mockDioClient);
   });
 
   group('CourseScheduleRemoteDataSource', () {
-    group('getCourseScheduleEvents', () {
-      test(
-        'returns list of CourseScheduleEventModel on successful response',
-        () async {
-          // GIVEN
-          final eventsJson = [
-            givenCourseScheduleEventJson(id: 1, title: 'Intro to CS - Lecture'),
-            givenCourseScheduleEventJson(id: 2, title: 'Calculus - Lecture'),
-          ];
-          when(
-            () => mockDio.get(
-              any(),
-              queryParameters: any(named: 'queryParameters'),
-            ),
-          ).thenAnswer((_) async => givenSuccessResponse(eventsJson));
-
-          // WHEN
-          final result = await dataSource.getCourseScheduleEvents(
-            from: DateTime(2025, 8, 1),
-            to: DateTime(2025, 12, 31),
-          );
-
-          // THEN
-          expect(result.length, equals(2));
-          expect(result[0].title, equals('Intro to CS - Lecture'));
-          expect(result[1].title, equals('Calculus - Lecture'));
-        },
-      );
-
-      test('returns empty list when API returns empty array', () async {
-        // GIVEN
-        when(
-          () => mockDio.get(
-            any(),
-            queryParameters: any(named: 'queryParameters'),
-          ),
-        ).thenAnswer((_) async => givenSuccessResponse([]));
-
-        // WHEN
-        final result = await dataSource.getCourseScheduleEvents(
-          from: DateTime(2025, 8, 1),
-          to: DateTime(2025, 12, 31),
-        );
-
-        // THEN
-        expect(result, isEmpty);
-      });
-
-      test('throws ServerException on invalid response format', () async {
-        // GIVEN
-        when(
-          () => mockDio.get(
-            any(),
-            queryParameters: any(named: 'queryParameters'),
-          ),
-        ).thenAnswer((_) async => givenSuccessResponse({'invalid': 'format'}));
-
-        // WHEN/THEN
-        expect(
-          () => dataSource.getCourseScheduleEvents(
-            from: DateTime(2025, 8, 1),
-            to: DateTime(2025, 12, 31),
-          ),
-          throwsA(isA<ServerException>()),
-        );
-      });
-    });
-
     group('getCourseSchedules', () {
       test(
         'returns list of CourseScheduleModel on successful response',

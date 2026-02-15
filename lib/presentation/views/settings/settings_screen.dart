@@ -9,7 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:heliumapp/config/app_routes.dart';
+import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/route_args.dart';
 import 'package:heliumapp/config/theme_notifier.dart';
@@ -37,22 +37,17 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// Shows as a dialog on desktop, or navigates on mobile.
 void showSettings(BuildContext context) {
-  final externalCalendarBloc = context.read<ExternalCalendarBloc>();
+  final args = SettingsArgs(
+    externalCalendarBloc: context.read<ExternalCalendarBloc>(),
+  );
 
   if (Responsive.isMobile(context)) {
-    context.push(
-      AppRoutes.settingScreen,
-      extra: SettingsArgs(externalCalendarBloc: externalCalendarBloc),
-    );
+    context.push(AppRoute.settingScreen, extra: args);
   } else {
     showScreenAsDialog(
       context,
       child: const SettingsScreen(),
-      providers: [
-        BlocProvider<ExternalCalendarBloc>.value(
-          value: externalCalendarBloc,
-        ),
-      ],
+      extra: args,
       width: AppConstants.leftPanelDialogWidth,
       alignment: Alignment.centerLeft,
       insetPadding: const EdgeInsets.all(0),
@@ -125,23 +120,22 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
               isLoading = false;
             });
           } else if (state is AuthLoggedOut) {
-            if (context.mounted) {
-              context.go(AppRoutes.loginScreen);
-            }
+            if (!context.mounted) return;
+            context.go(AppRoute.loginScreen);
           } else if (state is AuthAccountDeleted) {
             showSnackBar(
               context,
-              'Sorry to see you go! We\'ve deleted all traces of your existence from Helium.',
+              "Sorry to see you go! We've deleted all traces of your existence from Helium.",
               isError: false,
               seconds: 6,
+              useRootMessenger: true,
             );
-            if (context.mounted) {
-              // Close settings dialog if open
-              if (DialogModeProvider.isDialogMode(context)) {
-                Navigator.of(context).pop();
-              }
-              context.go(AppRoutes.loginScreen);
+            if (!context.mounted) return;
+            // Close settings dialog if open
+            if (DialogModeProvider.isDialogMode(context)) {
+              Navigator.of(context).pop();
             }
+            context.go(AppRoute.loginScreen);
           }
         },
       ),
@@ -166,7 +160,6 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
       child: SingleChildScrollView(
         child: Column(
           children: [
-            // TODO: Feature Parity: implement ability to change username, email
             _buildProfileArea(),
 
             const SizedBox(height: 12),
@@ -175,9 +168,6 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
 
             const SizedBox(height: 12),
 
-            // TODO: Feature Parity: implement section for import/export, re-importing example schedule
-
-            // TODO: Feature Parity: implement ability to delete all events
             _buildDeleteAccountArea(),
 
             const SizedBox(height: 12),
@@ -307,9 +297,10 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
           Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () {
-                showPreferences(context);
-              },
+              onTap: () => _navigateToSubSettings(
+                context,
+                (ctx) => showPreferences(ctx),
+              ),
               borderRadius: BorderRadius.circular(16),
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -375,7 +366,14 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
             color: Colors.transparent,
             child: InkWell(
               onTap: () {
-                showExternalCalendars(context);
+                // Capture the bloc before navigating, since the new context
+                // won't have it after the settings dialog is popped
+                final bloc = context.read<ExternalCalendarBloc>();
+                _navigateToSubSettings(
+                  context,
+                  (ctx) =>
+                      showExternalCalendars(ctx, externalCalendarBloc: bloc),
+                );
               },
               borderRadius: BorderRadius.circular(16),
               child: Padding(
@@ -441,9 +439,8 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
           Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () {
-                showFeeds(context);
-              },
+              onTap: () =>
+                  _navigateToSubSettings(context, (ctx) => showFeeds(ctx)),
               borderRadius: BorderRadius.circular(16),
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -505,9 +502,10 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
           Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () {
-                showChangePassword(context);
-              },
+              onTap: () => _navigateToSubSettings(
+                context,
+                (ctx) => showChangePassword(ctx),
+              ),
               borderRadius: BorderRadius.circular(16),
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -569,6 +567,23 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  /// Navigates to a sub-settings screen. In dialog mode, closes the settings
+  /// dialog first, then opens the sub-dialog. This avoids double-stacked
+  /// dialogs with double shadows.
+  void _navigateToSubSettings(
+    BuildContext context,
+    void Function(BuildContext) showSubScreen,
+  ) {
+    if (DialogModeProvider.isDialogMode(context)) {
+      // Get a context that survives the pop (Navigator's context)
+      final navContext = Navigator.of(context, rootNavigator: true).context;
+      Navigator.of(context).pop();
+      showSubScreen(navContext);
+    } else {
+      showSubScreen(context);
+    }
   }
 
   Widget _buildDeleteAccountArea() {
@@ -644,7 +659,6 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
     bool isSubmitting = false;
     bool obscurePassword = true;
 
-    // TODO: Cleanup: refactor to a separate class
     showDialog(
       context: parentContext,
       barrierDismissible: false,

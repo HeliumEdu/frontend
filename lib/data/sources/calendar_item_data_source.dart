@@ -11,7 +11,6 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:heliumapp/data/sources/calendar_item_filter_compute.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/data/models/planner/calendar_item_base_model.dart';
@@ -21,6 +20,7 @@ import 'package:heliumapp/data/models/planner/course_schedule_event_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/external_calendar_event_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
+import 'package:heliumapp/data/sources/calendar_item_filter_compute.dart';
 import 'package:heliumapp/domain/repositories/course_schedule_event_repository.dart';
 import 'package:heliumapp/domain/repositories/event_repository.dart';
 import 'package:heliumapp/domain/repositories/external_calendar_repository.dart';
@@ -45,12 +45,11 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
   final HomeworkRepository homeworkRepository;
   final CourseScheduleRepository courseScheduleRepository;
   final ExternalCalendarRepository externalCalendarRepository;
-  final UserSettingsModel userSettings;
+  UserSettingsModel userSettings;
 
   List<CourseModel>? courses;
   Map<int, CategoryModel>? categoriesMap;
 
-  // TODO: Enhancement: refactor this simple cache approach (which hits API more than necessary) to cache on the remote data source layer instead (implement "pull to force re-fetch from API" as well on all screens): https://pub.dev/packages/dio_cache_interceptor
   final Map<String, List<CalendarItemBaseModel>> _dateRangeCache = {};
 
   // State
@@ -63,6 +62,10 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
   int _todosItemsPerPage = 10;
   final Map<int, bool> _completedOverrides = {};
   final Map<int, CalendarItemTimeOverride> _timeOverrides = {};
+  /// Maps calendar item ID to its position in the sorted list for items at the
+  /// same base time. Used to apply seconds-based adjustments that encode the full
+  /// sort order (type --> course --> title) into times seen by SfCalendar.
+  final Map<int, int> _sortPositions = {};
   Timer? _filterDebounceTimer;
   bool _isFilteringInProgress = false;
   Completer<void>? _filterCompleter;
@@ -84,6 +87,7 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
   }
 
   final ChangeNotifier _changeNotifier = ChangeNotifier();
+  bool _isDisposed = false;
 
   Listenable get changeNotifier => _changeNotifier;
 
@@ -93,6 +97,7 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
   bool get isRefreshing => _isRefreshing;
 
   void _notifyChangeListeners() {
+    if (_isDisposed) return;
     // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
     _changeNotifier.notifyListeners();
   }
@@ -117,7 +122,7 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
 
       // Reload data for visible range if provided
       if (visibleStart != null && visibleEnd != null) {
-        await handleLoadMore(visibleStart, visibleEnd);
+        await handleLoadMore(visibleStart, visibleEnd, forceRefresh: true);
       }
     } finally {
       _isRefreshing = false;
@@ -127,6 +132,7 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
 
   @override
   void dispose() {
+    _isDisposed = true;
     _filterDebounceTimer?.cancel();
     _changeNotifier.dispose();
     super.dispose();
@@ -178,15 +184,6 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
     return customData;
   }
 
-  /// Priority order for calendar item types when times are equal.
-  /// Lower values appear first: Homework → ClassSchedule → Event → External
-  static const _typeSortPriority = {
-    CalendarItemType.homework: 0,
-    CalendarItemType.courseSchedule: 1,
-    CalendarItemType.event: 2,
-    CalendarItemType.external: 3,
-  };
-
   @override
   DateTime getStartTime(int index) {
     final item = _getData(index);
@@ -197,19 +194,16 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
         ? DateTime.parse(override.start)
         : item.start;
 
-    // Don't adjust all-day events - they start at midnight and subtracting
-    // seconds would push them to the previous day
+    // All-day events: no adjustment (SfCalendar handles its own all-day sorting)
     if (item.allDay) {
       return baseTime;
     }
 
-    // Subtract seconds based on type priority to enforce sort order in SfCalendar.
-    // Higher priority items (lower number) get more seconds subtracted, making
-    // them appear "earlier" and thus sort first. Using seconds instead of
-    // microseconds because SfCalendar truncates sub-second precision.
-    final priority = _typeSortPriority[item.calendarItemType] ?? 0;
-    final secondsToSubtract = 3 - priority; // 3, 2, 1, 0
-    return baseTime.subtract(Duration(seconds: secondsToSubtract));
+    // Timed events: subtract seconds to encode sort order
+    final priority = typeSortPriority[item.calendarItemType] ?? 0;
+    final position = _sortPositions[item.id] ?? 0;
+    final adjustment = getTimedEventStartTimeAdjustmentSeconds(priority, position);
+    return baseTime.subtract(Duration(seconds: adjustment));
   }
 
   @override
@@ -224,20 +218,18 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
     final endTime = override != null
         ? DateTime.parse(override.end)
         : calendarItem.end;
-    final priority = _typeSortPriority[calendarItem.calendarItemType] ?? 0;
 
+    // All-day events: sort order is encoded in start time, just adjust end for display
     if (calendarItem.allDay) {
       final adjustedEnd = endTime.subtract(const Duration(days: 1));
-      final baseEnd = adjustedEnd.isBefore(startTime) ? startTime : adjustedEnd;
-      return baseEnd.add(Duration(microseconds: priority));
+      return adjustedEnd.isBefore(startTime) ? startTime : adjustedEnd;
     }
 
-    // SfCalendar sorts by duration (shorter first) when start times match.
-    // Subtract minutes based on priority to make higher priority items appear
-    // "shorter" and thus sort first. Applied unconditionally since the small
-    // time adjustment doesn't visibly affect week/day view rendering.
-    final minutesToSubtract = 3 - priority;
-    return endTime.subtract(Duration(minutes: minutesToSubtract));
+    // Timed events: subtract to encode sort order (uses minutes to avoid visible shortening)
+    final priority = typeSortPriority[calendarItem.calendarItemType] ?? 0;
+    final position = _sortPositions[calendarItem.id] ?? 0;
+    final adjustment = getTimedEventEndTimeAdjustment(priority, position);
+    return endTime.subtract(adjustment);
   }
 
   @override
@@ -253,6 +245,15 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
   @override
   Color getColor(int index) {
     return getColorForItem(_getData(index));
+  }
+
+  @override
+  String? getRecurrenceRule(int index) {
+    final item = _getData(index);
+    if (item is CourseScheduleEventModel) {
+      return item.recurrenceRule;
+    }
+    return null;
   }
 
   Color getColorForItem(CalendarItemBaseModel calendarItem) {
@@ -290,9 +291,8 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
       );
       return course?.room;
     } else if (calendarItem is CourseScheduleEventModel) {
-      final course = courses?.firstWhereOrNull(
-        (c) => c.id.toString() == calendarItem.ownerId,
-      );
+      final courseId = int.tryParse(calendarItem.ownerId);
+      final course = courses?.firstWhereOrNull((c) => c.id == courseId);
       return course?.room;
     } else {
       return calendarItem.location;
@@ -300,30 +300,38 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
   }
 
   @override
-  Future<void> handleLoadMore(DateTime startDate, DateTime endDate) async {
+  Future<void> handleLoadMore(DateTime startDate, DateTime endDate, {bool forceRefresh = false}) async {
     final key = _cacheKey(startDate, endDate);
 
-    if (!_dateRangeCache.containsKey(key)) {
-      _log.info('Fetching data for range: $startDate to $endDate');
+    if (forceRefresh || !_dateRangeCache.containsKey(key)) {
+      _log.info('Fetching data for range: $startDate to $endDate${forceRefresh ? ' (force refresh)' : ''}');
 
       final homeworks = await homeworkRepository.getHomeworks(
         from: startDate,
         to: endDate,
         shownOnCalendar: true,
+        forceRefresh: forceRefresh,
       );
       final events = await eventRepository.getEvents(
         from: startDate,
         to: endDate,
+        forceRefresh: forceRefresh,
       );
-      // TODO: Enhancement: remove this, we can obtain course schedule events by using SfCalendar's native repeating events concept
       final courseScheduleEvents = await courseScheduleRepository
           .getCourseScheduleEvents(
+            courses: courses ?? [],
             from: startDate,
             to: endDate,
             shownOnCalendar: true,
+            forceRefresh: forceRefresh,
           );
       final externalCalendarEvents = await externalCalendarRepository
-          .getExternalCalendarEvents(from: startDate, to: endDate, shownOnCalendar: true,);
+          .getExternalCalendarEvents(
+            from: startDate,
+            to: endDate,
+            shownOnCalendar: true,
+            forceRefresh: forceRefresh,
+          );
 
       final calendarItems = [
         ...events,
@@ -416,8 +424,7 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
       items.addAll(_applySearchFilterToItems(allExternalCalendarEvents));
     }
 
-    // Sort using the same logic as getEndTime adjustments so our order
-    // matches what SfCalendar will produce with our fake end times
+    // Sort using centralized logic from sort_helpers.dart
     Sort.byStartThenTitle(items);
     return items;
   }
@@ -576,10 +583,12 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
     // Add directly to appointments for immediate visibility, then schedule
     // async refilter for proper sorting. This provides better UX as users
     // see their added items immediately.
-    if (!appointments!.any((item) =>
-        (item as CalendarItemBaseModel).id == calendarItem.id)) {
+    if (!appointments!.any(
+      (item) => (item as CalendarItemBaseModel).id == calendarItem.id,
+    )) {
       appointments!.add(calendarItem);
       Sort.byStartThenTitle(appointments!.cast<CalendarItemBaseModel>());
+      _buildSortPositions(appointments!.cast<CalendarItemBaseModel>());
       notifyListeners(CalendarDataSourceAction.add, [calendarItem]);
     }
 
@@ -626,6 +635,7 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
       // Re-add at correct sorted position
       appointments!.add(calendarItem);
       Sort.byStartThenTitle(appointments!.cast<CalendarItemBaseModel>());
+      _buildSortPositions(appointments!.cast<CalendarItemBaseModel>());
       notifyListeners(CalendarDataSourceAction.add, [calendarItem]);
     } else {
       // Item not in current view, do full refresh
@@ -655,6 +665,8 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
       );
       appointments!.remove(removedItem);
       _completedOverrides.remove(calendarItemId);
+      _sortPositions.remove(calendarItemId);
+      _buildSortPositions(appointments!.cast<CalendarItemBaseModel>());
       notifyListeners(CalendarDataSourceAction.remove, [removedItem]);
       _notifyChangeListeners();
     }
@@ -663,7 +675,9 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
   // Optimistic UI methods
   void setCompletedOverride(int homeworkId, bool completed) {
     _completedOverrides[homeworkId] = completed;
+    // Notify immediately for instant UI feedback, then async filter for sorting
     _notifyChangeListeners();
+    _applyFiltersAndNotify();
   }
 
   void clearCompletedOverride(int homeworkId) {
@@ -674,6 +688,10 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
   // Optimistic UI methods for drag-drop/resize
   void setTimeOverride(int itemId, String start, String end) {
     _timeOverrides[itemId] = CalendarItemTimeOverride(start: start, end: end);
+
+    // Re-sort and rebuild positions to maintain correct order with new time
+    Sort.byStartThenTitle(appointments!.cast<CalendarItemBaseModel>());
+    _buildSortPositions(appointments!.cast<CalendarItemBaseModel>());
 
     notifyListeners(CalendarDataSourceAction.reset, appointments!);
     _notifyChangeListeners();
@@ -722,6 +740,10 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
   void _applyFiltersSynchronously() {
     appointments!.clear();
     appointments!.addAll(_filteredCalendarItems);
+
+    // Build sort position map to encode full sort order in time adjustments
+    _buildSortPositions(_filteredCalendarItems);
+
     _log.fine(
       'Filters applied (sync): ${appointments!.length} of ${allCalendarItems.length} items visible',
     );
@@ -777,6 +799,10 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
 
       appointments!.clear();
       appointments!.addAll(filteredItems);
+
+      // Build sort position map to encode full sort order in time adjustments
+      _buildSortPositions(filteredItems);
+
       _log.fine(
         'Filters applied: ${appointments!.length} of ${items.length} items visible',
       );
@@ -844,6 +870,36 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
     return categoriesMap!.map((id, category) => MapEntry(id, category.title));
   }
 
+  /// Builds a map of item IDs to their position within items at the same time.
+  /// This position is used to apply seconds-based adjustments that encode the full
+  /// sort order (type --> course --> title) into the times seen by SfCalendar.
+  void _buildSortPositions(List<CalendarItemBaseModel> sortedItems) {
+    _sortPositions.clear();
+
+    // Group items by their base time (without any adjustments)
+    final itemsByBaseTime = <String, List<CalendarItemBaseModel>>{};
+
+    for (final item in sortedItems) {
+      // Use only date + hour + minute for grouping (ignore seconds/milliseconds)
+      final baseTime = DateTime(
+        item.start.year,
+        item.start.month,
+        item.start.day,
+        item.start.hour,
+        item.start.minute,
+      );
+      final key = baseTime.toIso8601String();
+      itemsByBaseTime.putIfAbsent(key, () => []).add(item);
+    }
+
+    // Assign positions within each time group
+    for (final timeGroup in itemsByBaseTime.values) {
+      for (int i = 0; i < timeGroup.length; i++) {
+        _sortPositions[timeGroup[i].id] = i;
+      }
+    }
+  }
+
   bool _hasSelectedCourses() {
     if (_filteredCourses.isEmpty) return false;
     return _filteredCourses.values.any((isSelected) => isSelected);
@@ -874,10 +930,9 @@ class CalendarItemDataSource extends CalendarDataSource<CalendarItemBaseModel> {
     final selectedCourseIds = _getSelectedCourseIds();
     if (selectedCourseIds.isEmpty) return true;
 
+    // ownerId is now just the course ID (e.g., "42")
     final courseId = int.tryParse(event.ownerId);
-    if (courseId == null) return true;
-
-    return selectedCourseIds.contains(courseId);
+    return courseId == null || selectedCourseIds.contains(courseId);
   }
 
   List<HomeworkModel> _applyCategoryFilter(List<HomeworkModel> homeworks) {

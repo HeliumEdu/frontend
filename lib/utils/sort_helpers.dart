@@ -8,8 +8,141 @@
 import 'package:heliumapp/data/models/base_model.dart';
 import 'package:heliumapp/data/models/planner/calendar_item_base_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
+import 'package:heliumapp/data/models/planner/homework_model.dart';
 import 'package:heliumapp/data/models/planner/reminder_model.dart';
 import 'package:heliumapp/utils/app_globals.dart';
+
+/// Priority order for calendar item types when times are equal.
+/// Lower values appear first: Homework --> ClassSchedule --> Event --> External
+const typeSortPriority = {
+  CalendarItemType.homework: 0,
+  CalendarItemType.courseSchedule: 1,
+  CalendarItemType.event: 2,
+  CalendarItemType.external: 3,
+};
+
+/// Calculates seconds to subtract from start time to encode sort order for timed events.
+/// SfCalendar truncates sub-second precision, so we use seconds-based adjustments.
+/// Higher priority items (lower priority value) get more seconds subtracted,
+/// making them appear earlier.
+int getTimedEventStartTimeAdjustmentSeconds(int priority, int position) {
+  // Type priority: Use thousands of seconds (3000, 2000, 1000, 0)
+  // This ensures homework < course schedule < event < external
+  final baseSeconds = (3 - priority) * 1000;
+
+  // Position: Add seconds with reverse order (position 0 gets most)
+  // This allows up to 100 items at same time to maintain alphabetical order
+  final positionSeconds = 100 - position;
+
+  return baseSeconds + positionSeconds;
+}
+
+/// Calculates the Duration to subtract from end time for timed events.
+/// Uses minutes to avoid visibly shortening events too much.
+Duration getTimedEventEndTimeAdjustment(int priority, int position) {
+  // Type priority: Use minutes (3, 2, 1, 0)
+  final baseMinutes = 3 - priority;
+
+  // Position: Add seconds for fine-grained ordering within same type/time
+  final positionMinutes = (100 - position) / 60.0;
+
+  final totalMinutes = baseMinutes + positionMinutes;
+  return Duration(
+    minutes: totalMinutes.floor(),
+    seconds: ((totalMinutes % 1) * 60).round(),
+  );
+}
+
+/// Compares dates only (ignoring time components).
+int compareDatesOnly(DateTime a, DateTime b) {
+  final aDate = DateTime(a.year, a.month, a.day);
+  final bDate = DateTime(b.year, b.month, b.day);
+  return aDate.compareTo(bDate);
+}
+
+/// Checks if two dates are the same (ignoring time components).
+bool isSameDate(DateTime a, DateTime b) {
+  return a.year == b.year && a.month == b.month && a.day == b.day;
+}
+
+/// Top-level comparison function for calendar items.
+/// Shared by both Sort.byStartThenTitle() and background isolate filtering.
+///
+/// IMPORTANT: This comparison logic is used to sort items, but the actual
+/// times seen by SfCalendar come from CalendarItemDataSource.getStartTime()
+/// and getEndTime(). Those methods apply time adjustments to encode the full
+/// sort order (type --> course --> title) into the times.
+///
+/// Why time adjustments are necessary:
+/// - SfCalendar has its own internal sorting that we cannot override
+/// - SfCalendar truncates sub-second precision (microseconds are ignored!)
+/// - We must use SECONDS-based adjustments to encode our sort priorities
+/// - Type priority uses 1000s of seconds, position uses 1-100 seconds
+///
+/// This ensures SfCalendar's re-sorting maintains our desired order.
+int compareCalendarItems({
+  required CalendarItemType aType,
+  required CalendarItemType bType,
+  required bool aAllDay,
+  required bool bAllDay,
+  required DateTime aStart,
+  required DateTime bStart,
+  required DateTime aEnd,
+  required DateTime bEnd,
+  required String aTitle,
+  required String bTitle,
+  int? aCourseId,
+  int? bCourseId,
+}) {
+  final aPriority = typeSortPriority[aType] ?? 0;
+  final bPriority = typeSortPriority[bType] ?? 0;
+
+  // Apply priority-based time adjustments for sorting (timed events only)
+  final aSecondsToSubtract = aAllDay ? 0 : 3 - aPriority;
+  final bSecondsToSubtract = bAllDay ? 0 : 3 - bPriority;
+  final aStartAdjusted = aStart.subtract(Duration(seconds: aSecondsToSubtract));
+  final bStartAdjusted = bStart.subtract(Duration(seconds: bSecondsToSubtract));
+  final aEndAdjusted = aEnd.subtract(Duration(minutes: aAllDay ? 0 : 3 - aPriority));
+  final bEndAdjusted = bEnd.subtract(Duration(minutes: bAllDay ? 0 : 3 - bPriority));
+
+  // 1. Sort by start date
+  final startDateCompare = compareDatesOnly(aStartAdjusted, bStartAdjusted);
+  if (startDateCompare != 0) return startDateCompare;
+
+  // 2. All-day events always shown before timed events
+  if (aAllDay != bAllDay) {
+    return aAllDay ? -1 : 1;
+  }
+
+  // 3. For timed events with different end dates: sort by duration ascending (shorter first)
+  if (!aAllDay && !bAllDay) {
+    final sameEndDate = isSameDate(aEndAdjusted, bEndAdjusted);
+    if (!sameEndDate) {
+      final aDuration = aEndAdjusted.difference(aStartAdjusted).inMinutes;
+      final bDuration = bEndAdjusted.difference(bStartAdjusted).inMinutes;
+      final durationCompare = aDuration.compareTo(bDuration); // Ascending
+      if (durationCompare != 0) return durationCompare;
+    }
+    // Sort by start time
+    final startTimeCompare = aStartAdjusted.compareTo(bStartAdjusted);
+    if (startTimeCompare != 0) return startTimeCompare;
+  }
+
+  // 4. Type priority
+  final priorityCompare = aPriority.compareTo(bPriority);
+  if (priorityCompare != 0) return priorityCompare;
+
+  // 5. For homework items with same priority, group by course
+  if (aType == CalendarItemType.homework && bType == CalendarItemType.homework) {
+    if (aCourseId != null && bCourseId != null) {
+      final courseCompare = aCourseId.compareTo(bCourseId);
+      if (courseCompare != 0) return courseCompare;
+    }
+  }
+
+  // 6. Final tiebreaker: sort by title alphabetically
+  return aTitle.compareTo(bTitle);
+}
 
 class Sort {
   static void byTitle(List<BaseTitledModel> list) {
@@ -24,69 +157,22 @@ class Sort {
     list.sort((a, b) => b.startOfRange.compareTo(a.startOfRange));
   }
 
-  /// When multiple items at the same time, opt for this priority
-  static const _typeSortPriority = {
-    CalendarItemType.homework: 0,
-    CalendarItemType.courseSchedule: 1,
-    CalendarItemType.event: 2,
-    CalendarItemType.external: 3,
-  };
-
-  // TODO: let's also sort by course, that way items of the same course are grouped when time is the same
   static void byStartThenTitle(List<CalendarItemBaseModel> list) {
     list.sort((a, b) {
-      final aPriority = _typeSortPriority[a.calendarItemType] ?? 0;
-      final bPriority = _typeSortPriority[b.calendarItemType] ?? 0;
-
-      // To ensure SfCalendar sorts as we expected, we add a "fake" second to
-      // start/end times based on priority; SfCalendar's internal sort logic
-      // also dates duration in to account, so we "fake" the end-time to ensure
-      // our desired sort order overrides
-      final aSecondsToSubtract = a.allDay ? 0 : 3 - aPriority;
-      final bSecondsToSubtract = b.allDay ? 0 : 3 - bPriority;
-      final aStart = a.start.subtract(
-        Duration(seconds: aSecondsToSubtract),
+      return compareCalendarItems(
+        aType: a.calendarItemType,
+        bType: b.calendarItemType,
+        aAllDay: a.allDay,
+        bAllDay: b.allDay,
+        aStart: a.start,
+        bStart: b.start,
+        aEnd: a.end,
+        bEnd: b.end,
+        aTitle: a.title,
+        bTitle: b.title,
+        aCourseId: a is HomeworkModel ? a.course.id : null,
+        bCourseId: b is HomeworkModel ? b.course.id : null,
       );
-      final bStart = b.start.subtract(
-        Duration(seconds: bSecondsToSubtract),
-      );
-      final aEnd = a.end.subtract(
-        Duration(minutes: a.allDay ? 0 : 3 - aPriority),
-      );
-      final bEnd = b.end.subtract(
-        Duration(minutes: b.allDay ? 0 : 3 - bPriority),
-      );
-
-      final startDateCompare = _compareDatesOnly(aStart, bStart);
-      if (startDateCompare != 0) return startDateCompare;
-
-      final sameEndDate = _isSameDate(aEnd, bEnd);
-
-      // Before consider type-based priorities, all-day events always shown first
-      if (sameEndDate) {
-        if (a.allDay != b.allDay) {
-          return a.allDay ? -1 : 1;
-        }
-        final startTimeCompare = aStart.compareTo(bStart);
-        if (startTimeCompare != 0) return startTimeCompare;
-      } else {
-        final aDuration = aEnd.difference(aStart).inMinutes;
-        final bDuration = bEnd.difference(bStart).inMinutes;
-        final durationCompare = aDuration.compareTo(bDuration);
-        if (durationCompare != 0) return durationCompare;
-      }
-
-      return aPriority.compareTo(bPriority);
     });
-  }
-
-  static int _compareDatesOnly(DateTime a, DateTime b) {
-    final aDate = DateTime(a.year, a.month, a.day);
-    final bDate = DateTime(b.year, b.month, b.day);
-    return aDate.compareTo(bDate);
-  }
-
-  static bool _isSameDate(DateTime a, DateTime b) {
-    return a.year == b.year && a.month == b.month && a.day == b.day;
   }
 }

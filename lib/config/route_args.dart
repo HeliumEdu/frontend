@@ -5,31 +5,68 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:heliumapp/presentation/bloc/attachment/attachment_bloc.dart';
 import 'package:heliumapp/presentation/bloc/calendaritem/calendaritem_bloc.dart';
 import 'package:heliumapp/presentation/bloc/course/course_bloc.dart';
 import 'package:heliumapp/presentation/bloc/externalcalendar/external_calendar_bloc.dart';
 import 'package:heliumapp/presentation/bloc/material/material_bloc.dart';
 
-class NotificationArgs {
-  final CalendarItemBloc? calendarItemBloc;
+abstract class RouteArgs {
+  const RouteArgs();
 
-  const NotificationArgs({this.calendarItemBloc});
+  List<BlocProvider>? toProviders();
 }
 
-class ExternalCalendarsArgs {
+class NotificationArgs extends RouteArgs {
+  final CalendarItemBloc? calendarItemBloc;
+  final AttachmentBloc? attachmentBloc;
+
+  const NotificationArgs({this.calendarItemBloc, this.attachmentBloc});
+
+  @override
+  List<BlocProvider>? toProviders() {
+    if (calendarItemBloc == null && attachmentBloc == null) return null;
+    return [
+      if (calendarItemBloc != null)
+        BlocProvider<CalendarItemBloc>.value(value: calendarItemBloc!),
+      if (attachmentBloc != null)
+        BlocProvider<AttachmentBloc>.value(value: attachmentBloc!),
+    ];
+  }
+}
+
+class ExternalCalendarsArgs extends RouteArgs {
   final ExternalCalendarBloc? externalCalendarBloc;
 
   const ExternalCalendarsArgs({this.externalCalendarBloc});
+
+  @override
+  List<BlocProvider>? toProviders() {
+    if (externalCalendarBloc == null) return null;
+    return [
+      BlocProvider<ExternalCalendarBloc>.value(value: externalCalendarBloc!),
+    ];
+  }
 }
 
-class SettingsArgs {
+class SettingsArgs extends RouteArgs {
   final ExternalCalendarBloc? externalCalendarBloc;
 
   const SettingsArgs({this.externalCalendarBloc});
+
+  @override
+  List<BlocProvider>? toProviders() {
+    if (externalCalendarBloc == null) return null;
+    return [
+      BlocProvider<ExternalCalendarBloc>.value(value: externalCalendarBloc!),
+    ];
+  }
 }
 
-class CalendarItemAddArgs {
+class CalendarItemAddArgs extends RouteArgs {
   final CalendarItemBloc calendarItemBloc;
+  final AttachmentBloc attachmentBloc;
   final int? eventId;
   final int? homeworkId;
   final DateTime? initialDate;
@@ -39,6 +76,7 @@ class CalendarItemAddArgs {
 
   const CalendarItemAddArgs({
     required this.calendarItemBloc,
+    required this.attachmentBloc,
     this.eventId,
     this.homeworkId,
     this.initialDate,
@@ -46,46 +84,23 @@ class CalendarItemAddArgs {
     required this.isEdit,
     required this.isNew,
   });
+
+  @override
+  List<BlocProvider>? toProviders() {
+    return [
+      BlocProvider<CalendarItemBloc>.value(value: calendarItemBloc),
+      BlocProvider<AttachmentBloc>.value(value: attachmentBloc),
+    ];
+  }
 }
 
-class CalendarItemReminderArgs {
-  final CalendarItemBloc calendarItemBloc;
-  final bool isEvent;
-  final int entityId;
-  final bool isEdit;
-  final bool isNew;
-
-  const CalendarItemReminderArgs({
-    required this.calendarItemBloc,
-    required this.isEvent,
-    required this.entityId,
-    required this.isEdit,
-    required this.isNew,
-  });
-}
-
-class CalendarItemAttachmentArgs {
-  final CalendarItemBloc calendarItemBloc;
-  final bool isEvent;
-  final int entityId;
-  final bool isEdit;
-  final bool isNew;
-
-  const CalendarItemAttachmentArgs({
-    required this.calendarItemBloc,
-    required this.isEvent,
-    required this.entityId,
-    required this.isEdit,
-    required this.isNew,
-  });
-}
-
-class CourseAddArgs {
+class CourseAddArgs extends RouteArgs {
   final CourseBloc courseBloc;
   final int courseGroupId;
   final bool isEdit;
   final bool isNew;
   final int? courseId;
+  final int initialStep;
 
   const CourseAddArgs({
     required this.courseBloc,
@@ -93,10 +108,18 @@ class CourseAddArgs {
     required this.isEdit,
     required this.isNew,
     this.courseId,
+    this.initialStep = 0,
   });
+
+  @override
+  List<BlocProvider>? toProviders() {
+    return [
+      BlocProvider<CourseBloc>.value(value: courseBloc),
+    ];
+  }
 }
 
-class MaterialAddArgs {
+class MaterialAddArgs extends RouteArgs {
   final MaterialBloc materialBloc;
   final int materialGroupId;
   final int? materialId;
@@ -108,4 +131,11 @@ class MaterialAddArgs {
     this.materialId,
     required this.isEdit,
   });
+
+  @override
+  List<BlocProvider>? toProviders() {
+    return [
+      BlocProvider<MaterialBloc>.value(value: materialBloc),
+    ];
+  }
 }

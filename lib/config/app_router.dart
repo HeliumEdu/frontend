@@ -8,11 +8,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:heliumapp/config/app_routes.dart';
+import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/config/route_args.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
+import 'package:heliumapp/presentation/bloc/attachment/attachment_bloc.dart';
 import 'package:heliumapp/presentation/bloc/calendaritem/calendaritem_bloc.dart';
 import 'package:heliumapp/presentation/bloc/core/provider_helpers.dart';
 import 'package:heliumapp/presentation/bloc/externalcalendar/external_calendar_bloc.dart';
@@ -22,15 +23,10 @@ import 'package:heliumapp/presentation/views/auth/forgot_password_screen.dart';
 import 'package:heliumapp/presentation/views/auth/login_screen.dart';
 import 'package:heliumapp/presentation/views/auth/register_screen.dart';
 import 'package:heliumapp/presentation/views/auth/verify_screen.dart';
-import 'package:heliumapp/presentation/views/calendar/calendar_item_add_attachment_screen.dart';
-import 'package:heliumapp/presentation/views/calendar/calendar_item_add_reminder_screen.dart';
 import 'package:heliumapp/presentation/views/calendar/calendar_item_add_screen.dart';
 import 'package:heliumapp/presentation/views/core/landing_screen.dart';
 import 'package:heliumapp/presentation/views/core/navigation_shell.dart';
 import 'package:heliumapp/presentation/views/core/notification_screen.dart';
-import 'package:heliumapp/presentation/views/courses/course_add_attachment_screen.dart';
-import 'package:heliumapp/presentation/views/courses/course_add_category_screen.dart';
-import 'package:heliumapp/presentation/views/courses/course_add_schedule_screen.dart';
 import 'package:heliumapp/presentation/views/courses/course_add_screen.dart';
 import 'package:heliumapp/presentation/views/materials/material_add_screen.dart';
 import 'package:heliumapp/presentation/views/settings/change_password_screen.dart';
@@ -47,33 +43,36 @@ late final GoRouter router;
 void initializeRouter() {
   router = GoRouter(
     navigatorKey: rootNavigatorKey,
-    initialLocation: AppRoutes.landingScreen,
+    initialLocation: AppRoute.landingScreen,
     redirect: _authRedirect,
     observers: [AnalyticsService().observer],
+    errorBuilder: (context, state) => const _RouteRedirect(
+      redirectTo: AppRoute.plannerScreen,
+    ),
     routes: [
       // Public routes (no shell)
       GoRoute(
-        path: AppRoutes.landingScreen,
+        path: AppRoute.landingScreen,
         pageBuilder: (context, state) =>
             const MaterialPage(child: LandingScreen()),
       ),
       GoRoute(
-        path: AppRoutes.loginScreen,
+        path: AppRoute.loginScreen,
         pageBuilder: (context, state) =>
             const MaterialPage(child: LoginScreen()),
       ),
       GoRoute(
-        path: AppRoutes.registerScreen,
+        path: AppRoute.registerScreen,
         pageBuilder: (context, state) =>
             const MaterialPage(child: RegisterScreen()),
       ),
       GoRoute(
-        path: AppRoutes.forgotPasswordScreen,
+        path: AppRoute.forgotPasswordScreen,
         pageBuilder: (context, state) =>
             const MaterialPage(child: ForgotPasswordScreen()),
       ),
       GoRoute(
-        path: AppRoutes.verifyScreen,
+        path: AppRoute.verifyScreen,
         pageBuilder: (context, state) {
           final username = state.uri.queryParameters['username'];
           final code = state.uri.queryParameters['code'];
@@ -89,25 +88,25 @@ void initializeRouter() {
         builder: (context, state, child) => NavigationShell(child: child),
         routes: [
           GoRoute(
-            path: AppRoutes.plannerScreen,
+            path: AppRoute.plannerScreen,
             pageBuilder: (context, state) => const NoTransitionPage(
               child: NavigationShellContent(page: NavigationPage.calendar),
             ),
           ),
           GoRoute(
-            path: AppRoutes.coursesScreen,
+            path: AppRoute.coursesScreen,
             pageBuilder: (context, state) => const NoTransitionPage(
               child: NavigationShellContent(page: NavigationPage.courses),
             ),
           ),
           GoRoute(
-            path: AppRoutes.resourcesScreen,
+            path: AppRoute.resourcesScreen,
             pageBuilder: (context, state) => const NoTransitionPage(
               child: NavigationShellContent(page: NavigationPage.materials),
             ),
           ),
           GoRoute(
-            path: AppRoutes.gradesScreen,
+            path: AppRoute.gradesScreen,
             pageBuilder: (context, state) => const NoTransitionPage(
               child: NavigationShellContent(page: NavigationPage.grades),
             ),
@@ -117,14 +116,13 @@ void initializeRouter() {
 
       // Protected full-screen routes (outside shell)
       GoRoute(
-        path: AppRoutes.notificationsScreen,
+        path: AppRoute.notificationsScreen,
         pageBuilder: (context, state) {
-          // On desktop/tablet, redirect to planner and open as dialog
           if (!Responsive.isMobile(context)) {
             return const MaterialPage(
               child: _RouteRedirect(
-                redirectTo: AppRoutes.plannerScreen,
-                queryParams: {'openDialog': 'notifications'},
+                redirectTo: AppRoute.plannerScreen,
+                queryParams: {'dialog': 'notifications'},
               ),
             );
           }
@@ -143,69 +141,31 @@ void initializeRouter() {
         },
       ),
 
-      // Calendar item add flow
       GoRoute(
-        path: AppRoutes.plannerItemAddScreen,
+        path: AppRoute.plannerItemAddScreen,
         pageBuilder: (context, state) {
           final args = state.extra as CalendarItemAddArgs?;
           if (args == null) {
             return const MaterialPage(
-              child: _RouteRedirect(redirectTo: AppRoutes.plannerScreen),
+              child: _RouteRedirect(redirectTo: AppRoute.plannerScreen),
             );
           }
           return MaterialPage(
-            child: BlocProvider<CalendarItemBloc>.value(
-              value: args.calendarItemBloc,
-              child: CalendarItemAddProvidedScreen(
+            child: MultiBlocProvider(
+              providers: [
+                BlocProvider<CalendarItemBloc>.value(
+                  value: args.calendarItemBloc,
+                ),
+                BlocProvider<AttachmentBloc>.value(
+                  value: args.attachmentBloc,
+                ),
+              ],
+              child: CalendarItemAddScreen(
                 eventId: args.eventId,
                 homeworkId: args.homeworkId,
                 initialDate: args.initialDate,
                 isFromMonthView: args.isFromMonthView,
                 isEdit: args.isEdit,
-                isNew: args.isNew
-              ),
-            ),
-          );
-        },
-      ),
-      GoRoute(
-        path: AppRoutes.plannerItemAddRemindersScreen,
-        pageBuilder: (context, state) {
-          final args = state.extra as CalendarItemReminderArgs?;
-          if (args == null) {
-            return const MaterialPage(
-              child: _RouteRedirect(redirectTo: AppRoutes.plannerScreen),
-            );
-          }
-          return MaterialPage(
-            child: BlocProvider<CalendarItemBloc>.value(
-              value: args.calendarItemBloc,
-              child: CalendarItemAddReminderScreen(
-                isEvent: args.isEvent,
-                entityId: args.entityId,
-                isEdit: args.isEdit,
-                isNew: args.isNew
-              ),
-            ),
-          );
-        },
-      ),
-      GoRoute(
-        path: AppRoutes.plannerItemAddAttachmentsScreen,
-        pageBuilder: (context, state) {
-          final args = state.extra as CalendarItemAttachmentArgs?;
-          if (args == null) {
-            return const MaterialPage(
-              child: _RouteRedirect(redirectTo: AppRoutes.plannerScreen),
-            );
-          }
-          return MaterialPage(
-            child: BlocProvider<CalendarItemBloc>.value(
-              value: args.calendarItemBloc,
-              child: CalendarItemAddAttachmentScreen(
-                isEvent: args.isEvent,
-                entityId: args.entityId,
-                isEdit: args.isEdit,
                 isNew: args.isNew,
               ),
             ),
@@ -213,113 +173,63 @@ void initializeRouter() {
         },
       ),
 
-      // Course add flow
       GoRoute(
-        path: AppRoutes.courseAddScreen,
+        path: AppRoute.courseAddScreen,
         pageBuilder: (context, state) {
+          final courseIdParam = state.uri.queryParameters['id'];
+          final stepParam = state.uri.queryParameters['step'];
+
+          if (courseIdParam != null) {
+            final queryParams = {'class': courseIdParam};
+            if (stepParam != null) {
+              queryParams['step'] = stepParam;
+            }
+            return MaterialPage(
+              child: _RouteRedirect(
+                redirectTo: AppRoute.coursesScreen,
+                queryParams: queryParams,
+              ),
+            );
+          }
+
           final args = state.extra as CourseAddArgs?;
           if (args == null) {
             return const MaterialPage(
-              child: _RouteRedirect(redirectTo: AppRoutes.coursesScreen),
+              child: _RouteRedirect(redirectTo: AppRoute.coursesScreen),
             );
           }
           return MaterialPage(
             child: BlocProvider<CourseBloc>.value(
               value: args.courseBloc,
-              child: CourseAddProvidedScreen(
+              child: CourseAddScreen(
                 courseGroupId: args.courseGroupId,
                 courseId: args.courseId,
                 isEdit: args.isEdit,
-                isNew: args.isNew
-              ),
-            ),
-          );
-        },
-      ),
-      GoRoute(
-        path: AppRoutes.courseAddScheduleScreen,
-        pageBuilder: (context, state) {
-          final args = state.extra as CourseAddArgs?;
-          if (args == null) {
-            return const MaterialPage(
-              child: _RouteRedirect(redirectTo: AppRoutes.coursesScreen),
-            );
-          }
-          return MaterialPage(
-            child: BlocProvider<CourseBloc>.value(
-              value: args.courseBloc,
-              child: CourseAddScheduleProvidedScreen(
-                courseGroupId: args.courseGroupId,
-                courseId: args.courseId!,
-                isEdit: args.isEdit,
                 isNew: args.isNew,
-              ),
-            ),
-          );
-        },
-      ),
-      GoRoute(
-        path: AppRoutes.courseAddCategoriesScreen,
-        pageBuilder: (context, state) {
-          final args = state.extra as CourseAddArgs?;
-          if (args == null) {
-            return const MaterialPage(
-              child: _RouteRedirect(redirectTo: AppRoutes.coursesScreen),
-            );
-          }
-          return MaterialPage(
-            child: BlocProvider<CourseBloc>.value(
-              value: args.courseBloc,
-              child: CourseAddCategoryScreen(
-                courseGroupId: args.courseGroupId,
-                courseId: args.courseId!,
-                isEdit: args.isEdit,
-                isNew: args.isNew
-              ),
-            ),
-          );
-        },
-      ),
-      GoRoute(
-        path: AppRoutes.courseAddAttachmentsScreen,
-        pageBuilder: (context, state) {
-          final args = state.extra as CourseAddArgs?;
-          if (args == null) {
-            return const MaterialPage(
-              child: _RouteRedirect(redirectTo: AppRoutes.coursesScreen),
-            );
-          }
-          return MaterialPage(
-            child: BlocProvider<CourseBloc>.value(
-              value: args.courseBloc,
-              child: CourseAddAttachmentScreen(
-                courseGroupId: args.courseGroupId,
-                entityId: args.courseId!,
-                isEdit: args.isEdit,
-                isNew: args.isNew,
+                initialStep: args.initialStep,
               ),
             ),
           );
         },
       ),
 
-      // Material add flow
       GoRoute(
-        path: AppRoutes.resourcesAddScreen,
+        path: AppRoute.resourcesAddScreen,
         pageBuilder: (context, state) {
           final args = state.extra as MaterialAddArgs?;
           if (args == null) {
             return const MaterialPage(
-              child: _RouteRedirect(redirectTo: AppRoutes.resourcesScreen),
+              child: _RouteRedirect(redirectTo: AppRoute.resourcesScreen),
             );
           }
           return MaterialPage(
             child: BlocProvider<MaterialBloc>.value(
               value: args.materialBloc,
-              child: MaterialAddProvidedScreen(
+              child: MaterialAddScreen(
                 materialGroupId: args.materialGroupId,
                 materialId: args.materialId,
                 isEdit: args.isEdit,
+                isNew: !args.isEdit,
               ),
             ),
           );
@@ -328,14 +238,13 @@ void initializeRouter() {
 
       // Settings routes
       GoRoute(
-        path: AppRoutes.settingScreen,
+        path: AppRoute.settingScreen,
         pageBuilder: (context, state) {
-          // On desktop/tablet, redirect to planner and open as dialog
           if (!Responsive.isMobile(context)) {
             return const MaterialPage(
               child: _RouteRedirect(
-                redirectTo: AppRoutes.plannerScreen,
-                queryParams: {'openDialog': 'settings'},
+                redirectTo: AppRoute.plannerScreen,
+                queryParams: {'dialog': 'settings'},
               ),
             );
           }
@@ -351,17 +260,17 @@ void initializeRouter() {
         },
       ),
       GoRoute(
-        path: AppRoutes.preferencesScreen,
+        path: AppRoute.preferencesScreen,
         pageBuilder: (context, state) =>
             const MaterialPage(child: PreferencesScreen()),
       ),
       GoRoute(
-        path: AppRoutes.feedsScreen,
+        path: AppRoute.feedsScreen,
         pageBuilder: (context, state) =>
             const MaterialPage(child: FeedsScreen()),
       ),
       GoRoute(
-        path: AppRoutes.externalCalendarsScreen,
+        path: AppRoute.externalCalendarsScreen,
         pageBuilder: (context, state) {
           final args = state.extra as ExternalCalendarsArgs?;
           final child = (args?.externalCalendarBloc != null)
@@ -374,7 +283,7 @@ void initializeRouter() {
         },
       ),
       GoRoute(
-        path: AppRoutes.changePasswordScreen,
+        path: AppRoute.changePasswordScreen,
         pageBuilder: (context, state) =>
             const MaterialPage(child: ChangePasswordScreen()),
       ),
@@ -387,11 +296,11 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
   final token = await PrefService().getSecure('access_token');
   final isLoggedIn = token?.isNotEmpty ?? false;
   final publicRoutes = [
-    AppRoutes.landingScreen,
-    AppRoutes.loginScreen,
-    AppRoutes.registerScreen,
-    AppRoutes.forgotPasswordScreen,
-    AppRoutes.verifyScreen,
+    AppRoute.landingScreen,
+    AppRoute.loginScreen,
+    AppRoute.registerScreen,
+    AppRoute.forgotPasswordScreen,
+    AppRoute.verifyScreen,
   ];
 
   final matchedLocation = state.matchedLocation;
@@ -401,14 +310,14 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
     // Pass intended destination as ?next param for redirect after login
     final intendedUrl = state.uri.toString();
     final encodedNext = Uri.encodeComponent(intendedUrl);
-    return '${AppRoutes.loginScreen}?next=$encodedNext';
+    return '${AppRoute.loginScreen}?next=$encodedNext';
   }
 
   // If logged in and trying to access a public route, redirect to calendar
   if (isLoggedIn && publicRoutes.contains(matchedLocation)) {
     await DioClient().fetchSettings();
 
-    return AppRoutes.plannerScreen;
+    return AppRoute.plannerScreen;
   }
 
   return null;
@@ -424,16 +333,16 @@ class _RouteRedirect extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (context.mounted) {
-        if (queryParams != null && queryParams!.isNotEmpty) {
-          final uri = Uri.parse(redirectTo);
-          final newUri = uri.replace(
-            queryParameters: {...uri.queryParameters, ...queryParams!},
-          );
-          context.go(newUri.toString());
-        } else {
-          context.go(redirectTo);
-        }
+      if (!context.mounted) return;
+
+      if (queryParams != null && queryParams!.isNotEmpty) {
+        final uri = Uri.parse(redirectTo);
+        final newUri = uri.replace(
+          queryParameters: {...uri.queryParameters, ...queryParams!},
+        );
+        context.go(newUri.toString());
+      } else {
+        context.go(redirectTo);
       }
     });
     return const Scaffold(body: SizedBox.shrink());

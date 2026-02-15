@@ -43,7 +43,6 @@ import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-// TODO: Cleanup: refactor "Materials" to "Resources", update throughout code an backend
 
 class MaterialsScreen extends StatelessWidget {
   final DioClient _dioClient = DioClient();
@@ -86,7 +85,6 @@ class MaterialsProvidedScreen extends StatefulWidget {
 class _MaterialsScreenState
     extends BasePageScreenState<MaterialsProvidedScreen> {
   @override
-  // TODO: Cleanup: have the shell pass down its label here instead
   String get screenTitle => 'Resources';
 
   @override
@@ -96,11 +94,6 @@ class _MaterialsScreenState
         context,
         materialGroupId: _selectedGroupId!,
         isEdit: false,
-        providers: [
-          BlocProvider<MaterialBloc>.value(
-            value: context.read<MaterialBloc>(),
-          ),
-        ],
       );
     } else {
       showSnackBar(context, 'Create a group first', isError: true);
@@ -133,7 +126,7 @@ class _MaterialsScreenState
           if (state is material_state.MaterialsScreenDataFetched) {
             _populateInitialStateData(state);
           } else if (state is material_state.MaterialGroupCreated) {
-            showSnackBar(context, 'Group saved');
+            showSnackBar(context, 'Group created');
 
             setState(() {
               _materialGroups.add(state.materialGroup);
@@ -142,7 +135,7 @@ class _MaterialsScreenState
               _materialsMap[_selectedGroupId!] = [];
             });
           } else if (state is material_state.MaterialGroupUpdated) {
-            showSnackBar(context, 'Resource group saved');
+            // No snackbar on updates
 
             setState(() {
               _materialGroups[_materialGroups.indexWhere(
@@ -470,11 +463,6 @@ class _MaterialsScreenState
       materialGroupId: _selectedGroupId!,
       materialId: material.id,
       isEdit: true,
-      providers: [
-        BlocProvider<MaterialBloc>.value(
-          value: context.read<MaterialBloc>(),
-        ),
-      ],
     );
   }
 }

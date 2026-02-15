@@ -9,7 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:heliumapp/config/app_routes.dart';
+import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/presentation/bloc/auth/auth_bloc.dart';
 import 'package:heliumapp/presentation/bloc/auth/auth_event.dart';
@@ -28,8 +28,6 @@ import 'package:logging/logging.dart';
 
 final _log = Logger('presentation.views');
 
-// TODO: High Value, Low Effort: especially on auth screens, make error / response message display consistent—should messages be defined on screens, or pulled from backend (or Bloc's message field)?
-// TODO: Known Issues (9/High): some backend error messages (like when the user tries to login before verifying their email) have links in them to click, but these don't work on snackbar
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -54,6 +52,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+
       final next = GoRouterState.of(context).uri.queryParameters['next'];
       if (next?.isNotEmpty ?? false) {
         _nextRoute = Uri.decodeComponent(next!);
@@ -94,16 +93,25 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
           if (state is AuthLoggedIn) {
             _formController.clearForm();
 
-            if (context.mounted) {
-              // Redirect to intended destination or default to calendar
-              final destination = _nextRoute ?? AppRoutes.plannerScreen;
-              context.replace(destination);
-            }
+            if (!context.mounted) return;
+            // Redirect to intended destination or default to calendar
+            final destination = _nextRoute ?? AppRoute.plannerScreen;
+            context.replace(destination);
+          } else if (state is AuthAccountInactive) {
+            _showInactiveAccountSnackBar(context, state.username, state.message);
+          } else if (state is AuthVerificationResent) {
+            showSnackBar(
+              context,
+              'Verification email sent! Check your inbox.',
+              seconds: 4,
+            );
           } else if (state is AuthError) {
-            // 401/403 errors on login screen are from force logout (already showed snackbar)
-            if (state.code == '401' || state.code == '403') {
+            // Only suppress 401/403 if NOT from active login attempt (force logout already showed snackbar)
+            final isForceLogoutError = !isSubmitting &&
+                (state.httpStatusCode == 401 || state.httpStatusCode == 403);
+            if (isForceLogoutError) {
               _log.info(
-                'Suppressing ${state.code} error snackbar on login screen: ${state.message}',
+                'Suppressing force logout ${state.httpStatusCode} error on login screen: ${state.message}',
               );
             } else {
               showSnackBar(context, state.message!, isError: true, seconds: 6);
@@ -118,6 +126,22 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
         },
       ),
     ];
+  }
+
+  void _showInactiveAccountSnackBar(BuildContext context, String username, String? message) {
+    showSnackBar(
+      context,
+      message ?? 'Your account is not yet verified.',
+      isError: true,
+      seconds: 10,
+      action: SnackBarAction(
+        label: 'Resend Email',
+        textColor: context.colorScheme.onError,
+        onPressed: () {
+          context.read<AuthBloc>().add(ResendVerificationEvent(username: username));
+        },
+      ),
+    );
   }
 
   @override
@@ -185,7 +209,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
                 children: [
                   TextButton(
                     onPressed: () {
-                      context.go(AppRoutes.forgotPasswordScreen);
+                      context.go(AppRoute.forgotPasswordScreen);
                     },
                     child: Text(
                       'Forgot your password?',
@@ -218,7 +242,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
               Center(
                 child: TextButton(
                   onPressed: () {
-                    context.go(AppRoutes.registerScreen);
+                    context.go(AppRoute.registerScreen);
                   },
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
