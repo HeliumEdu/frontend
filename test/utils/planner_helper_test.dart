@@ -13,175 +13,86 @@ import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
-import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
 import 'package:syncfusion_flutter_calendar/calendar.dart';
 
 void main() {
   group('PlannerHelper', () {
     group('mapHeliumViewToSfCalendarView', () {
-      test('maps month to CalendarView.month', () {
+      test('maps view types correctly', () {
         expect(
-          PlannerHelper.mapHeliumViewToSfCalendarView(HeliumView.month),
+          PlannerHelper.mapHeliumViewToSfCalendarView(PlannerView.month),
           CalendarView.month,
         );
-      });
-
-      test('maps week to CalendarView.week', () {
         expect(
-          PlannerHelper.mapHeliumViewToSfCalendarView(HeliumView.week),
+          PlannerHelper.mapHeliumViewToSfCalendarView(PlannerView.week),
           CalendarView.week,
         );
-      });
-
-      test('maps day to CalendarView.day', () {
         expect(
-          PlannerHelper.mapHeliumViewToSfCalendarView(HeliumView.day),
+          PlannerHelper.mapHeliumViewToSfCalendarView(PlannerView.day),
           CalendarView.day,
         );
-      });
-
-      test('maps agenda to CalendarView.schedule', () {
         expect(
-          PlannerHelper.mapHeliumViewToSfCalendarView(HeliumView.agenda),
+          PlannerHelper.mapHeliumViewToSfCalendarView(PlannerView.agenda),
           CalendarView.schedule,
         );
-      });
-
-      test('maps todos to CalendarView.day (default)', () {
         expect(
-          PlannerHelper.mapHeliumViewToSfCalendarView(HeliumView.todos),
+          PlannerHelper.mapHeliumViewToSfCalendarView(PlannerView.todos),
           CalendarView.day,
         );
       });
     });
 
     group('mapSfCalendarViewToHeliumView', () {
-      test('maps CalendarView.month to HeliumView.month', () {
+      test('maps view types correctly', () {
         expect(
           PlannerHelper.mapSfCalendarViewToHeliumView(CalendarView.month),
-          HeliumView.month,
+          PlannerView.month,
         );
-      });
-
-      test('maps CalendarView.week to HeliumView.week', () {
         expect(
           PlannerHelper.mapSfCalendarViewToHeliumView(CalendarView.week),
-          HeliumView.week,
+          PlannerView.week,
         );
-      });
-
-      test('maps CalendarView.day to HeliumView.day', () {
         expect(
           PlannerHelper.mapSfCalendarViewToHeliumView(CalendarView.day),
-          HeliumView.day,
+          PlannerView.day,
         );
-      });
-
-      test('maps CalendarView.schedule to HeliumView.agenda', () {
         expect(
           PlannerHelper.mapSfCalendarViewToHeliumView(CalendarView.schedule),
-          HeliumView.agenda,
+          PlannerView.agenda,
         );
-      });
-
-      test('maps CalendarView.timelineDay to HeliumView.day (default)', () {
         expect(
           PlannerHelper.mapSfCalendarViewToHeliumView(CalendarView.timelineDay),
-          HeliumView.day,
+          PlannerView.day,
         );
-      });
-
-      test('maps CalendarView.timelineWeek to HeliumView.day (default)', () {
         expect(
           PlannerHelper.mapSfCalendarViewToHeliumView(
             CalendarView.timelineWeek,
           ),
-          HeliumView.day,
+          PlannerView.day,
         );
-      });
-
-      test('maps CalendarView.timelineWorkWeek to HeliumView.day (default)',
-          () {
         expect(
           PlannerHelper.mapSfCalendarViewToHeliumView(
             CalendarView.timelineWorkWeek,
           ),
-          HeliumView.day,
+          PlannerView.day,
         );
-      });
-
-      test('maps CalendarView.timelineMonth to HeliumView.day (default)', () {
         expect(
           PlannerHelper.mapSfCalendarViewToHeliumView(
             CalendarView.timelineMonth,
           ),
-          HeliumView.day,
-        );
-      });
-
-      test('round-trips correctly for supported views', () {
-        // Test month
-        expect(
-          PlannerHelper.mapSfCalendarViewToHeliumView(
-            PlannerHelper.mapHeliumViewToSfCalendarView(HeliumView.month),
-          ),
-          HeliumView.month,
-        );
-
-        // Test week
-        expect(
-          PlannerHelper.mapSfCalendarViewToHeliumView(
-            PlannerHelper.mapHeliumViewToSfCalendarView(HeliumView.week),
-          ),
-          HeliumView.week,
-        );
-
-        // Test day
-        expect(
-          PlannerHelper.mapSfCalendarViewToHeliumView(
-            PlannerHelper.mapHeliumViewToSfCalendarView(HeliumView.day),
-          ),
-          HeliumView.day,
-        );
-
-        // Test agenda
-        expect(
-          PlannerHelper.mapSfCalendarViewToHeliumView(
-            PlannerHelper.mapHeliumViewToSfCalendarView(HeliumView.agenda),
-          ),
-          HeliumView.agenda,
-        );
-
-        // Note: todos maps to CalendarView.day, so it round-trips to HeliumView.day
-        expect(
-          PlannerHelper.mapSfCalendarViewToHeliumView(
-            PlannerHelper.mapHeliumViewToSfCalendarView(HeliumView.todos),
-          ),
-          HeliumView.day,
+          PlannerView.day,
         );
       });
     });
 
     group('mapApiViewToHeliumView', () {
-      test('maps 0 to month', () {
-        expect(PlannerHelper.mapApiViewToHeliumView(0), HeliumView.month);
-      });
-
-      test('maps 1 to week', () {
-        expect(PlannerHelper.mapApiViewToHeliumView(1), HeliumView.week);
-      });
-
-      test('maps 2 to day', () {
-        expect(PlannerHelper.mapApiViewToHeliumView(2), HeliumView.day);
-      });
-
-      test('maps 3 to todos', () {
-        expect(PlannerHelper.mapApiViewToHeliumView(3), HeliumView.todos);
-      });
-
-      test('maps 4 to agenda', () {
-        expect(PlannerHelper.mapApiViewToHeliumView(4), HeliumView.agenda);
+      test('maps API integers to HeliumView', () {
+        expect(PlannerHelper.mapApiViewToHeliumView(0), PlannerView.month);
+        expect(PlannerHelper.mapApiViewToHeliumView(1), PlannerView.week);
+        expect(PlannerHelper.mapApiViewToHeliumView(2), PlannerView.day);
+        expect(PlannerHelper.mapApiViewToHeliumView(3), PlannerView.todos);
+        expect(PlannerHelper.mapApiViewToHeliumView(4), PlannerView.agenda);
       });
 
       test('throws HeliumException for invalid view', () {
@@ -197,38 +108,19 @@ void main() {
     });
 
     group('mapHeliumViewToApiView', () {
-      test('maps month to 0', () {
-        expect(PlannerHelper.mapHeliumViewToApiView(HeliumView.month), 0);
-      });
-
-      test('maps week to 1', () {
-        expect(PlannerHelper.mapHeliumViewToApiView(HeliumView.week), 1);
-      });
-
-      test('maps day to 2', () {
-        expect(PlannerHelper.mapHeliumViewToApiView(HeliumView.day), 2);
-      });
-
-      test('maps todos to 3', () {
-        expect(PlannerHelper.mapHeliumViewToApiView(HeliumView.todos), 3);
-      });
-
-      test('maps agenda to 4', () {
-        expect(PlannerHelper.mapHeliumViewToApiView(HeliumView.agenda), 4);
-      });
-
-      test('round-trips correctly', () {
-        for (final view in HeliumView.values) {
-          final apiValue = PlannerHelper.mapHeliumViewToApiView(view);
-          final roundTripped = PlannerHelper.mapApiViewToHeliumView(apiValue);
-          expect(roundTripped, view);
-        }
+      test('maps HeliumView to API integers', () {
+        expect(PlannerHelper.mapHeliumViewToApiView(PlannerView.month), 0);
+        expect(PlannerHelper.mapHeliumViewToApiView(PlannerView.week), 1);
+        expect(PlannerHelper.mapHeliumViewToApiView(PlannerView.day), 2);
+        expect(PlannerHelper.mapHeliumViewToApiView(PlannerView.todos), 3);
+        expect(PlannerHelper.mapHeliumViewToApiView(PlannerView.agenda), 4);
       });
     });
 
     group('getAlignmentForView', () {
-      testWidgets('returns topLeft on mobile regardless of view',
-          (tester) async {
+      testWidgets('returns topLeft on mobile regardless of view', (
+        tester,
+      ) async {
         await tester.pumpWidget(
           MediaQuery(
             data: const MediaQueryData(size: Size(400, 800)),
@@ -238,7 +130,7 @@ void main() {
                   PlannerHelper.getAlignmentForView(
                     context,
                     false,
-                    HeliumView.month,
+                    PlannerView.month,
                   ),
                   Alignment.topLeft,
                 );
@@ -246,7 +138,7 @@ void main() {
                   PlannerHelper.getAlignmentForView(
                     context,
                     true,
-                    HeliumView.week,
+                    PlannerView.week,
                   ),
                   Alignment.topLeft,
                 );
@@ -257,8 +149,9 @@ void main() {
         );
       });
 
-      testWidgets('returns topLeft for month view in agenda on non-mobile',
-          (tester) async {
+      testWidgets('returns topLeft for month view in agenda on non-mobile', (
+        tester,
+      ) async {
         await tester.pumpWidget(
           MediaQuery(
             data: const MediaQueryData(size: Size(1024, 768)),
@@ -268,7 +161,7 @@ void main() {
                   PlannerHelper.getAlignmentForView(
                     context,
                     true,
-                    HeliumView.month,
+                    PlannerView.month,
                   ),
                   Alignment.topLeft,
                 );
@@ -279,8 +172,33 @@ void main() {
         );
       });
 
-      testWidgets('returns centerLeft for month view not in agenda on non-mobile',
-          (tester) async {
+      testWidgets(
+        'returns centerLeft for month view not in agenda on non-mobile',
+        (tester) async {
+          await tester.pumpWidget(
+            MediaQuery(
+              data: const MediaQueryData(size: Size(1024, 768)),
+              child: Builder(
+                builder: (context) {
+                  expect(
+                    PlannerHelper.getAlignmentForView(
+                      context,
+                      false,
+                      PlannerView.month,
+                    ),
+                    Alignment.centerLeft,
+                  );
+                  return const SizedBox();
+                },
+              ),
+            ),
+          );
+        },
+      );
+
+      testWidgets('returns topLeft for non-month views on non-mobile', (
+        tester,
+      ) async {
         await tester.pumpWidget(
           MediaQuery(
             data: const MediaQueryData(size: Size(1024, 768)),
@@ -290,9 +208,17 @@ void main() {
                   PlannerHelper.getAlignmentForView(
                     context,
                     false,
-                    HeliumView.month,
+                    PlannerView.week,
                   ),
-                  Alignment.centerLeft,
+                  Alignment.topLeft,
+                );
+                expect(
+                  PlannerHelper.getAlignmentForView(
+                    context,
+                    false,
+                    PlannerView.day,
+                  ),
+                  Alignment.topLeft,
                 );
                 return const SizedBox();
               },
@@ -300,35 +226,31 @@ void main() {
           ),
         );
       });
+    });
 
-      testWidgets('returns topLeft for non-month views on non-mobile',
-          (tester) async {
-        await tester.pumpWidget(
-          MediaQuery(
-            data: const MediaQueryData(size: Size(1024, 768)),
-            child: Builder(
-              builder: (context) {
-                expect(
-                  PlannerHelper.getAlignmentForView(
-                    context,
-                    false,
-                    HeliumView.week,
-                  ),
-                  Alignment.topLeft,
-                );
-                expect(
-                  PlannerHelper.getAlignmentForView(
-                    context,
-                    false,
-                    HeliumView.day,
-                  ),
-                  Alignment.topLeft,
-                );
-                return const SizedBox();
-              },
-            ),
-          ),
-        );
+    group('roundMinute', () {
+      test('rounds minutes 0-14 down to 0', () {
+        expect(PlannerHelper.roundMinute(0), 0);
+        expect(PlannerHelper.roundMinute(7), 0);
+        expect(PlannerHelper.roundMinute(14), 0);
+      });
+
+      test('rounds minutes 15-44 to 30', () {
+        expect(PlannerHelper.roundMinute(15), 30);
+        expect(PlannerHelper.roundMinute(29), 30);
+        expect(PlannerHelper.roundMinute(30), 30);
+        expect(PlannerHelper.roundMinute(44), 30);
+      });
+
+      test('rounds minutes 45-59 up to 60 (overflows to next hour)', () {
+        expect(PlannerHelper.roundMinute(45), 60);
+        expect(PlannerHelper.roundMinute(52), 60);
+        expect(PlannerHelper.roundMinute(59), 60);
+      });
+
+      test('is idempotent on already-rounded values', () {
+        expect(PlannerHelper.roundMinute(0), 0);
+        expect(PlannerHelper.roundMinute(30), 30);
       });
     });
 
@@ -345,7 +267,7 @@ void main() {
                   PlannerHelper.shouldShowCheckbox(
                     context,
                     eventItem,
-                    HeliumView.month,
+                    PlannerView.month,
                   ),
                   isFalse,
                 );
@@ -356,8 +278,9 @@ void main() {
         );
       });
 
-      testWidgets('returns true for HomeworkModel on non-mobile',
-          (tester) async {
+      testWidgets('returns true for HomeworkModel on non-mobile', (
+        tester,
+      ) async {
         final homeworkItem = _createHomeworkModel();
 
         await tester.pumpWidget(
@@ -369,7 +292,7 @@ void main() {
                   PlannerHelper.shouldShowCheckbox(
                     context,
                     homeworkItem,
-                    HeliumView.week,
+                    PlannerView.week,
                   ),
                   isTrue,
                 );
@@ -380,8 +303,9 @@ void main() {
         );
       });
 
-      testWidgets('returns false for HomeworkModel on mobile week/day view',
-          (tester) async {
+      testWidgets('returns false for HomeworkModel on mobile week/day view', (
+        tester,
+      ) async {
         final homeworkItem = _createHomeworkModel();
 
         await tester.pumpWidget(
@@ -393,7 +317,7 @@ void main() {
                   PlannerHelper.shouldShowCheckbox(
                     context,
                     homeworkItem,
-                    HeliumView.week,
+                    PlannerView.week,
                   ),
                   isFalse,
                 );
@@ -401,7 +325,7 @@ void main() {
                   PlannerHelper.shouldShowCheckbox(
                     context,
                     homeworkItem,
-                    HeliumView.day,
+                    PlannerView.day,
                   ),
                   isFalse,
                 );
@@ -412,8 +336,9 @@ void main() {
         );
       });
 
-      testWidgets('returns true for HomeworkModel on mobile month view',
-          (tester) async {
+      testWidgets('returns true for HomeworkModel on mobile month view', (
+        tester,
+      ) async {
         final homeworkItem = _createHomeworkModel();
 
         await tester.pumpWidget(
@@ -425,7 +350,7 @@ void main() {
                   PlannerHelper.shouldShowCheckbox(
                     context,
                     homeworkItem,
-                    HeliumView.month,
+                    PlannerView.month,
                   ),
                   isTrue,
                 );
@@ -472,6 +397,6 @@ HomeworkModel _createHomeworkModel({bool allDay = false}) {
     currentGrade: '-1/100',
     course: IdOrEntity<CourseModel>(id: 1),
     category: IdOrEntity<CategoryModel>(id: 1),
-    materials: [],
+    resources: [],
   );
 }

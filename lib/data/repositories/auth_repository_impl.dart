@@ -31,20 +31,30 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<TokenResponseModel> verifyEmail(
-    String username,
+    String email,
     String code,
   ) async {
-    return await remoteDataSource.verifyEmail(username, code);
+    return await remoteDataSource.verifyEmail(email, code);
   }
 
   @override
-  Future<NoContentResponseModel> resendVerificationEmail(String username) async {
-    return await remoteDataSource.resendVerificationEmail(username);
+  Future<NoContentResponseModel> resendVerificationEmail(String email) async {
+    return await remoteDataSource.resendVerificationEmail(email);
   }
 
   @override
   Future<TokenResponseModel> login(LoginRequestModel request) async {
     return await remoteDataSource.login(request);
+  }
+
+  @override
+  Future<TokenResponseModel> loginWithGoogle(String firebaseIdToken) async {
+    return await remoteDataSource.loginWithGoogle(firebaseIdToken);
+  }
+
+  @override
+  Future<TokenResponseModel> loginWithApple(String firebaseIdToken) async {
+    return await remoteDataSource.loginWithApple(firebaseIdToken);
   }
 
   @override

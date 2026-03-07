@@ -82,12 +82,31 @@ void main() {
         });
       });
 
+      group('403 Forbidden', () {
+        test('returns UnauthorizedException for 403 response', () {
+          // GIVEN
+          final error = givenDioException(
+            type: DioExceptionType.badResponse,
+            statusCode: 403,
+            responseData: {'detail': 'Access denied'},
+          );
+
+          // WHEN
+          final result = dataSource.handleDioError(error, StackTrace.current);
+
+          // THEN
+          expect(result, isA<UnauthorizedException>());
+          expect(result.code, equals('403'));
+          expect(result.message, contains('Access denied'));
+        });
+      });
+
       group('400 Validation errors', () {
         test('parses Map validation errors with List values', () {
           // GIVEN
           final error = givenValidationException({
-            'username': ['Username is required', 'Username must be unique'],
-            'email': ['Invalid email format'],
+            'email': ['Email is required', 'Email must be unique'],
+            'password': ['Password is too short'],
           });
 
           // WHEN
@@ -96,8 +115,13 @@ void main() {
           // THEN
           expect(result, isA<ValidationException>());
           expect(result.code, equals('400'));
-          expect(result.message, contains('username'));
-          expect(result.message, contains('email'));
+          // Message should contain the error text without field prefixes
+          expect(result.message, contains('Email is required'));
+          expect(result.message, contains('Password is too short'));
+          // Field errors should be accessible via parsedError
+          expect(result.parsedError, isNotNull);
+          expect(result.parsedError!.getFieldError('email'), equals('Email is required'));
+          expect(result.parsedError!.getFieldError('password'), equals('Password is too short'));
         });
 
         test('parses Map validation errors with String values', () {
@@ -113,8 +137,11 @@ void main() {
 
           // THEN
           expect(result, isA<ValidationException>());
-          expect(result.message, contains('field'));
+          // Message should contain the error text without field prefix
           expect(result.message, contains('Error message'));
+          // Field error should be accessible via parsedError
+          expect(result.parsedError, isNotNull);
+          expect(result.parsedError!.getFieldError('field'), equals('Error message'));
         });
 
         test('parses List validation errors', () {
@@ -168,7 +195,9 @@ void main() {
 
         test('includes details in ValidationException', () {
           // GIVEN
-          final responseData = {'username': ['Required']};
+          final responseData = {
+            'email': ['Required'],
+          };
           final error = givenValidationException(responseData);
 
           // WHEN
@@ -200,8 +229,8 @@ void main() {
           // GIVEN
           final error = givenDioException(
             type: DioExceptionType.badResponse,
-            statusCode: 403,
-            responseData: {'message': 'Access denied'},
+            statusCode: 422,
+            responseData: {'message': 'Unprocessable entity'},
           );
 
           // WHEN
@@ -209,8 +238,8 @@ void main() {
 
           // THEN
           expect(result, isA<ServerException>());
-          expect(result.code, equals('403'));
-          expect(result.message, equals('Access denied'));
+          expect(result.code, equals('422'));
+          expect(result.message, equals('Unprocessable entity'));
         });
 
         test('extracts error from response data', () {
@@ -315,36 +344,42 @@ void main() {
       });
 
       group('unknown errors', () {
-        test('returns NetworkException with NO_INTERNET for SocketException', () {
-          // GIVEN
-          final error = givenDioException(
-            type: DioExceptionType.unknown,
-            message: 'SocketException: Connection refused',
-          );
+        test(
+          'returns NetworkException with NO_INTERNET for SocketException',
+          () {
+            // GIVEN
+            final error = givenDioException(
+              type: DioExceptionType.unknown,
+              message: 'SocketException: Connection refused',
+            );
 
-          // WHEN
-          final result = dataSource.handleDioError(error, StackTrace.current);
+            // WHEN
+            final result = dataSource.handleDioError(error, StackTrace.current);
 
-          // THEN
-          expect(result, isA<NetworkException>());
-          expect(result.code, equals('NO_INTERNET'));
-          expect(result.message, contains('No internet'));
-        });
+            // THEN
+            expect(result, isA<NetworkException>());
+            expect(result.code, equals('NO_INTERNET'));
+            expect(result.message, contains('No internet'));
+          },
+        );
 
-        test('returns NetworkException with UNKNOWN for other unknown errors', () {
-          // GIVEN
-          final error = givenDioException(
-            type: DioExceptionType.unknown,
-            message: 'Some other error',
-          );
+        test(
+          'returns NetworkException with UNKNOWN for other unknown errors',
+          () {
+            // GIVEN
+            final error = givenDioException(
+              type: DioExceptionType.unknown,
+              message: 'Some other error',
+            );
 
-          // WHEN
-          final result = dataSource.handleDioError(error, StackTrace.current);
+            // WHEN
+            final result = dataSource.handleDioError(error, StackTrace.current);
 
-          // THEN
-          expect(result, isA<NetworkException>());
-          expect(result.code, equals('UNKNOWN'));
-        });
+            // THEN
+            expect(result, isA<NetworkException>());
+            expect(result.code, equals('UNKNOWN'));
+          },
+        );
 
         test('handles null message in unknown error', () {
           // GIVEN

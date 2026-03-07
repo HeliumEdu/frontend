@@ -19,12 +19,16 @@ Map<String, dynamic> givenUserSettingsJson({
   int allDayOffset = 0,
   int whatsNewVersionSeen = 0,
   String eventsColor = '#4CAF50',
-  String materialColor = '#2196F3',
+  String resourceColor = '#2196F3',
   String gradeColor = '#FF9800',
   int defaultReminderType = 3,
   int defaultReminderOffset = 15,
   int defaultReminderOffsetType = 0,
   bool colorByCategory = false,
+  bool showGettingStarted = false,
+  bool isSetupComplete = true,
+  bool showPlannerTooltips = true,
+  bool dragAndDropOnMobile = true,
   bool rememberFilterState = false,
   String? privateSlug,
 }) {
@@ -36,12 +40,16 @@ Map<String, dynamic> givenUserSettingsJson({
     'all_day_offset': allDayOffset,
     'whats_new_version_seen': whatsNewVersionSeen,
     'events_color': eventsColor,
-    'material_color': materialColor,
+    'material_color': resourceColor,
     'grade_color': gradeColor,
     'default_reminder_type': defaultReminderType,
     'default_reminder_offset': defaultReminderOffset,
     'default_reminder_offset_type': defaultReminderOffsetType,
     'calendar_use_category_colors': colorByCategory,
+    'show_getting_started': showGettingStarted,
+    'is_setup_complete': isSetupComplete,
+    'show_planner_tooltips': showPlannerTooltips,
+    'drag_and_drop_on_mobile': dragAndDropOnMobile,
     'remember_filter_state': rememberFilterState,
     'private_slug': privateSlug,
   };
@@ -50,14 +58,12 @@ Map<String, dynamic> givenUserSettingsJson({
 /// Creates JSON data representing a user object.
 Map<String, dynamic> givenUserJson({
   int id = 1,
-  String username = '🧪 test_user',
   String email = 'test@heliumedu.com',
   String? emailChanging,
   Map<String, dynamic>? settings,
 }) {
   return {
     'id': id,
-    'username': username,
     'email': email,
     'email_changing': emailChanging,
     'settings': settings ?? givenUserSettingsJson(),
@@ -96,23 +102,16 @@ Map<String, dynamic> givenLoginRequestJson({
 
 /// Creates JSON data representing a register request.
 Map<String, dynamic> givenRegisterRequestJson({
-  String username = 'new_user',
   String email = 'newuser@test.com',
   String password = 'secure_pass_1!',
   String timeZone = 'America/New_York',
 }) {
-  return {
-    'username': username,
-    'email': email,
-    'password': password,
-    'time_zone': timeZone,
-  };
+  return {'email': email, 'password': password, 'time_zone': timeZone};
 }
 
 /// Verifies that a [UserModel] matches the expected JSON data.
 void verifyUserMatchesJson(UserModel user, Map<String, dynamic> json) {
   expect(user.id, equals(json['id']));
-  expect(user.username, equals(json['username']));
   expect(user.email, equals(json['email']));
   expect(user.emailChanging, equals(json['email_changing']));
 
@@ -145,10 +144,8 @@ void verifyUserSettingsMatchesJson(
     settings.colorByCategory,
     equals(json['calendar_use_category_colors']),
   );
-  expect(
-    settings.rememberFilterState,
-    equals(json['remember_filter_state']),
-  );
+  expect(settings.showPlannerTooltips, equals(json['show_planner_tooltips']));
+  expect(settings.rememberFilterState, equals(json['remember_filter_state']));
   expect(settings.privateSlug, equals(json['private_slug']));
 }
 

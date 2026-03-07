@@ -26,13 +26,11 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Helium">
-  <link rel="apple-touch-icon" href="assets/img/icon.png">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="assets/img/icon.png">
-
-  <!-- Material Icons -->
-  <link href="https://fonts.googleapis.com/css2?family=Material+Icons&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/png" href="icons/Icon-192.png">
+  <link rel="shortcut icon" href="icons/Icon-192.png">
 
   <title>Helium</title>
   <link rel="manifest" href="manifest.json">
@@ -183,7 +181,8 @@
     // Populate version from meta tag
     var versionMeta = document.querySelector('meta[name="version"]');
     if (versionMeta) {
-      document.getElementById('splash-version').textContent = 'v' + versionMeta.content;
+      var displayVersion = versionMeta.content.split('+')[0] || versionMeta.content;
+      document.getElementById('splash-version').textContent = 'v' + displayVersion;
     }
   </script>
   

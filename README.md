@@ -10,31 +10,32 @@ The `frontend` for [Helium](https://www.heliumedu.com/), including mobile and we
 
 ## Prerequisites
 
-- Dart (>= 3.10)
-- Flutter (>= 3.38)
+- Dart & Flutter (3.11, 3.41)
 - Android or iOS Emulator
+- ChromeDriver (for Integration Tests)
 
 ## Getting Started
 
 ## Development
 
-With an emulator running, you can start the app by executing:
-
-```sh
-make run
-```
-
-To build a development version of the app Android or iOS, execute:
+To build a development versions of the app for Android and iOS, execute:
 
 ```sh
 make build-android
 make build-ios
 ```
 
+Tun run a development version of the app for `web`, executing:
+
+```sh
+make run-devserver
+```
+
 Before commits are made, be sure to also run tests.
 
 ```sh
 make test
+make test-integration
 ```
 
 When running a local `web` version of the project but hitting `prod` APIs, CORS will need to be disabled
@@ -48,3 +49,23 @@ If `platform` has been provisioned and is running locally and you would like to 
 backend instead of production, run with `--dart-define PROJECT_API_HOST=http://localhost:8000`, or use `PROJECT_API_HOST=http://localhost:8000 make run`.
 
 Note that to reach `localhost` from within an Android emulator, use `10.0.2.2` instead.
+
+## Local Docker (web)
+
+The web app can be built and served locally in Docker as a static SPA via Apache on port `8080`.
+
+```sh
+# Build image (recommended when running with local platform API)
+PROJECT_API_HOST=http://localhost:8000 make build-docker
+
+# Start container
+make run-docker
+```
+
+The Docker image serves the built Flutter web assets on `http://localhost:8080`.
+
+To stop:
+
+```sh
+make stop-docker
+```

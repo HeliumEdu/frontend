@@ -6,9 +6,14 @@
 // For details regarding the license, please refer to the LICENSE file.
 
 class ApiUrl {
+  static const _environmentPrefix = String.fromEnvironment(
+    'ENVIRONMENT_PREFIX',
+    defaultValue: '',
+  );
+
   static const baseUrl = String.fromEnvironment(
     'PROJECT_API_HOST',
-    defaultValue: 'https://api.heliumedu.com',
+    defaultValue: 'https://api.${_environmentPrefix}heliumedu.com',
   );
 
   // Unauthenticated URLs
@@ -17,6 +22,7 @@ class ApiUrl {
   static const authUserVerifyResendUrl = '/auth/user/verify/resend/';
   static const authUserForgotUrl = '/auth/user/forgot/';
   static const authTokenUrl = '/auth/token/';
+  static const authTokenOAuthUrl = '/auth/token/oauth/';
 
   // Authenticated URLs
   // User
@@ -42,16 +48,17 @@ class ApiUrl {
   static String feedExternalCalendarDetailUrl(int externalCalendarId) =>
       '/feed/externalcalendars/$externalCalendarId/';
 
-  // Calendar
+  // Planner
   static const plannerCoursesListUrl = '/planner/courses/';
   static const plannerCategoriesListUrl = '/planner/categories/';
-  static const plannerMaterialsListUrl = '/planner/materials/';
+  static const plannerResourcesListUrl = '/planner/materials/';
   static const plannerHomeworkListUrl = '/planner/homework/';
   static const plannerEventsListUrl = '/planner/events/';
   static const feedExternalCalendarsEventsListUrl =
       '/feed/externalcalendars/events/';
   static const plannerRemindersListUrl = '/planner/reminders/';
   static const plannerAttachmentsListUrl = '/planner/attachments/';
+  static const plannerEventsDeleteAll = '/planner/events/delete/all/';
 
   // Entities
   static String plannerCourseGroupsCoursesHomeworkDetailsUrl(
@@ -114,17 +121,17 @@ class ApiUrl {
   ) =>
       '/planner/coursegroups/$groupId/courses/$courseId/categories/$categoryId/';
 
-  // Materials
-  static const plannerMaterialGroupsListUrl = '/planner/materialgroups/';
+  // Resources
+  static const plannerResourceGroupsListUrl = '/planner/materialgroups/';
 
-  static String plannerMaterialGroupsDetailsUrl(int groupId) =>
+  static String plannerResourceGroupsDetailsUrl(int groupId) =>
       '/planner/materialgroups/$groupId/';
 
-  static String plannerMaterialGroupsMaterialsListUrl(int groupId) =>
+  static String plannerResourceGroupsResourcesListUrl(int groupId) =>
       '/planner/materialgroups/$groupId/materials/';
 
-  static String plannerMaterialGroupsMaterialDetailsUrl(
+  static String plannerResourceGroupsResourceDetailsUrl(
     int groupId,
-    int materialId,
-  ) => '/planner/materialgroups/$groupId/materials/$materialId/';
+    int resourceId,
+  ) => '/planner/materialgroups/$groupId/materials/$resourceId/';
 }

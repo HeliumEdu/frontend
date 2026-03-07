@@ -12,7 +12,52 @@
           "package_name": "com.heliumedu.heliumapp"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "643279973445-1rs1vp0ssuagu3907j7upqccaci281om.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.heliumedu.heliumapp",
+            "certificate_hash": "2c61c59687b4af243c9550dd41382adc1fb8ce2a"
+          }
+        },
+        {
+          "client_id": "643279973445-fh4qtftlq0gtcktpvt9fhm070p2ik3v3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.heliumedu.heliumapp",
+            "certificate_hash": "c1cdee8d087f3b589fe1ce046d4199d3d528877f"
+          }
+        },
+        {
+          "client_id": "643279973445-fpeupna9ake6b39kius66ks43d8sqo08.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.heliumedu.heliumapp",
+            "certificate_hash": "442120859e8fedf5318ab8c925fd212218b5881c"
+          }
+        },
+        {
+          "client_id": "643279973445-g9t3vov0vg11f3sqvjvblasmi1147a3q.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.heliumedu.heliumapp",
+            "certificate_hash": "0367da6cae287498246a4f8cfb9201464587e2c3"
+          }
+        },
+        {
+          "client_id": "643279973445-h1fv7ig59416ehbbpoegsg9p2nr0jm56.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.heliumedu.heliumapp",
+            "certificate_hash": "14d7e2bb1bfb3d1437779219e5964d1f9523cc0a"
+          }
+        },
+        {
+          "client_id": "643279973445-e69crc4hlj2tp29jsrbr2o7ompl042r9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyBm8ZilzevweGPcO8qhzXBo8R3PxgsFEM8"
@@ -20,7 +65,20 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "643279973445-e69crc4hlj2tp29jsrbr2o7ompl042r9.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "643279973445-jfl7v2elnh84ld4drtlkekt5b8e5llg0.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.heliumedu.heliumapp",
+                "app_store_id": "6758323154"
+              }
+            }
+          ]
         }
       }
     }

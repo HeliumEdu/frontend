@@ -13,7 +13,7 @@
 		<key>CFBundleInfoDictionaryVersion</key>
 		<string>6.0</string>
 		<key>CFBundleName</key>
-		<string>heliumedu</string>
+		<string>Helium</string>
 		<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>
@@ -46,11 +46,7 @@
 		<key>UIApplicationSupportsIndirectInputEvents</key>
 		<true/>
 		<key>NSPhotoLibraryUsageDescription</key>
-		<string>Helium needs access to your photo library to upload images and videos as course attachments.</string>
-		<key>NSPhotoLibraryAddUsageDescription</key>
-		<string>Helium needs permission to save downloaded course attachments to your photo library.</string>
-		<key>NSPhotoLibraryAddOnlyUsageDescription</key>
-		<string>Helium needs permission to save downloaded course attachments to your photo library.</string>
+		<string>Helium allows you to upload photos as attachments to your classes and calendar items.</string>
 		<key>UIBackgroundModes</key>
 		<array>
 			<string>remote-notification</string>
@@ -59,5 +55,16 @@
 		<false/>
 		<key>ITSAppUsesNonExemptEncryption</key>
 		<false/>
+		<key>CFBundleURLTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleTypeRole</key>
+				<string>Editor</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>com.googleusercontent.apps.643279973445-jfl7v2elnh84ld4drtlkekt5b8e5llg0</string>
+				</array>
+			</dict>
+		</array>
 	</dict>
 </plist>

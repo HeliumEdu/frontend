@@ -151,7 +151,7 @@ class FcmService {
         );
 
     await _localNotifications.initialize(
-      initializationSettings,
+      settings: initializationSettings,
       onDidReceiveNotificationResponse: _onNotificationTapped,
     );
 
@@ -167,6 +167,7 @@ class FcmService {
       description: 'Notifications for Helium',
       importance: Importance.high,
       playSound: true,
+      enableVibration: true,
     );
 
     await _localNotifications
@@ -424,6 +425,7 @@ class FcmService {
           importance: Importance.high,
           priority: Priority.high,
           showWhen: true,
+          enableVibration: true,
         );
 
     const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
@@ -439,10 +441,10 @@ class FcmService {
     );
 
     await _localNotifications.show(
-      notification.id.hashCode,
-      notification.title,
-      notification.body,
-      platformDetails,
+      id: notification.id.hashCode,
+      title: notification.title,
+      body: notification.body,
+      notificationDetails: platformDetails,
     );
   }
 

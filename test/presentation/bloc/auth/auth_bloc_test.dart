@@ -10,9 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/data/models/auth/token_response_model.dart';
 import 'package:heliumapp/data/models/no_content_response_model.dart';
-import 'package:heliumapp/presentation/bloc/auth/auth_bloc.dart';
-import 'package:heliumapp/presentation/bloc/auth/auth_event.dart';
-import 'package:heliumapp/presentation/bloc/auth/auth_state.dart';
+import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
+import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
+import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../mocks/mock_models.dart';
@@ -47,7 +47,6 @@ void main() {
     });
 
     group('RegisterEvent', () {
-      const username = 'testuser';
       const email = 'test@example.com';
       const password = 'password123';
       const timezone = 'America/New_York';
@@ -55,18 +54,16 @@ void main() {
       blocTest<AuthBloc, AuthState>(
         'emits [AuthLoading, AuthRegistered] when registration succeeds',
         build: () {
-          when(
-            () => mockAuthRepository.register(any()),
-          ).thenAnswer((_) async => NoContentResponseModel(message: 'Success'));
+          when(() => mockAuthRepository.register(any())).thenAnswer(
+            (_) async => NoContentResponseModel(
+              message: 'Success',
+              email: 'test@example.com',
+            ),
+          );
           return authBloc;
         },
         act: (bloc) => bloc.add(
-          RegisterEvent(
-            username: username,
-            email: email,
-            password: password,
-            timezone: timezone,
-          ),
+          RegisterEvent(email: email, password: password, timezone: timezone),
         ),
         expect: () => [isA<AuthLoading>(), isA<AuthRegistered>()],
         verify: (_) {
@@ -79,23 +76,18 @@ void main() {
         build: () {
           when(
             () => mockAuthRepository.register(any()),
-          ).thenThrow(ValidationException(message: 'Username already exists'));
+          ).thenThrow(ValidationException(message: 'Email already exists'));
           return authBloc;
         },
         act: (bloc) => bloc.add(
-          RegisterEvent(
-            username: username,
-            email: email,
-            password: password,
-            timezone: timezone,
-          ),
+          RegisterEvent(email: email, password: password, timezone: timezone),
         ),
         expect: () => [
           isA<AuthLoading>(),
           isA<AuthError>().having(
             (e) => e.message,
             'message',
-            'Username already exists',
+            'Email already exists',
           ),
         ],
       );
@@ -109,12 +101,7 @@ void main() {
           return authBloc;
         },
         act: (bloc) => bloc.add(
-          RegisterEvent(
-            username: username,
-            email: email,
-            password: password,
-            timezone: timezone,
-          ),
+          RegisterEvent(email: email, password: password, timezone: timezone),
         ),
         expect: () => [
           isA<AuthLoading>(),
@@ -128,7 +115,7 @@ void main() {
     });
 
     group('LoginEvent', () {
-      const username = 'testuser';
+      const email = 'test@example.com';
       const password = 'password123';
 
       blocTest<AuthBloc, AuthState>(
@@ -142,8 +129,7 @@ void main() {
           );
           return authBloc;
         },
-        act: (bloc) =>
-            bloc.add(LoginEvent(username: username, password: password)),
+        act: (bloc) => bloc.add(LoginEvent(email: email, password: password)),
         expect: () => [isA<AuthLoading>(), isA<AuthLoggedIn>()],
         verify: (_) {
           verify(() => mockAuthRepository.login(any())).called(1);
@@ -158,8 +144,7 @@ void main() {
           ).thenThrow(UnauthorizedException(message: 'Invalid credentials'));
           return authBloc;
         },
-        act: (bloc) =>
-            bloc.add(LoginEvent(username: username, password: password)),
+        act: (bloc) => bloc.add(LoginEvent(email: email, password: password)),
         expect: () => [
           isA<AuthLoading>(),
           isA<AuthError>().having(
@@ -178,8 +163,7 @@ void main() {
           ).thenThrow(NetworkException(message: 'Connection timeout'));
           return authBloc;
         },
-        act: (bloc) =>
-            bloc.add(LoginEvent(username: username, password: password)),
+        act: (bloc) => bloc.add(LoginEvent(email: email, password: password)),
         expect: () => [
           isA<AuthLoading>(),
           isA<AuthError>().having(
@@ -343,7 +327,6 @@ void main() {
         build: () {
           final mockUser = MockModels.createUser(
             id: 1,
-            username: 'testuser',
             email: 'test@example.com',
           );
           when(
@@ -355,9 +338,9 @@ void main() {
         expect: () => [
           isA<AuthLoading>(),
           isA<AuthProfileFetched>().having(
-            (s) => s.user.username,
-            'username',
-            'testuser',
+            (s) => s.user.email,
+            'email',
+            'test@example.com',
           ),
         ],
       );

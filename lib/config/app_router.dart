@@ -5,50 +5,55 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/app_route.dart';
-import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/config/route_args.dart';
+import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
-import 'package:heliumapp/presentation/bloc/attachment/attachment_bloc.dart';
-import 'package:heliumapp/presentation/bloc/calendaritem/calendaritem_bloc.dart';
-import 'package:heliumapp/presentation/bloc/core/provider_helpers.dart';
-import 'package:heliumapp/presentation/bloc/externalcalendar/external_calendar_bloc.dart';
-import 'package:heliumapp/presentation/bloc/course/course_bloc.dart';
-import 'package:heliumapp/presentation/bloc/material/material_bloc.dart';
-import 'package:heliumapp/presentation/views/auth/forgot_password_screen.dart';
-import 'package:heliumapp/presentation/views/auth/login_screen.dart';
-import 'package:heliumapp/presentation/views/auth/register_screen.dart';
-import 'package:heliumapp/presentation/views/auth/verify_screen.dart';
-import 'package:heliumapp/presentation/views/calendar/calendar_item_add_screen.dart';
-import 'package:heliumapp/presentation/views/core/landing_screen.dart';
-import 'package:heliumapp/presentation/views/core/navigation_shell.dart';
-import 'package:heliumapp/presentation/views/core/notification_screen.dart';
-import 'package:heliumapp/presentation/views/courses/course_add_screen.dart';
-import 'package:heliumapp/presentation/views/materials/material_add_screen.dart';
-import 'package:heliumapp/presentation/views/settings/change_password_screen.dart';
-import 'package:heliumapp/presentation/views/settings/external_calendars_screen.dart';
-import 'package:heliumapp/presentation/views/settings/feeds_screen.dart';
-import 'package:heliumapp/presentation/views/settings/preferences_screen.dart';
-import 'package:heliumapp/presentation/views/settings/settings_screen.dart';
+import 'package:heliumapp/presentation/core/views/landing_screen.dart';
+import 'package:heliumapp/presentation/core/views/mobile_web_screen.dart';
+import 'package:heliumapp/presentation/core/views/notification_screen.dart';
+import 'package:heliumapp/presentation/features/auth/views/forgot_password_screen.dart';
+import 'package:heliumapp/presentation/features/auth/views/login_screen.dart';
+import 'package:heliumapp/presentation/features/auth/views/setup_account_screen.dart';
+import 'package:heliumapp/presentation/features/auth/views/signup_screen.dart';
+import 'package:heliumapp/presentation/features/auth/views/verify_email_screen.dart';
+import 'package:heliumapp/presentation/features/courses/bloc/course_bloc.dart';
+import 'package:heliumapp/presentation/features/courses/views/course_add_screen.dart';
+import 'package:heliumapp/presentation/features/planner/bloc/attachment_bloc.dart';
+import 'package:heliumapp/presentation/features/planner/views/planner_item_add_screen.dart';
+import 'package:heliumapp/presentation/features/resources/bloc/resource_bloc.dart';
+import 'package:heliumapp/presentation/features/resources/views/resource_add_screen.dart';
+import 'package:heliumapp/presentation/features/settings/views/change_password_screen.dart';
+import 'package:heliumapp/presentation/features/settings/views/external_calendars_screen.dart';
+import 'package:heliumapp/presentation/features/settings/views/feeds_screen.dart';
+import 'package:heliumapp/presentation/features/settings/views/preferences_screen.dart';
+import 'package:heliumapp/presentation/features/settings/views/settings_screen.dart';
+import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
+import 'package:logging/logging.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 final shellNavigatorKey = GlobalKey<NavigatorState>();
 late final GoRouter router;
+final _log = Logger('config.router');
 
 void initializeRouter() {
+  // Enable URL updates for push/pop on web. Direct URL access to sub-sub pages
+  // and edit screens is guarded by redirect checks in the route definitions.
+  GoRouter.optionURLReflectsImperativeAPIs = true;
+
   router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: AppRoute.landingScreen,
     redirect: _authRedirect,
     observers: [AnalyticsService().observer],
-    errorBuilder: (context, state) => const _RouteRedirect(
-      redirectTo: AppRoute.plannerScreen,
-    ),
+    errorBuilder: (context, state) =>
+        const _RouteRedirect(redirectTo: AppRoute.plannerScreen),
     routes: [
       // Public routes (no shell)
       GoRoute(
@@ -62,9 +67,9 @@ void initializeRouter() {
             const MaterialPage(child: LoginScreen()),
       ),
       GoRoute(
-        path: AppRoute.registerScreen,
+        path: AppRoute.signupScreen,
         pageBuilder: (context, state) =>
-            const MaterialPage(child: RegisterScreen()),
+            const MaterialPage(child: SignupScreen()),
       ),
       GoRoute(
         path: AppRoute.forgotPasswordScreen,
@@ -72,13 +77,31 @@ void initializeRouter() {
             const MaterialPage(child: ForgotPasswordScreen()),
       ),
       GoRoute(
-        path: AppRoute.verifyScreen,
+        path: AppRoute.verifyEmailScreen,
         pageBuilder: (context, state) {
-          final username = state.uri.queryParameters['username'];
+          final email = state.uri.queryParameters['email'];
           final code = state.uri.queryParameters['code'];
           return MaterialPage(
-            child: VerifyScreen(username: username, code: code),
+            child: VerifyEmailScreen(email: email, code: code),
           );
+        },
+      ),
+      GoRoute(
+        path: AppRoute.setupAccountScreen,
+        pageBuilder: (context, state) {
+          final autoDetectTimeZone =
+              state.uri.queryParameters['auto_detect_tz'] == 'true';
+          return MaterialPage(
+            child: SetupAccountScreen(autoDetectTimeZone: autoDetectTimeZone),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoute.mobileWebScreen,
+        pageBuilder: (context, state) {
+          final nextRoute =
+              state.uri.queryParameters['next'] ?? AppRoute.landingScreen;
+          return MaterialPage(child: MobileWebScreen(nextRoute: nextRoute));
         },
       ),
 
@@ -90,7 +113,7 @@ void initializeRouter() {
           GoRoute(
             path: AppRoute.plannerScreen,
             pageBuilder: (context, state) => const NoTransitionPage(
-              child: NavigationShellContent(page: NavigationPage.calendar),
+              child: NavigationShellContent(page: NavigationPage.planner),
             ),
           ),
           GoRoute(
@@ -102,7 +125,7 @@ void initializeRouter() {
           GoRoute(
             path: AppRoute.resourcesScreen,
             pageBuilder: (context, state) => const NoTransitionPage(
-              child: NavigationShellContent(page: NavigationPage.materials),
+              child: NavigationShellContent(page: NavigationPage.resources),
             ),
           ),
           GoRoute(
@@ -117,50 +140,25 @@ void initializeRouter() {
       // Protected full-screen routes (outside shell)
       GoRoute(
         path: AppRoute.notificationsScreen,
-        pageBuilder: (context, state) {
-          if (!Responsive.isMobile(context)) {
-            return const MaterialPage(
-              child: _RouteRedirect(
-                redirectTo: AppRoute.plannerScreen,
-                queryParams: {'dialog': 'notifications'},
-              ),
-            );
-          }
-
-          final args = state.extra as NotificationArgs?;
-          final child = (args?.calendarItemBloc != null)
-              ? BlocProvider<CalendarItemBloc>.value(
-                  value: args!.calendarItemBloc!,
-                  child: NotificationsScreen(),
-                )
-              : BlocProvider<CalendarItemBloc>(
-                  create: ProviderHelpers().createCalendarItemBloc(),
-                  child: NotificationsScreen(),
-                );
-          return MaterialPage(child: child);
-        },
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) => MaterialPage(
+          child: NotificationsScreen(),
+        ),
       ),
 
       GoRoute(
         path: AppRoute.plannerItemAddScreen,
         pageBuilder: (context, state) {
-          final args = state.extra as CalendarItemAddArgs?;
+          final args = state.extra as PlannerItemAddArgs?;
           if (args == null) {
             return const MaterialPage(
               child: _RouteRedirect(redirectTo: AppRoute.plannerScreen),
             );
           }
           return MaterialPage(
-            child: MultiBlocProvider(
-              providers: [
-                BlocProvider<CalendarItemBloc>.value(
-                  value: args.calendarItemBloc,
-                ),
-                BlocProvider<AttachmentBloc>.value(
-                  value: args.attachmentBloc,
-                ),
-              ],
-              child: CalendarItemAddScreen(
+            child: BlocProvider<AttachmentBloc>.value(
+              value: args.attachmentBloc,
+              child: PlannerItemAddScreen(
                 eventId: args.eventId,
                 homeworkId: args.homeworkId,
                 initialDate: args.initialDate,
@@ -216,18 +214,18 @@ void initializeRouter() {
       GoRoute(
         path: AppRoute.resourcesAddScreen,
         pageBuilder: (context, state) {
-          final args = state.extra as MaterialAddArgs?;
+          final args = state.extra as ResourceAddArgs?;
           if (args == null) {
             return const MaterialPage(
               child: _RouteRedirect(redirectTo: AppRoute.resourcesScreen),
             );
           }
           return MaterialPage(
-            child: BlocProvider<MaterialBloc>.value(
-              value: args.materialBloc,
-              child: MaterialAddScreen(
-                materialGroupId: args.materialGroupId,
-                materialId: args.materialId,
+            child: BlocProvider<ResourceBloc>.value(
+              value: args.resourceBloc,
+              child: ResourceAddScreen(
+                resourceGroupId: args.resourceGroupId,
+                resourceId: args.resourceId,
                 isEdit: args.isEdit,
                 isNew: !args.isEdit,
               ),
@@ -239,53 +237,54 @@ void initializeRouter() {
       // Settings routes
       GoRoute(
         path: AppRoute.settingScreen,
+        parentNavigatorKey: rootNavigatorKey,
+        pageBuilder: (context, state) =>
+            const MaterialPage(child: SettingsScreen()),
+      ),
+      // Sub-sub settings pages redirect to /settings if accessed directly via URL
+      GoRoute(
+        path: AppRoute.preferencesScreen,
         pageBuilder: (context, state) {
-          if (!Responsive.isMobile(context)) {
+          if (state.extra == null) {
             return const MaterialPage(
-              child: _RouteRedirect(
-                redirectTo: AppRoute.plannerScreen,
-                queryParams: {'dialog': 'settings'},
-              ),
+              child: _RouteRedirect(redirectTo: AppRoute.settingScreen),
             );
           }
-
-          final args = state.extra as SettingsArgs?;
-          final child = (args?.externalCalendarBloc != null)
-              ? BlocProvider<ExternalCalendarBloc>.value(
-                  value: args!.externalCalendarBloc!,
-                  child: const SettingsScreen(),
-                )
-              : const SettingsScreen();
-          return MaterialPage(child: child);
+          return const MaterialPage(child: PreferencesScreen());
         },
       ),
       GoRoute(
-        path: AppRoute.preferencesScreen,
-        pageBuilder: (context, state) =>
-            const MaterialPage(child: PreferencesScreen()),
-      ),
-      GoRoute(
         path: AppRoute.feedsScreen,
-        pageBuilder: (context, state) =>
-            const MaterialPage(child: FeedsScreen()),
+        pageBuilder: (context, state) {
+          if (state.extra == null) {
+            return const MaterialPage(
+              child: _RouteRedirect(redirectTo: AppRoute.settingScreen),
+            );
+          }
+          return const MaterialPage(child: FeedsScreen());
+        },
       ),
       GoRoute(
         path: AppRoute.externalCalendarsScreen,
         pageBuilder: (context, state) {
-          final args = state.extra as ExternalCalendarsArgs?;
-          final child = (args?.externalCalendarBloc != null)
-              ? BlocProvider<ExternalCalendarBloc>.value(
-                  value: args!.externalCalendarBloc!,
-                  child: const ExternalCalendarsScreen(),
-                )
-              : const ExternalCalendarsScreen();
-          return MaterialPage(child: child);
+          if (state.extra == null) {
+            return const MaterialPage(
+              child: _RouteRedirect(redirectTo: AppRoute.settingScreen),
+            );
+          }
+          return const MaterialPage(child: ExternalCalendarsScreen());
         },
       ),
       GoRoute(
         path: AppRoute.changePasswordScreen,
-        pageBuilder: (context, state) =>
-            const MaterialPage(child: ChangePasswordScreen()),
+        pageBuilder: (context, state) {
+          if (state.extra == null) {
+            return const MaterialPage(
+              child: _RouteRedirect(redirectTo: AppRoute.settingScreen),
+            );
+          }
+          return const MaterialPage(child: ChangePasswordScreen());
+        },
       ),
     ],
   );
@@ -293,14 +292,23 @@ void initializeRouter() {
 
 /// Auth redirect logic for go_router.
 Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
+  if (_shouldShowMobileWebPrompt(context, state)) {
+    if (state.matchedLocation != AppRoute.mobileWebScreen) {
+      final encodedNext = Uri.encodeComponent(state.uri.toString());
+      return '${AppRoute.mobileWebScreen}?next=$encodedNext';
+    }
+    return null;
+  }
+
   final token = await PrefService().getSecure('access_token');
   final isLoggedIn = token?.isNotEmpty ?? false;
   final publicRoutes = [
     AppRoute.landingScreen,
     AppRoute.loginScreen,
-    AppRoute.registerScreen,
+    AppRoute.signupScreen,
     AppRoute.forgotPasswordScreen,
-    AppRoute.verifyScreen,
+    AppRoute.verifyEmailScreen,
+    AppRoute.mobileWebScreen,
   ];
 
   final matchedLocation = state.matchedLocation;
@@ -313,14 +321,54 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
     return '${AppRoute.loginScreen}?next=$encodedNext';
   }
 
-  // If logged in and trying to access a public route, redirect to calendar
-  if (isLoggedIn && publicRoutes.contains(matchedLocation)) {
+  // If logged in, check setup status for routing
+  if (isLoggedIn) {
     await DioClient().fetchSettings();
 
-    return AppRoute.plannerScreen;
+    final isSetupComplete = PrefService().getBool('is_setup_complete');
+
+    // Defensive fallback: if setup state is temporarily unavailable
+    // (e.g. first load during API blip), avoid forcing a redirect.
+    if (isSetupComplete == null) {
+      _log.warning(
+        'Setup completion flag unavailable during auth redirect '
+        '(location=$matchedLocation), skipping setup-based redirect',
+      );
+      return null;
+    }
+
+    // On public routes: redirect to setup or planner based on setup status
+    if (publicRoutes.contains(matchedLocation)) {
+      return isSetupComplete
+          ? AppRoute.plannerScreen
+          : AppRoute.setupAccountScreen;
+    }
+
+    // On setup screen: redirect to planner if setup is complete
+    if (matchedLocation == AppRoute.setupAccountScreen && isSetupComplete) {
+      return AppRoute.plannerScreen;
+    }
   }
 
   return null;
+}
+
+bool _shouldShowMobileWebPrompt(BuildContext context, GoRouterState state) {
+  if (!kIsWeb) return false;
+
+  final hasBypassedPrompt =
+      PrefService().getBool('mobile_web_continue') ?? false;
+  if (hasBypassedPrompt) return false;
+
+  final isMobileWebPlatform = kDebugMode
+      ? MediaQuery.maybeOf(context) != null && Responsive.isMobile(context)
+      : Responsive.isIOSPlatform() || Responsive.isAndroidPlatform();
+  if (!isMobileWebPlatform) return false;
+
+  final requestedPath = state.matchedLocation;
+  if (requestedPath == AppRoute.mobileWebScreen) return true;
+
+  return true;
 }
 
 /// Widget that redirects to a fallback route when arguments are missing.

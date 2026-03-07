@@ -1,6 +1,29 @@
-.PHONY: all env install clean build-android build-android-release build-ios-dev build-ios build-ios-release update-version build-web upload-web-sourcemaps test coverage run
+.PHONY: all env install clean clean-chrome icons build-android build-android-release build-ios-dev build-ios build-ios-release update-version firebase-config build-web test start-platform stop-platform test-integration test-integration-smoke coverage run-devserver build-docker run-docker stop-docker restart-docker publish
 
 SHELL := /usr/bin/env bash
+TAG_VERSION ?= latest
+PLATFORM ?= arm64
+DOCKER_TAG_VERSION := $(subst +,_,$(TAG_VERSION))
+DOCKER_CACHE_DIR ?= .docker-cache
+
+ENVIRONMENT ?= dev-local
+INTEGRATION_TARGET ?= integration_test/full_test.dart
+INTEGRATION_HEADLESS ?= true
+INTEGRATION_EMAIL_SUFFIX ?= integration-$(USER)
+ifeq ($(ENVIRONMENT),dev-local)
+    PROJECT_API_HOST := http://localhost:8000
+else
+    PROJECT_API_HOST := https://api.$(ENVIRONMENT_PREFIX)heliumedu.com
+endif
+DRIVE_ARGS := --driver=test_driver/integration_test.dart -d web-server --web-port=8080 --browser-name=chrome --profile --dart-define=ENVIRONMENT=$(ENVIRONMENT) --dart-define=ANALYTICS_ENABLED=false
+DRIVE_ARGS += --web-browser-flag="--disable-web-security"
+DRIVE_ARGS += --web-browser-flag="--user-data-dir=/tmp/chrome_test_profile"
+
+ifeq ($(ENVIRONMENT), prod)
+    ENVIRONMENT_PREFIX :=
+else
+    ENVIRONMENT_PREFIX := $(ENVIRONMENT).
+endif
 
 RUN_ARGS :=
 
@@ -12,6 +35,9 @@ endif
 
 ifdef PROJECT_API_HOST
     RUN_ARGS += --dart-define=PROJECT_API_HOST=$(PROJECT_API_HOST)
+endif
+ifdef LOG_LEVEL
+    RUN_ARGS += --dart-define=LOG_LEVEL=$(LOG_LEVEL)
 endif
 
 ifdef PORT
@@ -25,6 +51,39 @@ ifdef SENTRY_RELEASE
 else
     WEB_ARGS :=
 endif
+ifdef SENTRY_DIST
+    WEB_ARGS += --dart-define=SENTRY_DIST=$(SENTRY_DIST)
+endif
+
+ifeq ($(INTEGRATION_HEADLESS),true)
+    DRIVE_ARGS += --headless
+else
+    DRIVE_ARGS += --no-headless
+endif
+ifdef PROJECT_API_HOST
+    DRIVE_ARGS += --dart-define=PROJECT_API_HOST=$(PROJECT_API_HOST)
+endif
+ifdef LOG_LEVEL
+    DRIVE_ARGS += --dart-define=LOG_LEVEL=$(LOG_LEVEL)
+endif
+ifdef AWS_INTEGRATION_S3_ACCESS_KEY_ID
+    DRIVE_ARGS += --dart-define=AWS_INTEGRATION_S3_ACCESS_KEY_ID=$(AWS_INTEGRATION_S3_ACCESS_KEY_ID)
+endif
+ifdef AWS_INTEGRATION_S3_SECRET_ACCESS_KEY
+    DRIVE_ARGS += --dart-define=AWS_INTEGRATION_S3_SECRET_ACCESS_KEY=$(AWS_INTEGRATION_S3_SECRET_ACCESS_KEY)
+endif
+ifdef INTEGRATION_LOG_LEVEL
+    DRIVE_ARGS += --dart-define=INTEGRATION_LOG_LEVEL=$(INTEGRATION_LOG_LEVEL)
+endif
+ifdef INTEGRATION_EMAIL_SUFFIX
+    DRIVE_ARGS += --dart-define=INTEGRATION_EMAIL_SUFFIX=$(INTEGRATION_EMAIL_SUFFIX)
+endif
+ifdef SENTRY_RELEASE
+    DRIVE_ARGS += --dart-define=SENTRY_RELEASE=$(SENTRY_RELEASE)
+endif
+ifdef SENTRY_DIST
+    DRIVE_ARGS += --dart-define=SENTRY_DIST=$(SENTRY_DIST)
+endif
 
 all: test
 
@@ -36,6 +95,14 @@ install: env
 
 clean:
 	flutter clean
+
+clean-chrome:
+	@echo "Killing stale Chrome and chromedriver processes ..."
+	@pkill -f chromedriver || true
+	@pkill -f "Chrome.*--remote-debugging" || true
+	@pkill -f "Google Chrome for Testing" || true
+	@sleep 1
+	@echo "Done"
 
 build-android: install
 	flutter build apk --debug
@@ -52,31 +119,63 @@ build-ios: install
 build-ios-release: install
 	flutter build ipa --release --export-options-plist=ios/ExportOptions.plist --obfuscate --split-debug-info=build/symbols
 
-update-version:
-	dart tool/update_version.dart
-
 build-web: install
-	flutter build web --release --source-maps $(WEB_ARGS)
+	flutter build web --release --source-maps --no-tree-shake-icons $(WEB_ARGS)
+	cp -r web/.well-known build/web/
+	rm -f build/web/.last_build_id
 	$(MAKE) update-version
 
-upload-web-sourcemaps:
-ifndef SENTRY_RELEASE
-	$(error SENTRY_RELEASE is required)
-endif
-	SENTRY_PROPERTIES=sentry.properties sentry-cli releases new $(SENTRY_RELEASE)
-	SENTRY_PROPERTIES=sentry.properties sentry-cli sourcemaps upload --release $(SENTRY_RELEASE) build/web
-	SENTRY_PROPERTIES=sentry.properties sentry-cli releases finalize $(SENTRY_RELEASE)
+icons:
+	flutter pub run flutter_launcher_icons
+	cp web/icons/Icon-192.png web/favicon.png
+
+update-version:
+	dart bin/update_version.dart
+
+firebase-config:
+	flutterfire config --project=helium-edu --yes
 
 test: install
 	flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
 	flutter test --no-pub --coverage
 
+start-platform:
+	@if curl -sf http://localhost:8000/status/ > /dev/null 2>&1; then \
+		echo "Platform already running"; \
+	else \
+		echo "Starting platform ..."; \
+		curl -fsSL "https://raw.githubusercontent.com/HeliumEdu/platform/main/bin/start-platform.sh?$$(date +%s)" | bash; \
+	fi
+	@if [ -n "$$PLATFORM_EMAIL_HOST_USER" ] && [ -n "$$PLATFORM_EMAIL_HOST_PASSWORD" ]; then \
+		WORK_DIR=$${TMPDIR:-/tmp}/helium-platform; \
+		if grep -q '<SMTP_USERNAME>' "$$WORK_DIR/.env" 2>/dev/null; then \
+			echo "Injecting SMTP credentials and restarting API ..."; \
+			sed -i.bak "s/<SMTP_USERNAME>/$$PLATFORM_EMAIL_HOST_USER/" $$WORK_DIR/.env; \
+			sed -i.bak "s/<SMTP_PASSWORD>/$$PLATFORM_EMAIL_HOST_PASSWORD/" $$WORK_DIR/.env; \
+			cd $$WORK_DIR && docker compose up -d api worker; \
+		fi; \
+	fi
+
+stop-platform:
+	@curl -fsSL "https://raw.githubusercontent.com/HeliumEdu/platform/main/bin/stop-platform.sh?$$(date +%s)" | bash
+
+test-integration:
+ifeq ($(ENVIRONMENT),dev-local)
+	@$(MAKE) start-platform
+endif
+	@chromedriver --port=4444 & CHROME_PID=$$!; sleep 2 && flutter drive --target=$(INTEGRATION_TARGET) $(DRIVE_ARGS); TEST_EXIT=$$?; \
+		kill $$CHROME_PID 2>/dev/null || true; \
+		exit $$TEST_EXIT
+
+test-integration-smoke:
+	@chromedriver --port=4444 & CHROME_PID=$$!; sleep 2 && flutter drive --target=integration_test/smoke_test.dart $(DRIVE_ARGS); TEST_EXIT=$$?; kill $$CHROME_PID 2>/dev/null || true; exit $$TEST_EXIT
+
 coverage:
 	dart pub global activate test_cov_console
-	lcov -o coverage/lcov.info --remove coverage/lcov.info 'lib/config/*' 'lib/utils/app_globals.dart' 'lib/utils/app_style.dart' 'lib/utils/color_helpers.dart' 'lib/data/models/*' 'lib/data/repositories/*' 'lib/presentation/dialogs/*' 'lib/presentation/controllers/*' 'lib/presentation/views/*' 'lib/presentation/widgets/*'
+	lcov -o coverage/lcov.info --remove coverage/lcov.info 'lib/config/*' 'lib/utils/app_globals.dart' 'lib/utils/app_style.dart' 'lib/utils/color_helpers.dart' 'lib/data/models/*' 'lib/data/repositories/*' 'lib/presentation/core/*' 'lib/presentation/navigation/*' 'lib/presentation/ui/*' 'lib/presentation/features/auth/views/*' 'lib/presentation/features/courses/dialogs/*' 'lib/presentation/features/courses/views/*' 'lib/presentation/features/courses/widgets/*' 'lib/presentation/features/grades/dialogs/*' 'lib/presentation/features/grades/views/*' 'lib/presentation/features/planner/dialogs/*' 'lib/presentation/features/planner/views/*' 'lib/presentation/features/planner/widgets/*' 'lib/presentation/features/resources/dialogs/*' 'lib/presentation/features/resources/views/*' 'lib/presentation/features/resources/widgets/*' 'lib/presentation/features/settings/dialogs/*' 'lib/presentation/features/settings/views/*' 'lib/presentation/features/shared/widgets/*'
 	dart pub global run test_cov_console
 
-run: install
+run-devserver: install
 ifeq ($(USE_NGROK),true)
 	$(eval RUN_ARGS += --release)
 	@( \
@@ -85,3 +184,37 @@ ifeq ($(USE_NGROK),true)
 	)
 endif
 	flutter run $(RUN_ARGS)
+
+build-docker:
+	mkdir -p $(DOCKER_CACHE_DIR)
+	docker buildx build \
+		--build-arg PROJECT_API_HOST=$(PROJECT_API_HOST) \
+		--build-arg SENTRY_RELEASE=$(SENTRY_RELEASE) \
+		--build-arg SENTRY_DIST=$(SENTRY_DIST) \
+		--cache-from=type=local,src=$(DOCKER_CACHE_DIR) \
+		--cache-to=type=local,dest=$(DOCKER_CACHE_DIR),mode=max \
+		-t helium/frontend-web:$(PLATFORM)-latest \
+		-t helium/frontend-web:$(PLATFORM)-$(DOCKER_TAG_VERSION) \
+		--platform=linux/$(PLATFORM) \
+		--load .
+
+run-docker:
+	docker compose up -d
+
+stop-docker:
+	docker compose stop
+
+restart-docker: stop-docker run-docker
+
+publish: build-docker
+	aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws/heliumedu
+
+	docker tag helium/frontend-web:$(PLATFORM)-$(DOCKER_TAG_VERSION) public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-$(DOCKER_TAG_VERSION)
+	docker push public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-$(DOCKER_TAG_VERSION)
+
+	docker tag helium/frontend-web:$(PLATFORM)-$(DOCKER_TAG_VERSION) public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-latest
+	docker push public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-latest
+
+	docker create --name frontend-web helium/frontend-web:$(PLATFORM)-$(DOCKER_TAG_VERSION)
+	docker cp frontend-web:/app build
+	aws s3 sync build "s3://heliumedu/helium/frontend-web/$(TAG_VERSION)"

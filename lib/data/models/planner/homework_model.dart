@@ -7,19 +7,19 @@
 
 import 'package:heliumapp/data/models/id_or_entity.dart';
 import 'package:heliumapp/data/models/planner/attachment_model.dart';
-import 'package:heliumapp/data/models/planner/calendar_item_base_model.dart';
+import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
-import 'package:heliumapp/data/models/planner/material_model.dart';
+import 'package:heliumapp/data/models/planner/resource_model.dart';
 import 'package:heliumapp/data/models/planner/reminder_model.dart';
-import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/conversion_helpers.dart';
+import 'package:heliumapp/utils/planner_helper.dart';
 
-class HomeworkModel extends CalendarItemBaseModel {
+class HomeworkModel extends PlannerItemBaseModel {
   final bool completed;
   final IdOrEntity<CourseModel> course;
   final IdOrEntity<CategoryModel> category;
-  final List<IdOrEntity<MaterialModel>> materials;
+  final List<IdOrEntity<ResourceModel>> resources;
   final String? currentGrade;
 
   HomeworkModel({
@@ -35,10 +35,10 @@ class HomeworkModel extends CalendarItemBaseModel {
     required super.reminders,
     required this.completed,
     required this.course,
-    required this.materials,
+    required this.resources,
     required this.category,
     this.currentGrade,
-  }) : super(calendarItemType: CalendarItemType.homework);
+  }) : super(plannerItemType: PlannerItemType.homework);
 
   factory HomeworkModel.fromJson(Map<String, dynamic> json) {
     return HomeworkModel(
@@ -51,33 +51,18 @@ class HomeworkModel extends CalendarItemBaseModel {
       priority: json['priority'],
       comments: json['comments'],
       attachments: json['attachments'] != null
-          ? HeliumConversion.idOrEntityListFrom(
-              json['attachments'],
-              AttachmentModel.fromJson,
-            )
+          ? idOrEntityListFrom(json['attachments'], AttachmentModel.fromJson)
           : [],
       reminders: json['reminders'] != null
-          ? HeliumConversion.idOrEntityListFrom(
-              json['reminders'],
-              ReminderModel.fromJson,
-            )
+          ? idOrEntityListFrom(json['reminders'], ReminderModel.fromJson)
           : [],
       currentGrade: json['current_grade'],
       completed: json['completed'],
-      category: HeliumConversion.idOrEntityFrom(
-        json['category'],
-        CategoryModel.fromJson,
-      ),
-      materials: json['materials'] != null
-          ? HeliumConversion.idOrEntityListFrom(
-              json['materials'],
-              MaterialModel.fromJson,
-            )
+      category: idOrEntityFrom(json['category'], CategoryModel.fromJson),
+      resources: json['materials'] != null
+          ? idOrEntityListFrom(json['materials'], ResourceModel.fromJson)
           : [],
-      course: HeliumConversion.idOrEntityFrom(
-        json['course'],
-        CourseModel.fromJson,
-      ),
+      course: idOrEntityFrom(json['course'], CourseModel.fromJson),
     );
   }
 
@@ -88,7 +73,7 @@ class HomeworkModel extends CalendarItemBaseModel {
     data['completed'] = completed;
     data['course'] = course;
     data['category'] = category;
-    data['materials'] = materials;
+    data['materials'] = resources;
     data['current_grade'] = currentGrade;
 
     return data;
@@ -108,7 +93,7 @@ class HomeworkModel extends CalendarItemBaseModel {
     bool? completed,
     IdOrEntity<CourseModel>? course,
     IdOrEntity<CategoryModel>? category,
-    List<IdOrEntity<MaterialModel>>? materials,
+    List<IdOrEntity<ResourceModel>>? resources,
     String? currentGrade,
   }) {
     return HomeworkModel(
@@ -125,7 +110,7 @@ class HomeworkModel extends CalendarItemBaseModel {
       completed: completed ?? this.completed,
       course: course ?? this.course,
       category: category ?? this.category,
-      materials: materials ?? this.materials,
+      resources: resources ?? this.resources,
       currentGrade: currentGrade ?? this.currentGrade,
     );
   }

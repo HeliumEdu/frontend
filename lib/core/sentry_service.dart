@@ -5,6 +5,7 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
@@ -17,15 +18,55 @@ class SentryService {
 
   SentryService._internal();
 
+  /// Exposed for testing - returns true if the event should be filtered (dropped)
+  @visibleForTesting
+  static bool shouldFilterEvent(SentryEvent event) {
+    return _instance._shouldFilter(event);
+  }
+
   Future<void> init() async {
     await SentryFlutter.init((options) {
       options.dsn =
           'https://d6522731f64a56983e3504ed78390601@o4510767194570752.ingest.us.sentry.io/4510767197519872';
       const release = String.fromEnvironment('SENTRY_RELEASE');
+      const dist = String.fromEnvironment('SENTRY_DIST');
       if (release.isNotEmpty) {
         options.release = release;
         options.environment = 'prod';
       }
+      if (dist.isNotEmpty) {
+        options.dist = dist;
+      }
+
+      // Performance monitoring
+      options.tracesSampleRate = 0.1;
+      // ignore: experimental_member_use
+      options.profilesSampleRate = 0.1;
+
+      // Track user interactions and navigation
+      options.enableAutoPerformanceTracing = true;
+      options.enableUserInteractionTracing = true;
+
+      // Belt-and-suspenders for auth errors that escape to window.onerror on
+      // web. For those events the JS SDK creates the SentryEvent; by the time
+      // Dart deserializes it into a SentryEvent for beforeSend, exception.value
+      // may be null. ignoreErrors operates at the JS SDK level on the original
+      // event before that deserialization, so it catches what beforeSend misses.
+      options.ignoreErrors = [
+        '(?i)(status code of|http status error \\[)(401|403)',
+        // GoRouter wraps DioExceptions during redirect - catch those too
+        '(?i)goexception.*(401|403)',
+        // Filter CanvasKit initialization failures - these are Flutter runtime
+        // issues we can't fix (usually caused by WASM loading failures or
+        // browser incompatibility)
+        '(?i)flutterCanvasKit.*is not a constructor',
+      ];
+
+      // Ignore background/infrastructure transactions that aren't user-initiated
+      options.ignoreTransactions = [
+        '(?i)/auth/token/refresh/',
+        '(?i)/auth/user/pushtoken/',
+      ];
 
       options.beforeSend = _beforeSend;
     });
@@ -34,29 +75,142 @@ class SentryService {
   }
 
   SentryEvent? _beforeSend(SentryEvent event, Hint? hint) {
-    final exceptions = event.exceptions;
-    if (exceptions != null && exceptions.isNotEmpty) {
-      final exceptionType = exceptions.first.type;
-      final exceptionValue = exceptions.first.value;
+    if (_shouldFilter(event)) {
+      return null;
+    }
+    return event;
+  }
 
-      if (exceptionType == 'DioException' && exceptionValue != null) {
-        // 400 on email verification = wrong/expired code (expected user error)
-        if (exceptionValue.contains('status code of 400') &&
-            exceptionValue.contains('/auth/user/verify/')) {
-          _log.info('Filtered /auth/user/verify/ 400 from Sentry');
-          return null;
-        }
+  bool _shouldFilter(SentryEvent event) {
+    // Filter events from emulators/automated testing (e.g., Play Console pre-launch)
+    if (_isEmulatorOrTestDevice(event)) {
+      _log.info('Filtered event from Sentry (emulator/test device)');
+      return true;
+    }
 
-        // 401/403 on any endpoint = token invalid/expired or account deleted
-        // (expected user error, handled by Dio interceptor with logout flow)
-        if (exceptionValue.contains('status code of 401') ||
-            exceptionValue.contains('status code of 403')) {
-          _log.info('Filtered 401/403 DioException from Sentry');
-          return null;
+    // Check the exception types in the event
+    if (event.exceptions != null) {
+      for (final exception in event.exceptions!) {
+        if (_shouldFilterSentryException(exception)) {
+          _log.info('Filtered event from Sentry (via SentryException)');
+          return true;
         }
       }
     }
 
-    return event;
+    // Fall back to text-based filtering for edge cases
+    if (_shouldFilterByText(event)) {
+      _log.info('Filtered event from Sentry (via text matching)');
+      return true;
+    }
+
+    return false;
+  }
+
+  /// Check if the event is from an emulator or automated test device
+  bool _isEmulatorOrTestDevice(SentryEvent event) {
+    final os = event.contexts.operatingSystem;
+    if (os == null) return false;
+
+    final osBuild = os.build?.toLowerCase() ?? '';
+    if (osBuild.isEmpty) return false;
+
+    // Android emulator and test device signatures
+    if (osBuild.contains('sdk_phone') || // Android SDK emulator
+        osBuild.contains('sdk_gphone') || // Google Phone emulator
+        osBuild.contains('test-keys') || // Test signing keys (not production)
+        osBuild.contains('dev-keys') || // Dev signing keys (not production)
+        osBuild.contains('-userdebug')) {
+      // Debug builds (Play Console test lab)
+      return true;
+    }
+
+    return false;
+  }
+
+  /// Check SentryException type and value
+  bool _shouldFilterSentryException(SentryException exception) {
+    final type = exception.type?.toLowerCase() ?? '';
+    final value = exception.value?.toLowerCase() ?? '';
+    final combined = '$type $value';
+
+    // Filter CanvasKit initialization failures - these are Flutter runtime
+    // issues we can't fix (usually caused by WASM loading failures or
+    // browser incompatibility). This complements ignoreErrors which only
+    // catches window.onerror events, not FlutterError mechanism events.
+    if (value.contains('fluttercanvaskit') &&
+        value.contains('is not a constructor')) {
+      return true;
+    }
+
+    // Check exception types directly
+    if (type.contains('unauthorizedexception')) {
+      return true;
+    }
+
+    // Check for GoException wrapping auth errors (e.g., during GoRouter redirects)
+    if (type.contains('goexception') && _containsAuthStatusCode(combined)) {
+      return true;
+    }
+
+    // Check for DioException with auth status codes (type or value may contain "dio")
+    if (type.contains('dioexception') || combined.contains('dio')) {
+      if (_containsAuthStatusCode(combined)) {
+        return true;
+      }
+    }
+
+    // Check for "status code of 401/403" pattern (common in DioException messages)
+    if (value.contains('status code of 401') ||
+        value.contains('status code of 403')) {
+      return true;
+    }
+
+    // Check for any HTTP error with auth status codes
+    if (_containsAuthStatusCode(combined) && _looksLikeHttpError(combined)) {
+      return true;
+    }
+
+    return false;
+  }
+
+  /// Text-based filtering as a fallback
+  bool _shouldFilterByText(SentryEvent event) {
+    final textParts = <String>[
+      event.message?.formatted ?? '',
+      if (event.exceptions != null)
+        ...event.exceptions!.map((e) => '${e.type ?? ''} ${e.value ?? ''}'),
+    ];
+    final eventText = textParts.join(' ').toLowerCase();
+
+    // Filter /auth/user/verify/ 400 errors
+    if (eventText.contains('/auth/user/verify/') &&
+        eventText.contains('400')) {
+      return true;
+    }
+
+    // Filter any text mentioning 401/403 in HTTP context
+    if (_containsAuthStatusCode(eventText) && _looksLikeHttpError(eventText)) {
+      return true;
+    }
+
+    return false;
+  }
+
+  /// Check if text contains 401 or 403 status codes
+  bool _containsAuthStatusCode(String text) {
+    return text.contains('401') || text.contains('403');
+  }
+
+  /// Check if text looks like an HTTP error
+  bool _looksLikeHttpError(String text) {
+    return text.contains('status') ||
+        text.contains('response') ||
+        text.contains('request') ||
+        text.contains('http') ||
+        text.contains('api') ||
+        text.contains('dio') ||
+        text.contains('unauthorized') ||
+        text.contains('forbidden');
   }
 }

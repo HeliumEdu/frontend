@@ -58,7 +58,6 @@ void main() {
         ).thenAnswer((_) async => givenSuccessResponse({}, statusCode: 201));
 
         final request = RegisterRequestModel(
-          username: 'new_user',
           email: 'newuser@test.com',
           password: 'password123',
           timezone: 'America/New_York',
@@ -75,12 +74,11 @@ void main() {
         // GIVEN
         when(() => mockDio.post(any(), data: any(named: 'data'))).thenThrow(
           givenValidationException({
-            'username': ['This username is already taken'],
+            'email': ['This email is already taken'],
           }),
         );
 
         final request = RegisterRequestModel(
-          username: 'existing_user',
           email: 'existing@test.com',
           password: 'password123',
           timezone: 'America/New_York',
@@ -137,11 +135,7 @@ void main() {
     group('getUser', () {
       test('returns UserModel on 200 response', () async {
         // GIVEN
-        final json = givenUserJson(
-          id: 1,
-          username: 'test_user',
-          email: 'test@heliumedu.com',
-        );
+        final json = givenUserJson(id: 1, email: 'test@heliumedu.com');
         when(
           () => mockDio.get(any()),
         ).thenAnswer((_) async => givenSuccessResponse(json));

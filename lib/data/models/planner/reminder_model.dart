@@ -48,13 +48,10 @@ class ReminderModel extends BaseTitledModel {
       sent: json['sent'],
       dismissed: json['dismissed'],
       homework: json['homework'] != null
-          ? HeliumConversion.idOrEntityFrom(
-              json['homework'],
-              HomeworkModel.fromJson,
-            )
+          ? idOrEntityFrom(json['homework'], HomeworkModel.fromJson)
           : null,
       event: json['event'] != null
-          ? HeliumConversion.idOrEntityFrom(json['event'], EventModel.fromJson)
+          ? idOrEntityFrom(json['event'], EventModel.fromJson)
           : null,
     );
   }
@@ -73,5 +70,33 @@ class ReminderModel extends BaseTitledModel {
       'homework': homework,
       'event': event,
     };
+  }
+
+  ReminderModel copyWith({
+    int? id,
+    String? title,
+    String? message,
+    DateTime? startOfRange,
+    int? offset,
+    int? offsetType,
+    int? type,
+    bool? sent,
+    bool? dismissed,
+    IdOrEntity<HomeworkModel>? homework,
+    IdOrEntity<EventModel>? event,
+  }) {
+    return ReminderModel(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      message: message ?? this.message,
+      startOfRange: startOfRange ?? this.startOfRange,
+      offset: offset ?? this.offset,
+      offsetType: offsetType ?? this.offsetType,
+      type: type ?? this.type,
+      sent: sent ?? this.sent,
+      dismissed: dismissed ?? this.dismissed,
+      homework: homework ?? this.homework,
+      event: event ?? this.event,
+    );
   }
 }

@@ -10,15 +10,15 @@ import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/fcm_service.dart';
 import 'package:heliumapp/core/helium_exception.dart';
+import 'package:heliumapp/data/models/auth/login_request_model.dart';
+import 'package:heliumapp/data/models/auth/private_feed_model.dart';
+import 'package:heliumapp/data/models/auth/register_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/change_password_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/delete_account_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/forgot_password_request_model.dart';
-import 'package:heliumapp/data/models/auth/login_request_model.dart';
-import 'package:heliumapp/data/models/auth/private_feed_model.dart';
 import 'package:heliumapp/data/models/auth/request/refresh_token_request_model.dart';
-import 'package:heliumapp/data/models/auth/register_request_model.dart';
-import 'package:heliumapp/data/models/auth/token_response_model.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
+import 'package:heliumapp/data/models/auth/token_response_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/data/models/no_content_response_model.dart';
 import 'package:heliumapp/data/sources/base_data_source.dart';
@@ -29,11 +29,15 @@ final _log = Logger('data.sources');
 abstract class AuthRemoteDataSource extends BaseDataSource {
   Future<NoContentResponseModel> register(RegisterRequestModel request);
 
-  Future<TokenResponseModel> verifyEmail(String username, String code);
+  Future<TokenResponseModel> verifyEmail(String email, String code);
 
-  Future<NoContentResponseModel> resendVerificationEmail(String username);
+  Future<NoContentResponseModel> resendVerificationEmail(String email);
 
   Future<TokenResponseModel> login(LoginRequestModel request);
+
+  Future<TokenResponseModel> loginWithGoogle(String firebaseIdToken);
+
+  Future<TokenResponseModel> loginWithApple(String firebaseIdToken);
 
   Future<TokenResponseModel> refreshToken(RefreshTokenRequestModel request);
 
@@ -76,7 +80,10 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       );
 
       if (response.statusCode == 201) {
-        return NoContentResponseModel(message: 'account registered');
+        return NoContentResponseModel(
+          message: 'account registered',
+          email: response.data['email'],
+        );
       } else {
         throw ServerException(
           message: 'Registration failed',
@@ -95,14 +102,14 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
   }
 
   @override
-  Future<TokenResponseModel> verifyEmail(
-    String username,
-    String code,
-  ) async {
+  Future<TokenResponseModel> verifyEmail(String email, String code) async {
     try {
       final response = await dioClient.dio.get(
         ApiUrl.authUserVerifyUrl,
-        queryParameters: {'username': username, 'code': code},
+        queryParameters: {
+          'username': email,
+          'code': code,
+        },
       );
 
       if (response.statusCode == 202) {
@@ -147,15 +154,17 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
   }
 
   @override
-  Future<NoContentResponseModel> resendVerificationEmail(String username) async {
+  Future<NoContentResponseModel> resendVerificationEmail(String email) async {
     try {
       final response = await dioClient.dio.get(
         ApiUrl.authUserVerifyResendUrl,
-        queryParameters: {'username': username},
+        queryParameters: {
+          'username': email,
+        },
       );
 
       if (response.statusCode == 202) {
-        _log.info('Verification email resent for $username');
+        _log.info('Verification email resend succeeded');
         return NoContentResponseModel(message: 'Verification email sent');
       } else {
         throw ServerException(
@@ -179,7 +188,10 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
     try {
       final response = await dioClient.dio.post(
         ApiUrl.authTokenUrl,
-        data: request.toJson(),
+        data: {
+          'username': request.email,
+          'password': request.password,
+        },
       );
 
       if (response.statusCode == 200) {
@@ -220,6 +232,67 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
         rethrow;
       }
       throw HeliumException(message: 'An unexpected error occurred: $e');
+    }
+  }
+
+  @override
+  Future<TokenResponseModel> loginWithGoogle(String firebaseIdToken) async {
+    return _loginWithOAuth(firebaseIdToken, 'google');
+  }
+
+  @override
+  Future<TokenResponseModel> loginWithApple(String firebaseIdToken) async {
+    return _loginWithOAuth(firebaseIdToken, 'apple');
+  }
+
+  Future<TokenResponseModel> _loginWithOAuth(
+    String firebaseIdToken,
+    String provider,
+  ) async {
+    try {
+      final response = await dioClient.dio.post(
+        ApiUrl.authTokenOAuthUrl,
+        data: {'id_token': firebaseIdToken, 'provider': provider},
+      );
+
+      if (response.statusCode == 200) {
+        _log.info('OAuth login successful for provider: $provider');
+
+        await dioClient.saveTokens(
+          response.data['access'],
+          response.data['refresh'],
+        );
+
+        await dioClient.fetchSettings();
+
+        final loginResponse = TokenResponseModel.fromJson(response.data);
+
+        try {
+          await FcmService().registerToken(force: true);
+          if (FcmService().fcmToken != null) {
+            _log.info('FCM token registered after $provider login');
+          } else {
+            _log.warning('FCM token not yet available after $provider login');
+          }
+        } catch (e) {
+          _log.warning('Failed to register FCM token after $provider login', e);
+        }
+
+        return loginResponse;
+      } else {
+        throw ServerException(
+          message: 'OAuth login failed',
+          code: response.statusCode.toString(),
+        );
+      }
+    } on DioException catch (e, s) {
+      throw handleDioError(e, s);
+    } catch (e, s) {
+      _log.severe('An unexpected error occurred during $provider login', e, s);
+      if (e is HeliumException) {
+        rethrow;
+      }
+      throw HeliumException(message: 'OAuth login failed: $e');
     }
   }
 

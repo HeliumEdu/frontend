@@ -1,6 +1,6 @@
 name: "Deploy"
 
-run-name: "Deploy ${{ github.event.inputs.version_type == 'latest' && 'latest' || github.event.inputs.specific_version }} to ${{ github.event.inputs.environment }}"
+run-name: "Deploy `${{ inputs.version_type == 'latest' && 'latest' || inputs.specific_version }}` to `${{ inputs.environment }}` (`${{ inputs.platforms }}`)"
 
 on:
   workflow_dispatch:
@@ -35,6 +35,31 @@ on:
           - web
           - android
           - ios
+  workflow_call:
+    inputs:
+      version_type:
+        description: "Version to deploy"
+        required: false
+        type: string
+        default: latest
+      specific_version:
+        description: "Specific version tag (used when version_type is specific)"
+        required: false
+        type: string
+      environment:
+        description: "Environment to deploy to"
+        required: false
+        type: string
+        default: prod
+      platforms:
+        description: "Platforms to deploy"
+        required: false
+        type: string
+        default: all
+      artifact_run_id:
+        description: "Workflow run ID containing release artifacts"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -42,16 +67,19 @@ permissions:
 jobs:
   deploy-web:
     name: Deploy Web
-    if: github.event.inputs.platforms == 'web' || github.event.inputs.platforms == 'all'
+    if: inputs.platforms == 'web' || inputs.platforms == 'all'
     runs-on: ubuntu-latest
 
     steps:
+      - uses: actions/checkout@v5
+
       - name: Determine version to deploy
         id: version
+        if: ${{ inputs.artifact_run_id == '' }}
         env:
           GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
         run: |
-          if [ "${{ github.event.inputs.version_type }}" = "latest" ]; then
+          if [ "${{ inputs.version_type }}" = "latest" ]; then
             # Get the latest semver tag (v*.*.*)
             VERSION=$(gh api repos/HeliumEdu/frontend/tags --jq '[.[] | select(.name | test("^[0-9]+\\.[0-9]+\\.[0-9]+\\+[0-9]+$"))][0].name')
 
@@ -62,7 +90,7 @@ jobs:
 
             echo "Using latest version: ${VERSION}"
           else
-            VERSION="${{ github.event.inputs.specific_version }}"
+            VERSION="${{ inputs.specific_version }}"
 
             if [ -z "$VERSION" ]; then
               echo "Error: specific_version is required when version_type is 'specific'"
@@ -76,13 +104,14 @@ jobs:
 
       - name: Find workflow run with matching artifact
         id: find_run
+        if: ${{ inputs.artifact_run_id == '' }}
         env:
           GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           SEMVER="${VERSION}"
 
-          echo "Looking for artifact matching version ${SEMVER}..."
+          echo "Looking for artifact matching version ${SEMVER} ..."
 
           # Get recent successful release workflow runs
           RUNS=$(gh api "repos/HeliumEdu/frontend/actions/workflows/release.yml/runs?status=success&per_page=20" \
@@ -113,14 +142,22 @@ jobs:
           echo "Error: No workflow run found with artifact for version ${VERSION}"
           exit 1
 
+      - name: Download web artifact from current run
+        if: ${{ inputs.artifact_run_id != '' }}
+        uses: actions/download-artifact@v5
+        with:
+          name: helium-${{ inputs.specific_version }}-web
+          path: ./web-build
+
       - name: Download web artifact
+        if: ${{ inputs.artifact_run_id == '' }}
         env:
           GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
         run: |
           RUN_ID="${{ steps.find_run.outputs.run_id }}"
           ARTIFACT_NAME="${{ steps.find_run.outputs.artifact_name }}"
 
-          echo "Downloading artifact ${ARTIFACT_NAME} from run ${RUN_ID}..."
+          echo "Downloading artifact ${ARTIFACT_NAME} from run ${RUN_ID} ..."
 
           gh run download ${RUN_ID} \
             --repo HeliumEdu/frontend \
@@ -139,58 +176,70 @@ jobs:
 
       - name: Deploy to S3
         env:
-          ENVIRONMENT: ${{ github.event.inputs.environment }}
-          VERSION: ${{ steps.find_run.outputs.full_version }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
         run: |
           BUCKET_NAME="heliumedu.${ENVIRONMENT}.frontend-app.static"
 
-          echo "Deploying version ${VERSION} to s3://${BUCKET_NAME}..."
+          echo "Deploying version ${VERSION} to s3://${BUCKET_NAME} ..."
 
           # Sync the web build to S3
           aws s3 sync ./web-build "s3://${BUCKET_NAME}" \
             --delete \
             --cache-control "public, max-age=31536000" \
             --exclude "index.html" \
-            --exclude "*.json"
+            --exclude "*.json" \
+            --exclude "main.dart.js" \
+            --exclude "flutter.js" \
+            --exclude "flutter_bootstrap.js" \
+            --exclude "canvaskit/*"
 
           # Upload index.html and JSON files with no-cache
           aws s3 cp ./web-build/index.html "s3://${BUCKET_NAME}/index.html" \
             --cache-control "no-cache, no-store, must-revalidate"
 
-          # Upload manifest and other JSON files (preserving directory structure)
-          find ./web-build -name "*.json" -exec sh -c 'RELPATH="${1#./web-build/}"; aws s3 cp "$1" "s3://'"${BUCKET_NAME}"'/${RELPATH}" --cache-control "no-cache, no-store, must-revalidate"' _ {} \;
+          # Upload Flutter runtime entrypoints with no-cache to prevent stale JS
+          # being paired with newer app metadata/assets.
+          for FILE in main.dart.js flutter.js flutter_bootstrap.js; do
+            if [ -f "./web-build/${FILE}" ]; then
+              aws s3 cp "./web-build/${FILE}" "s3://${BUCKET_NAME}/${FILE}" \
+                --cache-control "no-cache, no-store, must-revalidate" \
+                --content-type "application/javascript"
+            fi
+          done
 
-          # Upload .well-known files with correct content type
+          # Upload manifest and other JSON files (preserving directory structure)
+          find ./web-build -name "*.json" ! -path "./web-build/.well-known/*" -exec sh -c 'RELPATH="${1#./web-build/}"; aws s3 cp "$1" "s3://'"${BUCKET_NAME}"'/${RELPATH}" --cache-control "no-cache, no-store, must-revalidate" --content-type "application/json"' _ {} \;
+
+          # Upload CanvasKit runtime files with no-cache so JS/WASM stay in sync.
+          if [ -d ./web-build/canvaskit ]; then
+            find ./web-build/canvaskit -type f -exec sh -c 'RELPATH="${1#./web-build/}"; aws s3 cp "$1" "s3://'"${BUCKET_NAME}"'/${RELPATH}" --cache-control "no-cache, no-store, must-revalidate"' _ {} \;
+          fi
+
+          # Upload all .well-known files with correct content-type (includes extensionless files)
           if [ -d ./web-build/.well-known ]; then
-            aws s3 cp ./web-build/.well-known/apple-app-site-association \
-              "s3://${BUCKET_NAME}/.well-known/apple-app-site-association" \
-              --content-type "application/json" \
-              --cache-control "public, max-age=86400"
-            aws s3 cp ./web-build/.well-known/assetlinks.json \
-              "s3://${BUCKET_NAME}/.well-known/assetlinks.json" \
-              --content-type "application/json" \
-              --cache-control "public, max-age=86400"
+            find ./web-build/.well-known -type f -exec sh -c 'RELPATH="${1#./web-build/}"; aws s3 cp "$1" "s3://'"${BUCKET_NAME}"'/${RELPATH}" --content-type "application/json" --cache-control "public, max-age=86400"' _ {} \;
           fi
 
           echo "Deployment complete!"
 
       - name: Invalidate CloudFront cache
         env:
-          ENVIRONMENT: ${{ github.event.inputs.environment }}
+          ENVIRONMENT: ${{ inputs.environment }}
         run: |
           ENVIRONMENT_PREFIX=""
           if [ "$ENVIRONMENT" != "prod" ]; then
             ENVIRONMENT_PREFIX="${ENVIRONMENT}."
           fi
 
-          DOMAIN="${ENVIRONMENT_PREFIX}app.heliumedu.com"
+          DOMAIN="app.${ENVIRONMENT_PREFIX}heliumedu.com"
 
           DISTRIBUTION_ID=$(aws cloudfront list-distributions \
             --query "DistributionList.Items[?contains(Aliases.Items, '${DOMAIN}')].Id" \
             --output text)
 
           if [ -n "$DISTRIBUTION_ID" ] && [ "$DISTRIBUTION_ID" != "None" ]; then
-            echo "Invalidating CloudFront distribution ${DISTRIBUTION_ID} for ${DOMAIN}..."
+            echo "Invalidating CloudFront distribution ${DISTRIBUTION_ID} for ${DOMAIN} ..."
             aws cloudfront create-invalidation \
               --distribution-id "$DISTRIBUTION_ID" \
               --paths "/*"
@@ -198,18 +247,29 @@ jobs:
             echo "Warning: Could not find CloudFront distribution for ${DOMAIN}"
           fi
 
+      - name: Notify Sentry of deploy
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_RELEASE: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
+        run: |
+          npm install -g @sentry/cli
+          SENTRY_DIST="${SENTRY_RELEASE##*+}"
+          SENTRY_PROPERTIES=sentry.properties sentry-cli releases deploys "$SENTRY_RELEASE" new \
+            --env "${{ inputs.environment }}" \
+            --name "dist-${SENTRY_DIST}"
+
       - name: Deployment summary
         env:
-          ENVIRONMENT: ${{ github.event.inputs.environment }}
-          VERSION: ${{ steps.version.outputs.version }}
-          FULL_VERSION: ${{ steps.find_run.outputs.full_version }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.version.outputs.version }}
+          FULL_VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
         run: |
           ENVIRONMENT_PREFIX=""
           if [ "$ENVIRONMENT" != "prod" ]; then
             ENVIRONMENT_PREFIX="${ENVIRONMENT}."
           fi
 
-          URL="https://${ENVIRONMENT_PREFIX}app.heliumedu.com"
+          URL="https://app.${ENVIRONMENT_PREFIX}heliumedu.com"
 
           echo "### Web Deployment Complete" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -219,7 +279,7 @@ jobs:
 
   deploy-android:
     name: Deploy Android
-    if: github.event.inputs.platforms == 'android' || github.event.inputs.platforms == 'all'
+    if: inputs.platforms == 'android' || inputs.platforms == 'all'
     runs-on: ubuntu-latest
 
     steps:
@@ -227,10 +287,11 @@ jobs:
 
       - name: Determine version to deploy
         id: version
+        if: ${{ inputs.artifact_run_id == '' }}
         env:
           GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
         run: |
-          if [ "${{ github.event.inputs.version_type }}" = "latest" ]; then
+          if [ "${{ inputs.version_type }}" = "latest" ]; then
             # Get the latest semver tag (v*.*.*)
             VERSION=$(gh api repos/HeliumEdu/frontend/tags --jq '[.[] | select(.name | test("^[0-9]+\\.[0-9]+\\.[0-9]+\\+[0-9]+$"))][0].name')
 
@@ -241,7 +302,7 @@ jobs:
 
             echo "Using latest version: ${VERSION}"
           else
-            VERSION="${{ github.event.inputs.specific_version }}"
+            VERSION="${{ inputs.specific_version }}"
 
             if [ -z "$VERSION" ]; then
               echo "Error: specific_version is required when version_type is 'specific'"
@@ -255,13 +316,14 @@ jobs:
 
       - name: Find workflow run with matching artifact
         id: find_run
+        if: ${{ inputs.artifact_run_id == '' }}
         env:
           GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           SEMVER="${VERSION}"
 
-          echo "Looking for artifact matching version ${SEMVER}..."
+          echo "Looking for artifact matching version ${SEMVER} ..."
 
           # Get recent successful release workflow runs
           RUNS=$(gh api "repos/HeliumEdu/frontend/actions/workflows/release.yml/runs?status=success&per_page=20" \
@@ -292,14 +354,22 @@ jobs:
           echo "Error: No workflow run found with artifact for version ${VERSION}"
           exit 1
 
+      - name: Download Android artifact from current run
+        if: ${{ inputs.artifact_run_id != '' }}
+        uses: actions/download-artifact@v5
+        with:
+          name: helium-${{ inputs.specific_version }}-android.aab
+          path: ./android-build
+
       - name: Download Android artifact
+        if: ${{ inputs.artifact_run_id == '' }}
         env:
           GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
         run: |
           RUN_ID="${{ steps.find_run.outputs.run_id }}"
           ARTIFACT_NAME="${{ steps.find_run.outputs.artifact_name }}"
 
-          echo "Downloading artifact ${ARTIFACT_NAME} from run ${RUN_ID}..."
+          echo "Downloading artifact ${ARTIFACT_NAME} from run ${RUN_ID} ..."
 
           gh run download ${RUN_ID} \
             --repo HeliumEdu/frontend \
@@ -317,7 +387,7 @@ jobs:
 
       - name: Install Fastlane
         run: |
-          gem install fastlane
+          cd android && bundle install
 
       - name: Decode Google Play service account key
         env:
@@ -327,21 +397,32 @@ jobs:
 
       - name: Deploy to Google Play Internal Track
         env:
-          FULL_VERSION: ${{ steps.find_run.outputs.full_version }}
+          FULL_VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
         run: |
           cd android
-          echo "Deploying to Google Play Internal Track..."
+          echo "Deploying to Google Play Internal Track ..."
           SEMVER="${FULL_VERSION%%+*}"
-          fastlane deploy_internal aab_path:../android-build/app-release.aab version:$SEMVER
+          bundle exec fastlane deploy_internal aab_path:../android-build/app-release.aab version:$SEMVER
 
       - name: Cleanup service account key
         if: always()
         run: rm -f android/service-account-key.json
 
+      - name: Notify Sentry of deploy
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_RELEASE: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
+        run: |
+          npm install -g @sentry/cli
+          SENTRY_DIST="${SENTRY_RELEASE##*+}"
+          SENTRY_PROPERTIES=sentry.properties sentry-cli releases deploys "$SENTRY_RELEASE" new \
+            --env prod \
+            --name "dist-${SENTRY_DIST}"
+
       - name: Deployment summary
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          FULL_VERSION: ${{ steps.find_run.outputs.full_version }}
+          VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.version.outputs.version }}
+          FULL_VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
         run: |
           echo "### Android Deployment Complete" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -351,7 +432,7 @@ jobs:
 
   deploy-ios:
     name: Deploy iOS
-    if: github.event.inputs.platforms == 'ios' || github.event.inputs.platforms == 'all'
+    if: inputs.platforms == 'ios' || inputs.platforms == 'all'
     runs-on: macos-latest
 
     steps:
@@ -359,10 +440,11 @@ jobs:
 
       - name: Determine version to deploy
         id: version
+        if: ${{ inputs.artifact_run_id == '' }}
         env:
           GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
         run: |
-          if [ "${{ github.event.inputs.version_type }}" = "latest" ]; then
+          if [ "${{ inputs.version_type }}" = "latest" ]; then
             # Get the latest semver tag (v*.*.*)
             VERSION=$(gh api repos/HeliumEdu/frontend/tags --jq '[.[] | select(.name | test("^[0-9]+\\.[0-9]+\\.[0-9]+\\+[0-9]+$"))][0].name')
 
@@ -373,7 +455,7 @@ jobs:
 
             echo "Using latest version: ${VERSION}"
           else
-            VERSION="${{ github.event.inputs.specific_version }}"
+            VERSION="${{ inputs.specific_version }}"
 
             if [ -z "$VERSION" ]; then
               echo "Error: specific_version is required when version_type is 'specific'"
@@ -387,13 +469,14 @@ jobs:
 
       - name: Find workflow run with matching artifact
         id: find_run
+        if: ${{ inputs.artifact_run_id == '' }}
         env:
           GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           SEMVER="${VERSION}"
 
-          echo "Looking for artifact matching version ${SEMVER}..."
+          echo "Looking for artifact matching version ${SEMVER} ..."
 
           # Get recent successful release workflow runs
           RUNS=$(gh api "repos/HeliumEdu/frontend/actions/workflows/release.yml/runs?status=success&per_page=20" \
@@ -424,14 +507,22 @@ jobs:
           echo "Error: No workflow run found with artifact for version ${VERSION}"
           exit 1
 
+      - name: Download iOS artifact from current run
+        if: ${{ inputs.artifact_run_id != '' }}
+        uses: actions/download-artifact@v5
+        with:
+          name: helium-${{ inputs.specific_version }}-ios.ipa
+          path: ./ios-build
+
       - name: Download iOS artifact
+        if: ${{ inputs.artifact_run_id == '' }}
         env:
           GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
         run: |
           RUN_ID="${{ steps.find_run.outputs.run_id }}"
           ARTIFACT_NAME="${{ steps.find_run.outputs.artifact_name }}"
 
-          echo "Downloading artifact ${ARTIFACT_NAME} from run ${RUN_ID}..."
+          echo "Downloading artifact ${ARTIFACT_NAME} from run ${RUN_ID} ..."
 
           gh run download ${RUN_ID} \
             --repo HeliumEdu/frontend \
@@ -449,7 +540,7 @@ jobs:
 
       - name: Install Fastlane
         run: |
-          gem install fastlane
+          cd ios && bundle install
 
       - name: Deploy to TestFlight
         env:
@@ -460,22 +551,33 @@ jobs:
           APP_STORE_CONNECT_TEAM_ID: ${{ secrets.APP_STORE_CONNECT_TEAM_ID }}
         run: |
           cd ios
-          echo "Deploying to TestFlight..."
+          echo "Deploying to TestFlight ..."
 
           # Create App Store Connect API key file
           mkdir -p ~/.appstoreconnect/private_keys
           echo "$APP_STORE_CONNECT_API_KEY" > ~/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8
 
-          fastlane deploy_testflight ipa_path:../ios-build/heliumedu.ipa
+          bundle exec fastlane deploy_testflight ipa_path:../ios-build/Helium.ipa
 
       - name: Cleanup API key
         if: always()
         run: rm -rf ~/.appstoreconnect
 
+      - name: Notify Sentry of deploy
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_RELEASE: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
+        run: |
+          npm install -g @sentry/cli
+          SENTRY_DIST="${SENTRY_RELEASE##*+}"
+          SENTRY_PROPERTIES=sentry.properties sentry-cli releases deploys "$SENTRY_RELEASE" new \
+            --env prod \
+            --name "dist-${SENTRY_DIST}"
+
       - name: Deployment summary
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          FULL_VERSION: ${{ steps.find_run.outputs.full_version }}
+          VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.version.outputs.version }}
+          FULL_VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
         run: |
           echo "### iOS Deployment Complete" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY

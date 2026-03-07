@@ -6,27 +6,27 @@
 // For details regarding the license, please refer to the LICENSE file.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:dio_smart_retry/dio_smart_retry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_route.dart';
-import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/config/theme_notifier.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/cache_service.dart';
 import 'package:heliumapp/data/models/auth/request/refresh_token_request_model.dart';
-import 'package:heliumapp/data/models/auth/token_response_model.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
+import 'package:heliumapp/data/models/auth/token_response_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
-import 'package:heliumapp/utils/app_globals.dart';
-import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
+import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:logging/logging.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:sentry_dio/sentry_dio.dart';
 
 final _log = Logger('core');
 
@@ -66,6 +66,7 @@ class DioClient {
 
   // Getters
   Dio get dio => _dio;
+
   CacheService get cacheService => _cacheService;
 
   DioClient._internal()
@@ -140,9 +141,12 @@ class DioClient {
               final refreshToken = await getRefreshToken();
 
               if (refreshToken == null || refreshToken.isEmpty) {
-                _log.warning('No refresh token available');
+                _log.info('No refresh token available, redirecting to login');
                 _isRefreshing = false;
-                _refreshCompleter!.completeError('No refresh token');
+                // Use complete() instead of completeError() to avoid unhandled
+                // exception when no other requests are waiting on the completer.
+                // Waiting requests check for null token after completion.
+                _refreshCompleter!.complete();
                 _refreshCompleter = null;
                 await _forceLogout('Please login to continue.');
                 return handler.next(error);
@@ -211,7 +215,6 @@ class DioClient {
                 return handler.next(error);
               }
             } catch (e) {
-              _log.severe('Error during token refresh', e);
               _isRefreshing = false;
               if (_refreshCompleter != null) {
                 _refreshCompleter!.completeError(e);
@@ -222,9 +225,10 @@ class DioClient {
               // or if the user/account no longer exists
               bool shouldLogout = false;
               if (e is DioException) {
-                if (e.response?.statusCode == 403) {
+                final statusCode = e.response?.statusCode;
+                if (statusCode == 401 || statusCode == 403) {
                   _log.info(
-                    'Got 403 during token refresh, account may not exist',
+                    'Got $statusCode during token refresh, session expired',
                   );
                   shouldLogout = true;
                 } else if (_isInvalidTokenError(e.response?.data)) {
@@ -238,9 +242,8 @@ class DioClient {
               if (shouldLogout) {
                 await _forceLogout('Please login to continue.');
               } else {
-                _log.warning(
-                  'Refresh failed due to network/transient error, not logging out',
-                );
+                // Only log severe for truly unexpected errors (network, etc.)
+                _log.severe('Unexpected error during token refresh', e);
               }
               return handler.next(error);
             }
@@ -251,10 +254,34 @@ class DioClient {
       ),
     );
 
+    // Retry on transient server/infrastructure errors
+    _dio.interceptors.add(
+      RetryInterceptor(
+        dio: _dio,
+        logPrint: (message) => _log.info(message),
+        retries: 3,
+        retryDelays: const [
+          Duration(seconds: 1),
+          Duration(seconds: 2),
+          Duration(seconds: 3),
+        ],
+        retryEvaluator: DefaultRetryEvaluator({
+          HttpStatus.requestTimeout,
+          HttpStatus.internalServerError,
+          HttpStatus.badGateway,
+          HttpStatus.serviceUnavailable,
+          HttpStatus.gatewayTimeout,
+        }).evaluate,
+      ),
+    );
+
     // Add cache interceptor
     _cacheService = CacheService();
     _dio.interceptors.add(_cacheService.interceptor);
     _dio.interceptors.add(_cacheService.loggingInterceptor);
+
+    // Add Sentry tracing for HTTP performance monitoring
+    _dio.addSentry();
 
     if (kDebugMode) {
       final logLevel = Logger.root.level;
@@ -304,10 +331,13 @@ class DioClient {
     return token?.isNotEmpty ?? false;
   }
 
-  Future<UserSettingsModel?> fetchSettings() async {
+  Future<UserSettingsModel?> fetchSettings({bool forceRefresh = false}) async {
     try {
-      _log.info('Fetching settings from API...');
-      final response = await _dio.get(ApiUrl.authUserUrl);
+      _log.info('Fetching settings from API ...');
+      final response = await _dio.get(
+        ApiUrl.authUserUrl,
+        options: forceRefresh ? _cacheService.forceRefreshOptions() : null,
+      );
 
       if (response.statusCode == 200) {
         final user = UserModel.fromJson(response.data);
@@ -333,65 +363,48 @@ class DioClient {
     await _prefService.init();
 
     try {
-      // Check for critical field to detect race conditions
+      // Check for critical field to detect if settings have been fetched
       final timeZone = _prefService.getString('time_zone');
       if (timeZone == null) {
-        const msg =
-            'Race condition detected: time_zone is null in getSettings(), _prefService may not be fully populated';
-        _log.severe(msg);
-        await Sentry.captureException(
-          Exception(msg),
-          stackTrace: StackTrace.current,
-        );
+        // Settings not in cache - fetch from API to ensure they're available
+        _log.info('Settings not in cache, fetching from API ...');
+        final fetchedSettings = await fetchSettings();
+        if (fetchedSettings != null) {
+          return fetchedSettings;
+        }
+        // Fetch failed - return null so page can show error state with retry
+        _log.warning('Failed to fetch settings from API');
+        return null;
       }
 
       return UserSettingsModel.fromJson({
-        'time_zone': timeZone ?? FallbackConstants.defaultTimezone,
-        'color_by_category':
-            _prefService.getBool('color_by_category') ??
-            FallbackConstants.defaultColorByCategory,
-        'default_view':
-            _prefService.getInt('default_view') ??
-            FallbackConstants.defaultViewIndex,
-        'color_scheme_theme':
-            _prefService.getInt('color_scheme_theme') ??
-            FallbackConstants.defaultColorSchemeTheme,
-        'week_starts_on':
-            _prefService.getInt('week_starts_on') ??
-            FallbackConstants.defaultWeekStartsOn,
-        'all_day_offset':
-            _prefService.getInt('all_day_offset') ??
-            FallbackConstants.defaultAllDayOffset,
-        'whats_new_version_seen':
-            _prefService.getInt('whats_new_version_seen') ??
-            FallbackConstants.defaultWhatsNewVersionSeen,
-        'show_getting_started':
-            _prefService.getBool('show_getting_started') ??
-            FallbackConstants.defaultShowGettingStarted,
-        'events_color':
-            _prefService.getString('events_color') ??
-            FallbackConstants.defaultEventsColor,
-        'material_color':
-            _prefService.getString('material_color') ??
-            FallbackConstants.defaultMaterialColor,
-        'grade_color':
-            _prefService.getString('grade_color') ??
-            FallbackConstants.defaultGradeColor,
-        'default_reminder_type':
-            _prefService.getInt('default_reminder_type') ??
-            FallbackConstants.defaultReminderType,
-        'default_reminder_offset':
-            _prefService.getInt('default_reminder_offset') ??
-            FallbackConstants.defaultReminderOffset,
-        'default_reminder_offset_type':
-            _prefService.getInt('default_reminder_offset_type') ??
-            FallbackConstants.defaultReminderOffsetType,
-        'calendar_use_category_colors':
-            _prefService.getBool('calendar_use_category_colors') ??
-            FallbackConstants.defaultCalendarUseCategoryColors,
-        'remember_filter_state':
-            _prefService.getBool('remember_filter_state') ??
-            FallbackConstants.defaultRememberFilterState,
+        'time_zone': timeZone,
+        'color_by_category': _prefService.getBool('color_by_category'),
+        'default_view': _prefService.getInt('default_view'),
+        'color_scheme_theme': _prefService.getInt('color_scheme_theme'),
+        'week_starts_on': _prefService.getInt('week_starts_on'),
+        'all_day_offset': _prefService.getInt('all_day_offset'),
+        'whats_new_version_seen': _prefService.getInt('whats_new_version_seen'),
+        'show_getting_started': _prefService.getBool('show_getting_started'),
+        'events_color': _prefService.getString('events_color'),
+        'material_color': _prefService.getString('resource_color'),
+        'grade_color': _prefService.getString('grade_color'),
+        'default_reminder_type': _prefService.getInt('default_reminder_type'),
+        'default_reminder_offset': _prefService.getInt(
+          'default_reminder_offset',
+        ),
+        'default_reminder_offset_type': _prefService.getInt(
+          'default_reminder_offset_type',
+        ),
+        'calendar_use_category_colors': _prefService.getBool(
+          'calendar_use_category_colors',
+        ),
+        'show_planner_tooltips': _prefService.getBool('show_planner_tooltips'),
+        'remember_filter_state': _prefService.getBool('remember_filter_state'),
+        'drag_and_drop_on_mobile': _prefService.getBool(
+          'drag_and_drop_on_mobile',
+        ),
+        'is_setup_complete': _prefService.getBool('is_setup_complete'),
       });
     } catch (parseError) {
       _log.info('Failed to parse cached settings: $parseError');
@@ -420,8 +433,8 @@ class DioClient {
         HeliumColors.colorToHex(settings.eventsColor),
       ),
       ?_prefService.setString(
-        'material_color',
-        HeliumColors.colorToHex(settings.materialColor),
+        'resource_color',
+        HeliumColors.colorToHex(settings.resourceColor),
       ),
       ?_prefService.setString(
         'grade_color',
@@ -443,6 +456,10 @@ class DioClient {
         'calendar_use_category_colors',
         settings.colorByCategory,
       ),
+      ?_prefService.setBool(
+        'show_planner_tooltips',
+        settings.showPlannerTooltips,
+      ),
       ?_prefService.setInt(
         'whats_new_version_seen',
         settings.whatsNewVersionSeen,
@@ -455,6 +472,11 @@ class DioClient {
         'remember_filter_state',
         settings.rememberFilterState,
       ),
+      ?_prefService.setBool(
+        'drag_and_drop_on_mobile',
+        settings.dragAndDropOnMobile,
+      ),
+      ?_prefService.setBool('is_setup_complete', settings.isSetupComplete),
     ]);
   }
 
@@ -493,19 +515,7 @@ class DioClient {
       await clearStorage();
       final context = rootNavigatorKey.currentContext;
       if (context != null && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: SelectableText(
-              message,
-              style: AppStyles.standardBodyText(
-                context,
-              ).copyWith(color: context.colorScheme.onPrimary),
-            ),
-            backgroundColor: context.colorScheme.error,
-            duration: const Duration(seconds: 4),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        SnackBarHelper.show(context, message, seconds: 4, isError: true);
 
         router.go(AppRoute.loginScreen);
       }

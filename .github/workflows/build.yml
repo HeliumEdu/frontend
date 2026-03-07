@@ -1,24 +1,32 @@
 name: "Build"
 
-run-name: "Build ${{ github.ref_name }}"
+run-name: "Build"
 
 on:
   push:
     branches: [ main]
   pull_request:
     branches: [ main ]
-  schedule:
-    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      run_integration_tests:
+        description: 'Run integration tests'
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: read
   issues: none
   pull-requests: none
 
+concurrency:
+  group: "helium-frontend-build-${{ github.ref }}"
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Test
-
     runs-on: ubuntu-latest
 
     steps:
@@ -34,8 +42,15 @@ jobs:
         uses: flutter-actions/setup-flutter@v4
         with:
           channel: stable
-          version: "3.38.9"
           cache: true
+
+      - name: Cache pub dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-${{ hashFiles('**/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-
 
       - name: Add pub cache to PATH
         run: echo "$HOME/.pub-cache/bin" >> $GITHUB_PATH
@@ -52,6 +67,15 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage/lcov.info
           fail_ci_if_error: false
+
+  integration-test:
+    name: Integration Test
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_integration_tests }}
+    uses: ./.github/workflows/integration.yml
+    with:
+      suite: full
+      caller: build
+    secrets: inherit
 
   build-android:
     name: Build Android
@@ -73,8 +97,15 @@ jobs:
         uses: flutter-actions/setup-flutter@v4
         with:
           channel: stable
-          version: "3.38.9"
           cache: true
+
+      - name: Cache pub dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-${{ hashFiles('**/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-
 
       - name: Build Android
         run: make build-android
@@ -87,9 +118,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Select latest Xcode
+      - name: Select latest stable Xcode
         run: |
-          LATEST_XCODE=$(ls /Applications | grep "Xcode" | sort -V | tail -n 1)
+          LATEST_XCODE=$(ls /Applications | grep "^Xcode" | grep -v -E "(beta|Release_Candidate)" | sort -V | tail -n 1)
           sudo xcode-select -s /Applications/$LATEST_XCODE/Contents/Developer
           xcodebuild -version
 
@@ -97,8 +128,15 @@ jobs:
         uses: flutter-actions/setup-flutter@v4
         with:
           channel: stable
-          version: "3.38.9"
           cache: true
+
+      - name: Cache pub dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-${{ hashFiles('**/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-
 
       - name: Build iOS
         run: make build-ios
@@ -115,8 +153,15 @@ jobs:
         uses: flutter-actions/setup-flutter@v4
         with:
           channel: stable
-          version: "3.38.9"
           cache: true
+
+      - name: Cache pub dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-${{ hashFiles('**/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-
 
       - name: Build web
         run: make build-web
