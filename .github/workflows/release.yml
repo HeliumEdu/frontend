@@ -121,10 +121,15 @@ jobs:
           cache: 'gradle'
           cache-dependency-path: android/*.gradle*
 
+      - name: Read Flutter version
+        id: flutter-version
+        run: echo "version=$(tr -d '[:space:]' < .flutter-version)" >> $GITHUB_OUTPUT
+
       - name: Setup Flutter SDK
         uses: flutter-actions/setup-flutter@v4
         with:
           channel: stable
+          version: ${{ steps.flutter-version.outputs.version }}
           cache: true
 
       - name: Cache pub dependencies
@@ -161,10 +166,15 @@ jobs:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           ref: ${{ needs['create-release-branch'].outputs.branch_name }}
 
+      - name: Read Flutter version
+        id: flutter-version
+        run: echo "version=$(tr -d '[:space:]' < .flutter-version)" >> $GITHUB_OUTPUT
+
       - name: Setup Flutter SDK
         uses: flutter-actions/setup-flutter@v4
         with:
           channel: stable
+          version: ${{ steps.flutter-version.outputs.version }}
           cache: true
 
       - name: Cache pub dependencies
@@ -209,7 +219,7 @@ jobs:
   bump-version:
     name: Bump Version
     needs: [create-release-branch, test, integration-test, refresh-lockfiles]
-    if: always() && needs.test.result == 'success' && needs['refresh-lockfiles'].result == 'success' && (needs['integration-test'].result == 'success' || needs['integration-test'].result == 'skipped')
+    if: "!cancelled() && needs.test.result == 'success' && needs['refresh-lockfiles'].result == 'success' && (needs['integration-test'].result == 'success' || needs['integration-test'].result == 'skipped')"
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.get_version.outputs.version }}
@@ -223,10 +233,15 @@ jobs:
           token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
           ref: ${{ needs['refresh-lockfiles'].outputs.commit_sha }}
 
+      - name: Read Flutter version
+        id: flutter-version
+        run: echo "version=$(tr -d '[:space:]' < .flutter-version)" >> $GITHUB_OUTPUT
+
       - name: Setup Flutter SDK
         uses: flutter-actions/setup-flutter@v4
         with:
           channel: stable
+          version: ${{ steps.flutter-version.outputs.version }}
           cache: true
 
       - name: Cache pub dependencies
@@ -280,7 +295,7 @@ jobs:
   merge-release-branch:
     name: Merge Release Branch to Main
     needs: [create-release-branch, bump-version]
-    if: always() && needs['create-release-branch'].result == 'success' && needs['bump-version'].result == 'success'
+    if: "!cancelled() && needs['create-release-branch'].result == 'success' && needs['bump-version'].result == 'success'"
     runs-on: ubuntu-latest
     outputs:
       merged_commit_sha: ${{ steps.merge.outputs.merged_commit_sha }}
@@ -330,7 +345,7 @@ jobs:
   build-android-release:
     name: Build Android Release AAB
     needs: [merge-release-branch, bump-version]
-    if: always() && needs['merge-release-branch'].result == 'success' && needs['bump-version'].result == 'success'
+    if: "!cancelled() && needs['merge-release-branch'].result == 'success' && needs['bump-version'].result == 'success'"
     runs-on: ubuntu-latest
 
     steps:
@@ -346,10 +361,15 @@ jobs:
           cache: 'gradle'
           cache-dependency-path: android/*.gradle*
 
+      - name: Read Flutter version
+        id: flutter-version
+        run: echo "version=$(tr -d '[:space:]' < .flutter-version)" >> $GITHUB_OUTPUT
+
       - name: Setup Flutter SDK
         uses: flutter-actions/setup-flutter@v4
         with:
           channel: stable
+          version: ${{ steps.flutter-version.outputs.version }}
           cache: true
 
       - name: Cache pub dependencies
@@ -373,7 +393,10 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
           SIGNING_STORE_FILE: ${{ github.workspace }}/android/helium-release-key.jks
           SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
-        run: make build-android-release
+          RELEASE_VERSION: ${{ needs['bump-version'].outputs.version }}
+        run: |
+          SENTRY_DIST="${RELEASE_VERSION##*+}"
+          make build-android-release RELEASE_VERSION="$RELEASE_VERSION" SENTRY_DIST="$SENTRY_DIST"
 
       - name: Upload debug symbols to Sentry
         env:
@@ -396,7 +419,7 @@ jobs:
   build-ios-release:
     name: Build iOS Release IPA
     needs: [merge-release-branch, bump-version]
-    if: always() && needs['merge-release-branch'].result == 'success' && needs['bump-version'].result == 'success'
+    if: "!cancelled() && needs['merge-release-branch'].result == 'success' && needs['bump-version'].result == 'success'"
     runs-on: macos-latest
 
     steps:
@@ -410,10 +433,15 @@ jobs:
           sudo xcode-select -s /Applications/$LATEST_XCODE/Contents/Developer
           xcodebuild -version
 
+      - name: Read Flutter version
+        id: flutter-version
+        run: echo "version=$(tr -d '[:space:]' < .flutter-version)" >> $GITHUB_OUTPUT
+
       - name: Setup Flutter SDK
         uses: flutter-actions/setup-flutter@v4
         with:
           channel: stable
+          version: ${{ steps.flutter-version.outputs.version }}
           cache: true
 
       - name: Cache pub dependencies
@@ -476,7 +504,11 @@ jobs:
         run: flutter clean
 
       - name: Build iOS release IPA
-        run: make build-ios-release
+        env:
+          RELEASE_VERSION: ${{ needs['bump-version'].outputs.version }}
+        run: |
+          SENTRY_DIST="${RELEASE_VERSION##*+}"
+          make build-ios-release RELEASE_VERSION="$RELEASE_VERSION" SENTRY_DIST="$SENTRY_DIST"
 
       - name: Upload debug symbols to Sentry
         env:
@@ -501,7 +533,7 @@ jobs:
   build-web-release:
     name: Build Web Release Bundle
     needs: [merge-release-branch, bump-version]
-    if: always() && needs['merge-release-branch'].result == 'success' && needs['bump-version'].result == 'success'
+    if: "!cancelled() && needs['merge-release-branch'].result == 'success' && needs['bump-version'].result == 'success'"
     runs-on: ubuntu-latest
 
     steps:
@@ -509,10 +541,15 @@ jobs:
         with:
           ref: ${{ needs['merge-release-branch'].outputs.merged_commit_sha }}
 
+      - name: Read Flutter version
+        id: flutter-version
+        run: echo "version=$(tr -d '[:space:]' < .flutter-version)" >> $GITHUB_OUTPUT
+
       - name: Setup Flutter SDK
         uses: flutter-actions/setup-flutter@v4
         with:
           channel: stable
+          version: ${{ steps.flutter-version.outputs.version }}
           cache: true
 
       - name: Cache pub dependencies
@@ -528,22 +565,22 @@ jobs:
 
       - name: Build web release bundle
         env:
-          SENTRY_RELEASE: ${{ needs['bump-version'].outputs.version }}
+          RELEASE_VERSION: ${{ needs['bump-version'].outputs.version }}
         run: |
-          SENTRY_DIST="${SENTRY_RELEASE##*+}"
-          make build-web SENTRY_RELEASE="$SENTRY_RELEASE" SENTRY_DIST="$SENTRY_DIST"
+          SENTRY_DIST="${RELEASE_VERSION##*+}"
+          make build-web RELEASE_VERSION="$RELEASE_VERSION" SENTRY_DIST="$SENTRY_DIST"
 
       - name: Upload source maps to Sentry
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_RELEASE: ${{ needs['bump-version'].outputs.version }}
+          RELEASE_VERSION: ${{ needs['bump-version'].outputs.version }}
         run: |
           npm install -g @sentry/cli
-          SENTRY_DIST="${SENTRY_RELEASE##*+}"
+          SENTRY_DIST="${RELEASE_VERSION##*+}"
           test -f build/web/main.dart.js.map
-          SENTRY_PROPERTIES=sentry.properties sentry-cli releases new "$SENTRY_RELEASE"
+          SENTRY_PROPERTIES=sentry.properties sentry-cli releases new "$RELEASE_VERSION"
           SENTRY_PROPERTIES=sentry.properties sentry-cli sourcemaps upload \
-            --release "$SENTRY_RELEASE" \
+            --release "$RELEASE_VERSION" \
             --dist "$SENTRY_DIST" \
             --rewrite \
             --validate \
@@ -561,7 +598,7 @@ jobs:
   build-and-publish-web:
     name: Build and Publish Web Containers
     needs: [merge-release-branch, bump-version]
-    if: always() && needs['merge-release-branch'].result == 'success' && needs['bump-version'].result == 'success'
+    if: "!cancelled() && needs['merge-release-branch'].result == 'success' && needs['bump-version'].result == 'success'"
     runs-on: ubuntu-latest
 
     env:
@@ -585,15 +622,15 @@ jobs:
 
       - name: Build and publish web containers
         env:
-          SENTRY_RELEASE: ${{ needs['bump-version'].outputs.version }}
+          RELEASE_VERSION: ${{ needs['bump-version'].outputs.version }}
         run: |
-          SENTRY_DIST="${SENTRY_RELEASE##*+}"
-          make publish SENTRY_RELEASE="$SENTRY_RELEASE" SENTRY_DIST="$SENTRY_DIST"
+          SENTRY_DIST="${RELEASE_VERSION##*+}"
+          make publish RELEASE_VERSION="$RELEASE_VERSION" SENTRY_DIST="$SENTRY_DIST"
 
   create-release-tag:
     name: Create Release Tag
     needs: [merge-release-branch, bump-version, build-android-release, build-ios-release, build-web-release, build-and-publish-web]
-    if: always() && needs['merge-release-branch'].result == 'success' && needs['bump-version'].result == 'success' && (needs['build-android-release'].result == 'success' || needs['build-android-release'].result == 'skipped') && (needs['build-ios-release'].result == 'success' || needs['build-ios-release'].result == 'skipped') && (needs['build-web-release'].result == 'success' || needs['build-web-release'].result == 'skipped') && (needs['build-and-publish-web'].result == 'success' || needs['build-and-publish-web'].result == 'skipped')
+    if: "!cancelled() && needs['merge-release-branch'].result == 'success' && needs['bump-version'].result == 'success' && (needs['build-android-release'].result == 'success' || needs['build-android-release'].result == 'skipped') && (needs['build-ios-release'].result == 'success' || needs['build-ios-release'].result == 'skipped') && (needs['build-web-release'].result == 'success' || needs['build-web-release'].result == 'skipped') && (needs['build-and-publish-web'].result == 'success' || needs['build-and-publish-web'].result == 'skipped')"
     runs-on: ubuntu-latest
 
     steps:
@@ -640,7 +677,7 @@ jobs:
   deploy:
     name: Trigger Deploy Workflow
     needs: [create-release-tag, bump-version]
-    if: always() && (inputs.trigger_deploy_after_release == true || inputs.trigger_deploy_after_release == 'true') && needs['create-release-tag'].result == 'success' && needs['bump-version'].result == 'success'
+    if: "!cancelled() && (inputs.trigger_deploy_after_release == true || inputs.trigger_deploy_after_release == 'true') && needs['create-release-tag'].result == 'success' && needs['bump-version'].result == 'success'"
     runs-on: ubuntu-latest
     steps:
       - name: Trigger deploy workflow

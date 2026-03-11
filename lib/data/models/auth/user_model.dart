@@ -16,6 +16,7 @@ class UserModel extends BaseModel {
   final UserSettingsModel settings;
   final String? emailChanging;
   final bool hasUsablePassword;
+  final bool hasOAuthProviders;
 
   UserModel({
     required super.id,
@@ -23,6 +24,7 @@ class UserModel extends BaseModel {
     required this.settings,
     this.emailChanging,
     required this.hasUsablePassword,
+    required this.hasOAuthProviders,
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
@@ -32,6 +34,7 @@ class UserModel extends BaseModel {
       emailChanging: json['email_changing'],
       settings: UserSettingsModel.fromJson(json['settings']),
       hasUsablePassword: json['has_usable_password'] ?? true,
+      hasOAuthProviders: json['has_oauth_providers'] ?? false,
     );
   }
 
@@ -42,6 +45,7 @@ class UserModel extends BaseModel {
       'email_changing': emailChanging,
       'settings': settings.toJson(),
       'has_usable_password': hasUsablePassword,
+      'has_oauth_providers': hasOAuthProviders,
     };
   }
 }
@@ -65,6 +69,7 @@ class UserSettingsModel {
   final bool showPlannerTooltips;
   final bool dragAndDropOnMobile;
   final bool rememberFilterState;
+  final bool collapseBusyDays;
   final String? privateSlug;
 
   UserSettingsModel({
@@ -86,6 +91,7 @@ class UserSettingsModel {
     required this.showPlannerTooltips,
     required this.dragAndDropOnMobile,
     required this.rememberFilterState,
+    required this.collapseBusyDays,
     this.privateSlug,
   });
 
@@ -115,6 +121,7 @@ class UserSettingsModel {
       showPlannerTooltips: json['show_planner_tooltips'],
       dragAndDropOnMobile: json['drag_and_drop_on_mobile'],
       rememberFilterState: json['remember_filter_state'],
+      collapseBusyDays: json['calendar_event_limit'],
       privateSlug: json['private_slug'],
     );
   }
@@ -138,6 +145,7 @@ class UserSettingsModel {
       'show_planner_tooltips': showPlannerTooltips,
       'drag_and_drop_on_mobile': dragAndDropOnMobile,
       'remember_filter_state': rememberFilterState,
+      'calendar_event_limit': collapseBusyDays,
       'private_slug': privateSlug,
     };
   }

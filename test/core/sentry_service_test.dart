@@ -316,6 +316,36 @@ void main() {
       });
     });
 
+    group('GoException wrapping DioException', () {
+      test('GoException wrapping 403 DioException during redirect', () {
+        final event = SentryEvent(
+          exceptions: [
+            SentryException(
+              type: 'GoException',
+              value:
+                  'GoException: Exception during redirect: DioException [bad response]: This exception was thrown because the response has a status code of 403 and RequestOptions.validateStatus was configured to throw for this status code.',
+            ),
+          ],
+        );
+        expect(SentryService.shouldFilterEvent(event), isTrue,
+            reason: 'GoException wrapping 403 DioException should be filtered');
+      });
+
+      test('GoException wrapping 401 DioException during redirect', () {
+        final event = SentryEvent(
+          exceptions: [
+            SentryException(
+              type: 'GoException',
+              value:
+                  'GoException: Exception during redirect: DioException [bad response]: This exception was thrown because the response has a status code of 401 and RequestOptions.validateStatus was configured to throw for this status code.',
+            ),
+          ],
+        );
+        expect(SentryService.shouldFilterEvent(event), isTrue,
+            reason: 'GoException wrapping 401 DioException should be filtered');
+      });
+    });
+
     group('Global error handler edge cases', () {
       test('403 wrapped as generic Error type - global handler capture', () {
         // When DioException escapes to global error handlers, it may be
@@ -401,34 +431,6 @@ void main() {
       });
     });
 
-    group('Browser global handler gap (covered by options.ignoreErrors)', () {
-      // When window.onerror fires on Flutter web, the JS Sentry SDK creates the
-      // event. By the time Dart deserializes it into a SentryEvent for beforeSend,
-      // exception.value may be null even though the original JS event has the full
-      // message. These events are caught by options.ignoreErrors at the JS SDK
-      // level. The tests below document this known beforeSend limitation.
-
-      test('401 with null value - beforeSend alone cannot filter', () {
-        final event = SentryEvent(
-          exceptions: [
-            SentryException(type: 'Error', value: null),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isFalse,
-            reason: 'null value cannot be matched; ignoreErrors is the safety net');
-      });
-
-      test('403 with null value - beforeSend alone cannot filter', () {
-        final event = SentryEvent(
-          exceptions: [
-            SentryException(type: 'Error', value: null),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isFalse,
-            reason: 'null value cannot be matched; ignoreErrors is the safety net');
-      });
-    });
-
     group('Edge cases', () {
       test('Empty event', () {
         expect(SentryService.shouldFilterEvent(SentryEvent()), isFalse);
@@ -459,149 +461,8 @@ void main() {
       });
     });
 
-    group('Emulator and test device filtering', () {
-      test('Filters events from sdk_phone emulator', () {
-        final event = SentryEvent(
-          contexts: Contexts(
-            operatingSystem: SentryOperatingSystem(
-              build: 'sdk_phone_armv7-userdebug 11 RSR1.201013.001 6903271',
-            ),
-          ),
-          exceptions: [
-            SentryException(type: 'Exception', value: 'Some crash'),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isTrue,
-            reason: 'sdk_phone emulators should be filtered');
-      });
-
-      test('Filters events from sdk_gphone emulator', () {
-        final event = SentryEvent(
-          contexts: Contexts(
-            operatingSystem: SentryOperatingSystem(
-              build: 'sdk_gphone64_arm64-userdebug 12 SE1A.220630.001 8789670',
-            ),
-          ),
-          exceptions: [
-            SentryException(type: 'Exception', value: 'Some crash'),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isTrue,
-            reason: 'sdk_gphone emulators should be filtered');
-      });
-
-      test('Filters events from test-keys signed builds', () {
-        final event = SentryEvent(
-          contexts: Contexts(
-            operatingSystem: SentryOperatingSystem(
-              build: 'OPR1.170623.027 test-keys',
-            ),
-          ),
-          exceptions: [
-            SentryException(type: 'Exception', value: 'Some crash'),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isTrue,
-            reason: 'test-keys builds should be filtered');
-      });
-
-      test('Filters events from dev-keys signed builds', () {
-        final event = SentryEvent(
-          contexts: Contexts(
-            operatingSystem: SentryOperatingSystem(
-              build: 'OPR1.170623.027 dev-keys',
-            ),
-          ),
-          exceptions: [
-            SentryException(type: 'Exception', value: 'Some crash'),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isTrue,
-            reason: 'dev-keys builds should be filtered');
-      });
-
-      test('Filters events from userdebug builds (Play Console test lab)', () {
-        final event = SentryEvent(
-          contexts: Contexts(
-            operatingSystem: SentryOperatingSystem(
-              build: 'sunfish-userdebug 11 RQ3A.211001.001 7641976',
-            ),
-          ),
-          exceptions: [
-            SentryException(type: 'Exception', value: 'Some crash'),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isTrue,
-            reason: 'userdebug builds should be filtered');
-      });
-
-      test('Does NOT filter events from real production devices', () {
-        final event = SentryEvent(
-          contexts: Contexts(
-            operatingSystem: SentryOperatingSystem(
-              build: 'RP1A.201005.001',
-            ),
-          ),
-          exceptions: [
-            SentryException(type: 'Exception', value: 'Some crash'),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isFalse,
-            reason: 'Real production devices should NOT be filtered');
-      });
-
-      test('Does NOT filter events from OnePlus production builds', () {
-        final event = SentryEvent(
-          contexts: Contexts(
-            operatingSystem: SentryOperatingSystem(
-              build: 'RKQ1.201217.002 release-keys',
-            ),
-          ),
-          exceptions: [
-            SentryException(type: 'Exception', value: 'Some crash'),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isFalse,
-            reason: 'OnePlus production builds should NOT be filtered');
-      });
-
-      test('Does NOT filter events when os context is missing', () {
-        final event = SentryEvent(
-          exceptions: [
-            SentryException(type: 'Exception', value: 'Some crash'),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isFalse,
-            reason: 'Missing os context should NOT trigger filtering');
-      });
-
-      test('Does NOT filter events when os.build is missing', () {
-        final event = SentryEvent(
-          contexts: Contexts(
-            operatingSystem: SentryOperatingSystem(name: 'Android'),
-          ),
-          exceptions: [
-            SentryException(type: 'Exception', value: 'Some crash'),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isFalse,
-            reason: 'Missing os.build should NOT trigger filtering');
-      });
-
-      test('Case insensitive emulator matching', () {
-        final event = SentryEvent(
-          contexts: Contexts(
-            operatingSystem: SentryOperatingSystem(
-              build: 'SDK_PHONE_ARMV7-USERDEBUG 11 RSR1.201013.001',
-            ),
-          ),
-          exceptions: [
-            SentryException(type: 'Exception', value: 'Some crash'),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isTrue,
-            reason: 'Emulator detection should be case insensitive');
-      });
-    });
+    // Note: Emulator and test device filtering is now handled natively on Android
+    // (see HeliumApplication.kt). Sentry won't initialize on those devices,
+    // so no Dart-level tests are needed for that functionality.
   });
 }

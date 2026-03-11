@@ -31,7 +31,9 @@ class ExternalCalendarBloc
   ) async {
     emit(ExternalCalendarsLoading(origin: event.origin));
     try {
-      final calendars = await externalCalendarRepository.getExternalCalendars();
+      final calendars = await externalCalendarRepository.getExternalCalendars(
+        forceRefresh: event.forceRefresh,
+      );
       emit(
         ExternalCalendarsFetched(
           origin: event.origin,
@@ -44,7 +46,7 @@ class ExternalCalendarBloc
       emit(
         ExternalCalendarsError(
           origin: event.origin,
-          message: 'An unexpected error occurred: $e',
+          message: 'An unexpected error occurred.',
         ),
       );
     }
@@ -68,7 +70,7 @@ class ExternalCalendarBloc
       emit(
         ExternalCalendarsError(
           origin: event.origin,
-          message: 'An unexpected error occurred: $e',
+          message: 'An unexpected error occurred.',
         ),
       );
     }
@@ -95,7 +97,7 @@ class ExternalCalendarBloc
       emit(
         ExternalCalendarsError(
           origin: event.origin,
-          message: 'An unexpected error occurred: $e',
+          message: 'An unexpected error occurred.',
         ),
       );
     }
@@ -122,7 +124,7 @@ class ExternalCalendarBloc
       emit(
         ExternalCalendarsError(
           origin: event.origin,
-          message: 'An unexpected error occurred: $e',
+          message: 'An unexpected error occurred.',
         ),
       );
     }
@@ -145,7 +147,7 @@ class ExternalCalendarBloc
       emit(
         ExternalCalendarsError(
           origin: event.origin,
-          message: 'An unexpected error occurred: $e',
+          message: 'An unexpected error occurred.',
         ),
       );
     }

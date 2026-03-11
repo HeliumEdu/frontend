@@ -1,4 +1,4 @@
-.PHONY: all env install clean clean-chrome icons build-android build-android-release build-ios-dev build-ios build-ios-release update-version firebase-config build-web test start-platform stop-platform test-integration test-integration-smoke coverage run-devserver build-docker run-docker stop-docker restart-docker publish
+.PHONY: all env install clean clean-chrome icons build-android build-android-release build-ios-dev build-ios build-ios-release update-version firebase-config build-web test start-platform stop-platform test-integration test-integration-smoke coverage run-devserver build-docker-local build-docker run-docker stop-docker restart-docker publish
 
 SHELL := /usr/bin/env bash
 TAG_VERSION ?= latest
@@ -10,59 +10,53 @@ ENVIRONMENT ?= dev-local
 INTEGRATION_TARGET ?= integration_test/full_test.dart
 INTEGRATION_HEADLESS ?= true
 INTEGRATION_EMAIL_SUFFIX ?= integration-$(USER)
-ifeq ($(ENVIRONMENT),dev-local)
-    PROJECT_API_HOST := http://localhost:8000
-else
-    PROJECT_API_HOST := https://api.$(ENVIRONMENT_PREFIX)heliumedu.com
-endif
-DRIVE_ARGS := --driver=test_driver/integration_test.dart -d web-server --web-port=8080 --browser-name=chrome --profile --dart-define=ENVIRONMENT=$(ENVIRONMENT) --dart-define=ANALYTICS_ENABLED=false
-DRIVE_ARGS += --web-browser-flag="--disable-web-security"
-DRIVE_ARGS += --web-browser-flag="--user-data-dir=/tmp/chrome_test_profile"
-
-ifeq ($(ENVIRONMENT), prod)
+ifeq ($(ENVIRONMENT),prod)
     ENVIRONMENT_PREFIX :=
 else
     ENVIRONMENT_PREFIX := $(ENVIRONMENT).
 endif
+ifeq ($(ENVIRONMENT),dev-local)
+    PROJECT_API_HOST ?= http://localhost:8000
+else
+    PROJECT_API_HOST ?= https://api.$(ENVIRONMENT_PREFIX)heliumedu.com
+endif
+
+RELEASE_ARGS :=
+ifdef RELEASE_VERSION
+    RELEASE_ARGS += --dart-define=RELEASE_VERSION=$(RELEASE_VERSION)
+endif
+ifdef SENTRY_DIST
+    RELEASE_ARGS += --dart-define=SENTRY_DIST=$(SENTRY_DIST)
+endif
+ifndef RELEASE_VERSION
+    RELEASE_ARGS += --dart-define=PROJECT_API_HOST=$(PROJECT_API_HOST)
+endif
 
 RUN_ARGS :=
-
 ifneq ($(HEADLESS),false)
     RUN_ARGS += -d web-server
 else
 	RUN_ARGS += --web-browser-flag=--disable-web-security
 endif
-
-ifdef PROJECT_API_HOST
-    RUN_ARGS += --dart-define=PROJECT_API_HOST=$(PROJECT_API_HOST)
-endif
+RUN_ARGS += --dart-define=PROJECT_API_HOST=$(PROJECT_API_HOST)
 ifdef LOG_LEVEL
     RUN_ARGS += --dart-define=LOG_LEVEL=$(LOG_LEVEL)
 endif
-
 ifdef PORT
     RUN_ARGS += --web-port=$(PORT)
 else
     RUN_ARGS += --web-port=8080
 endif
 
-ifdef SENTRY_RELEASE
-    WEB_ARGS := --dart-define=SENTRY_RELEASE=$(SENTRY_RELEASE)
-else
-    WEB_ARGS :=
-endif
-ifdef SENTRY_DIST
-    WEB_ARGS += --dart-define=SENTRY_DIST=$(SENTRY_DIST)
-endif
-
+DRIVE_ARGS := --driver=test_driver/integration_test.dart -d web-server --web-port=8080 --browser-name=chrome --profile --dart-define=ENVIRONMENT=$(ENVIRONMENT) --dart-define=ANALYTICS_ENABLED=false
+DRIVE_ARGS += --web-browser-flag="--disable-web-security"
+DRIVE_ARGS += --web-browser-flag="--user-data-dir=/tmp/chrome_test_profile"
 ifeq ($(INTEGRATION_HEADLESS),true)
     DRIVE_ARGS += --headless
 else
     DRIVE_ARGS += --no-headless
 endif
-ifdef PROJECT_API_HOST
-    DRIVE_ARGS += --dart-define=PROJECT_API_HOST=$(PROJECT_API_HOST)
-endif
+DRIVE_ARGS += --dart-define=PROJECT_API_HOST=$(PROJECT_API_HOST)
 ifdef LOG_LEVEL
     DRIVE_ARGS += --dart-define=LOG_LEVEL=$(LOG_LEVEL)
 endif
@@ -78,14 +72,14 @@ endif
 ifdef INTEGRATION_EMAIL_SUFFIX
     DRIVE_ARGS += --dart-define=INTEGRATION_EMAIL_SUFFIX=$(INTEGRATION_EMAIL_SUFFIX)
 endif
-ifdef SENTRY_RELEASE
-    DRIVE_ARGS += --dart-define=SENTRY_RELEASE=$(SENTRY_RELEASE)
+ifdef RELEASE_VERSION
+    DRIVE_ARGS += --dart-define=RELEASE_VERSION=$(RELEASE_VERSION)
 endif
 ifdef SENTRY_DIST
     DRIVE_ARGS += --dart-define=SENTRY_DIST=$(SENTRY_DIST)
 endif
 
-all: test
+all: build-docker-local run-docker
 
 env:
 	cp -n .env.example .env | true
@@ -108,7 +102,7 @@ build-android: install
 	flutter build apk --debug
 
 build-android-release: install
-	flutter build appbundle --release --obfuscate --split-debug-info=build/symbols
+	flutter build appbundle --release --obfuscate --split-debug-info=build/symbols $(RELEASE_ARGS)
 
 build-ios-dev: install
 	flutter build ios
@@ -117,10 +111,10 @@ build-ios: install
 	flutter build ios --debug --no-codesign
 
 build-ios-release: install
-	flutter build ipa --release --export-options-plist=ios/ExportOptions.plist --obfuscate --split-debug-info=build/symbols
+	flutter build ipa --release --export-options-plist=ios/ExportOptions.plist --obfuscate --split-debug-info=build/symbols $(RELEASE_ARGS)
 
 build-web: install
-	flutter build web --release --source-maps --no-tree-shake-icons $(WEB_ARGS)
+	flutter build web --release --source-maps --no-tree-shake-icons $(RELEASE_ARGS)
 	cp -r web/.well-known build/web/
 	rm -f build/web/.last_build_id
 	$(MAKE) update-version
@@ -185,12 +179,24 @@ ifeq ($(USE_NGROK),true)
 endif
 	flutter run $(RUN_ARGS)
 
+SENTRY_ENVIRONMENT ?= $(ENVIRONMENT)
+FLUTTER_VERSION := $(shell tr -d '[:space:]' < .flutter-version)
+
+build-docker-local: build-web
+	docker build \
+		--target frontend_web_local \
+		-t helium/frontend-web:$(PLATFORM)-latest \
+		-t helium/frontend-web:$(PLATFORM)-$(DOCKER_TAG_VERSION) \
+		.
+
 build-docker:
 	mkdir -p $(DOCKER_CACHE_DIR)
 	docker buildx build \
-		--build-arg PROJECT_API_HOST=$(PROJECT_API_HOST) \
-		--build-arg SENTRY_RELEASE=$(SENTRY_RELEASE) \
+		--target frontend_web \
+		--build-arg FLUTTER_VERSION=$(FLUTTER_VERSION) \
+		--build-arg RELEASE_VERSION=$(RELEASE_VERSION) \
 		--build-arg SENTRY_DIST=$(SENTRY_DIST) \
+		--build-arg SENTRY_ENVIRONMENT=$(SENTRY_ENVIRONMENT) \
 		--cache-from=type=local,src=$(DOCKER_CACHE_DIR) \
 		--cache-to=type=local,dest=$(DOCKER_CACHE_DIR),mode=max \
 		-t helium/frontend-web:$(PLATFORM)-latest \

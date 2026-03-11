@@ -7,7 +7,6 @@
 
 import 'package:bloc/bloc.dart';
 import 'package:heliumapp/core/helium_exception.dart';
-import 'package:heliumapp/data/models/planner/attachment_model.dart';
 import 'package:heliumapp/domain/repositories/attachment_repository.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/attachment_event.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/attachment_state.dart';
@@ -37,7 +36,7 @@ class AttachmentBloc extends Bloc<AttachmentEvent, AttachmentState> {
     } on HeliumException catch (e) {
       emit(AttachmentsError(message: e.message));
     } catch (e) {
-      emit(AttachmentsError(message: 'An unexpected error occurred: $e'));
+      emit(AttachmentsError(message: 'An unexpected error occurred.'));
     }
   }
 
@@ -48,23 +47,22 @@ class AttachmentBloc extends Bloc<AttachmentEvent, AttachmentState> {
     emit(AttachmentsLoading());
 
     try {
-      final List<AttachmentModel> attachments = [];
-      for (var file in event.files) {
-        attachments.add(
-          await attachmentRepository.createAttachment(
+      final attachments = await Future.wait(
+        event.files.map(
+          (file) => attachmentRepository.createAttachment(
             bytes: file.bytes,
             filename: file.title,
             course: event.courseId,
             event: event.eventId,
             homework: event.homeworkId,
           ),
-        );
-      }
+        ),
+      );
       emit(AttachmentsCreated(attachments: attachments));
     } on HeliumException catch (e) {
       emit(AttachmentsError(message: e.message));
     } catch (e) {
-      emit(AttachmentsError(message: 'An unexpected error occurred: $e'));
+      emit(AttachmentsError(message: 'An unexpected error occurred.'));
     }
   }
 
@@ -87,7 +85,7 @@ class AttachmentBloc extends Bloc<AttachmentEvent, AttachmentState> {
     } on HeliumException catch (e) {
       emit(AttachmentsError(message: e.message));
     } catch (e) {
-      emit(AttachmentsError(message: 'An unexpected error occurred: $e'));
+      emit(AttachmentsError(message: 'An unexpected error occurred.'));
     }
   }
 }

@@ -5,6 +5,7 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -28,9 +29,11 @@ import 'package:heliumapp/presentation/features/planner/bloc/attachment_bloc.dar
 import 'package:heliumapp/presentation/features/planner/views/planner_item_add_screen.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_bloc.dart';
 import 'package:heliumapp/presentation/features/resources/views/resource_add_screen.dart';
+import 'package:heliumapp/presentation/features/settings/views/change_email_screen.dart';
 import 'package:heliumapp/presentation/features/settings/views/change_password_screen.dart';
 import 'package:heliumapp/presentation/features/settings/views/external_calendars_screen.dart';
 import 'package:heliumapp/presentation/features/settings/views/feeds_screen.dart';
+import 'package:heliumapp/presentation/features/settings/views/import_export_screen.dart';
 import 'package:heliumapp/presentation/features/settings/views/preferences_screen.dart';
 import 'package:heliumapp/presentation/features/settings/views/settings_screen.dart';
 import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
@@ -286,6 +289,28 @@ void initializeRouter() {
           return const MaterialPage(child: ChangePasswordScreen());
         },
       ),
+      GoRoute(
+        path: AppRoute.changeEmailScreen,
+        pageBuilder: (context, state) {
+          if (state.extra == null) {
+            return const MaterialPage(
+              child: _RouteRedirect(redirectTo: AppRoute.settingScreen),
+            );
+          }
+          return const MaterialPage(child: ChangeEmailScreen());
+        },
+      ),
+      GoRoute(
+        path: AppRoute.importExportScreen,
+        pageBuilder: (context, state) {
+          if (state.extra == null) {
+            return const MaterialPage(
+              child: _RouteRedirect(redirectTo: AppRoute.settingScreen),
+            );
+          }
+          return const MaterialPage(child: ImportExportScreen());
+        },
+      ),
     ],
   );
 }
@@ -323,7 +348,20 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
 
   // If logged in, check setup status for routing
   if (isLoggedIn) {
-    await DioClient().fetchSettings();
+    try {
+      await DioClient().fetchSettings();
+    } on DioException catch (e) {
+      // On web, a 401→refresh→403 path can escape fetchSettings()'s own
+      // try-catch due to async zone isolation. Treat auth failures here as
+      // "session gone" and redirect to login rather than letting the exception
+      // propagate into GoRouter (which wraps it as a GoException).
+      final statusCode = e.response?.statusCode;
+      if (statusCode == 401 || statusCode == 403) {
+        await DioClient().clearStorage();
+        return AppRoute.loginScreen;
+      }
+      rethrow;
+    }
 
     final isSetupComplete = PrefService().getBool('is_setup_complete');
 
@@ -338,7 +376,9 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
     }
 
     // On public routes: redirect to setup or planner based on setup status
-    if (publicRoutes.contains(matchedLocation)) {
+    // Exception: verify screen should always be accessible (for email change verification)
+    if (publicRoutes.contains(matchedLocation) &&
+        matchedLocation != AppRoute.verifyEmailScreen) {
       return isSetupComplete
           ? AppRoute.plannerScreen
           : AppRoute.setupAccountScreen;

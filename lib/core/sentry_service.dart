@@ -5,7 +5,10 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
@@ -18,6 +21,8 @@ class SentryService {
 
   SentryService._internal();
 
+  static const _nativeChannel = MethodChannel('com.heliumedu.heliumapp/native');
+
   /// Exposed for testing - returns true if the event should be filtered (dropped)
   @visibleForTesting
   static bool shouldFilterEvent(SentryEvent event) {
@@ -25,14 +30,28 @@ class SentryService {
   }
 
   Future<void> init() async {
+    // Skip Sentry entirely on Google Play pre-launch test farm devices.
+    // Native crashes bypass Dart-level filters (sent via captureEnvelope),
+    // so we must prevent initialization at the source.
+    if (await _isTestFarmDevice()) {
+      _log.info('Skipping Sentry initialization (test farm device)');
+      return;
+    }
+
     await SentryFlutter.init((options) {
       options.dsn =
           'https://d6522731f64a56983e3504ed78390601@o4510767194570752.ingest.us.sentry.io/4510767197519872';
-      const release = String.fromEnvironment('SENTRY_RELEASE');
+
+      const release = String.fromEnvironment('RELEASE_VERSION');
       const dist = String.fromEnvironment('SENTRY_DIST');
+      const environment = String.fromEnvironment('SENTRY_ENVIRONMENT');
       if (release.isNotEmpty) {
         options.release = release;
-        options.environment = 'prod';
+        // Default to 'prod' for release builds, but allow override
+        options.environment = environment.isNotEmpty ? environment : 'prod';
+      } else if (environment.isNotEmpty) {
+        // Local builds without a release can still set an environment
+        options.environment = environment;
       }
       if (dist.isNotEmpty) {
         options.dist = dist;
@@ -47,13 +66,17 @@ class SentryService {
       options.enableAutoPerformanceTracing = true;
       options.enableUserInteractionTracing = true;
 
-      // Belt-and-suspenders for auth errors that escape to window.onerror on
-      // web. For those events the JS SDK creates the SentryEvent; by the time
-      // Dart deserializes it into a SentryEvent for beforeSend, exception.value
-      // may be null. ignoreErrors operates at the JS SDK level on the original
-      // event before that deserialization, so it catches what beforeSend misses.
+      // Belt-and-suspenders for auth errors with non-null values. In
+      // sentry_flutter, ignoreErrors is a Dart-side filter that runs on the
+      // deserialized SentryEvent — same as beforeSend. For onerror events where
+      // exception.value is null after deserialization, neither filter can match;
+      // those cases are prevented at the source (see _authRedirect in
+      // app_router.dart).
       options.ignoreErrors = [
         '(?i)(status code of|http status error \\[)(401|403)',
+        // DioException "bad response" format with auth status codes
+        '(?i)dioexception.*bad response.*(401|403)',
+        '(?i)bad response.*(401|403)',
         // GoRouter wraps DioExceptions during redirect - catch those too
         '(?i)goexception.*(401|403)',
         // Filter CanvasKit initialization failures - these are Flutter runtime
@@ -74,19 +97,49 @@ class SentryService {
     _log.info('Sentry initialized successfully');
   }
 
+  /// Check if running on a Google Play pre-launch test farm device.
+  /// Only applicable on Android; returns false on other platforms.
+  Future<bool> _isTestFarmDevice() async {
+    if (kIsWeb || !Platform.isAndroid) {
+      return false;
+    }
+    try {
+      final result =
+          await _nativeChannel.invokeMethod<bool>('isTestFarmDevice');
+      return result ?? false;
+    } on MissingPluginException {
+      return false;
+    } catch (e) {
+      _log.warning('Failed to check test farm device status: $e');
+      return false;
+    }
+  }
+
   SentryEvent? _beforeSend(SentryEvent event, Hint? hint) {
     if (_shouldFilter(event)) {
       return null;
     }
+
+    // Check hint for original exception - catches browser onerror cases where
+    // the exception value may be null after deserialization
+    if (hint != null) {
+      final originalError = hint.get('originalError');
+      if (originalError != null) {
+        final errorString = originalError.toString().toLowerCase();
+        if (_containsAuthStatusCode(errorString) &&
+            _looksLikeHttpError(errorString)) {
+          _log.info('Filtered event from Sentry (via hint originalError)');
+          return null;
+        }
+      }
+    }
+
     return event;
   }
 
   bool _shouldFilter(SentryEvent event) {
-    // Filter events from emulators/automated testing (e.g., Play Console pre-launch)
-    if (_isEmulatorOrTestDevice(event)) {
-      _log.info('Filtered event from Sentry (emulator/test device)');
-      return true;
-    }
+    // Note: Emulator/test farm detection is handled natively on Android
+    // (see HeliumApplication.kt). Sentry won't initialize on those devices.
 
     // Check the exception types in the event
     if (event.exceptions != null) {
@@ -101,27 +154,6 @@ class SentryService {
     // Fall back to text-based filtering for edge cases
     if (_shouldFilterByText(event)) {
       _log.info('Filtered event from Sentry (via text matching)');
-      return true;
-    }
-
-    return false;
-  }
-
-  /// Check if the event is from an emulator or automated test device
-  bool _isEmulatorOrTestDevice(SentryEvent event) {
-    final os = event.contexts.operatingSystem;
-    if (os == null) return false;
-
-    final osBuild = os.build?.toLowerCase() ?? '';
-    if (osBuild.isEmpty) return false;
-
-    // Android emulator and test device signatures
-    if (osBuild.contains('sdk_phone') || // Android SDK emulator
-        osBuild.contains('sdk_gphone') || // Google Phone emulator
-        osBuild.contains('test-keys') || // Test signing keys (not production)
-        osBuild.contains('dev-keys') || // Dev signing keys (not production)
-        osBuild.contains('-userdebug')) {
-      // Debug builds (Play Console test lab)
       return true;
     }
 
@@ -160,9 +192,23 @@ class SentryService {
       }
     }
 
+    // Check for GoException wrapping a DioException with auth status codes.
+    // GoRouter throws GoException when its redirect callback throws; the
+    // wrapped DioException message ends up in the value.
+    if (type.contains('goexception')) {
+      if (_containsAuthStatusCode(combined) && _looksLikeHttpError(combined)) {
+        return true;
+      }
+    }
+
     // Check for "status code of 401/403" pattern (common in DioException messages)
     if (value.contains('status code of 401') ||
         value.contains('status code of 403')) {
+      return true;
+    }
+
+    // Check for "bad response" pattern with auth status codes
+    if (value.contains('bad response') && _containsAuthStatusCode(value)) {
       return true;
     }
 

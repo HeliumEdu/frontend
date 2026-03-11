@@ -121,6 +121,7 @@ class _ChangePasswordScreenState
                 prefixIcon: Icons.lock,
                 controller: _formController.oldPasswordController,
                 validator: BasicFormController.validatePassword,
+                onFieldSubmitted: (value) => _onSubmit(),
                 obscureText: !_formController.isOldPasswordVisible,
                 suffixIcon: IconButton(
                   onPressed: () {

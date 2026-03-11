@@ -50,6 +50,7 @@ import 'package:heliumapp/presentation/features/courses/bloc/category_bloc.dart'
 import 'package:heliumapp/presentation/features/planner/bloc/attachment_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/attachment_state.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/external_calendar_bloc.dart';
+import 'package:heliumapp/presentation/features/planner/bloc/external_calendar_event.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/external_calendar_state.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planner_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planner_event.dart';
@@ -196,6 +197,7 @@ class _CalendarScreenState
   final List<CategoryModel> _deduplicatedCategories = [];
   bool _isSearchExpanded = false;
   bool _isFilterExpanded = false;
+  bool _wasDesktop = false;
   PlannerView _currentView = PlannerHelper.mapApiViewToHeliumView(
     FallbackConstants.defaultViewIndex,
   );
@@ -239,14 +241,23 @@ class _CalendarScreenState
 
     _goToToday();
 
-    _searchFocusNode.addListener(() {
-      if (!_searchFocusNode.hasFocus && _isSearchExpanded) {
-        setState(() {
-          _isSearchExpanded = false;
-          _searchFocusNode.unfocus();
-        });
-      }
-    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    final isDesktop = Responsive.isDesktop(context);
+    if (_wasDesktop && !isDesktop && _isSearchExpanded) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() {
+            _isSearchExpanded = false;
+          });
+        }
+      });
+    }
+    _wasDesktop = isDesktop;
   }
 
   @override
@@ -292,6 +303,13 @@ class _CalendarScreenState
             ),
             userSettings: settings,
           );
+
+          // If planner data was already fetched, populate the data source
+          if (_courses.isNotEmpty) {
+            _plannerItemDataSource!.courses = _courses;
+            _plannerItemDataSource!.categoriesMap = _categoriesMap;
+          }
+
           _plannerItemDataSource!.restoreFiltersIfEnabled();
           _todosController.itemsPerPage =
               _plannerItemDataSource!.todosItemsPerPage;
@@ -377,7 +395,7 @@ class _CalendarScreenState
         },
       ),
       BlocListener<ExternalCalendarBloc, ExternalCalendarState>(
-        listener: (context, state) {
+        listener: (context, state) async {
           if (_plannerItemDataSource == null) return;
 
           if (state is ExternalCalendarCreated ||
@@ -392,11 +410,22 @@ class _CalendarScreenState
                 ? _visibleDates.last
                 : null;
 
-            _plannerItemDataSource!.refreshCalendarSources(
+            await _plannerItemDataSource!.refreshCalendarSources(
               visibleStart: visibleStart,
               visibleEnd: visibleEnd,
             );
-            unawaited(_refreshExternalCalendarsMap());
+            await _refreshExternalCalendarsMap();
+
+            // Refresh the external calendars list in case the events endpoint
+            // disabled any calendars (external_calendars_screen will update if open)
+            if (context.mounted) {
+              context.read<ExternalCalendarBloc>().add(
+                FetchExternalCalendarsEvent(
+                  origin: EventOrigin.screen,
+                  forceRefresh: true,
+                ),
+              );
+            }
           }
         },
       ),
@@ -474,6 +503,7 @@ class _CalendarScreenState
   Widget _buildCalendarPage() {
     return Expanded(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildCalendarHeader(),
 
@@ -528,13 +558,42 @@ class _CalendarScreenState
     if (_calendarController.view == CalendarView.month) {
       return LayoutBuilder(
         builder: (context, constraints) {
-          final double calendarHeight = _calculateCalendarHeight(
-            constraints.maxHeight,
-          );
+          final bool noCollapse =
+              !(userSettings?.collapseBusyDays ??
+                  FallbackConstants.defaultCollapseBusyDays) &&
+              !Responsive.isMobile(context);
+
+          int? noCollapseCount;
+          double calendarHeight;
+
+          if (noCollapse) {
+            final maxItems = _calculateMaxItemsForVisibleDates();
+            final minHeight = _calculateCalendarHeight(constraints.maxHeight);
+            if (maxItems > 0) {
+              final expandedHeight = _calculateExpandedCalendarHeight(maxItems);
+              // Expand beyond screen if needed, otherwise fill screen.
+              calendarHeight =
+                  expandedHeight > minHeight ? expandedHeight : minHeight;
+            } else {
+              calendarHeight = minHeight;
+            }
+            // Use the larger of actual items or calculated fit to ensure all
+            // items show while keeping them at fixed height.
+            final fitsAtFixedHeight =
+                _calculateCalendarItemDisplayCount(calendarHeight);
+            noCollapseCount = maxItems > fitsAtFixedHeight
+                ? maxItems
+                : fitsAtFixedHeight;
+          } else {
+            calendarHeight = _calculateCalendarHeight(constraints.maxHeight);
+          }
 
           return SingleChildScrollView(
             controller: _monthViewScrollController,
-            child: SizedBox(height: calendarHeight, child: _buildCalendar()),
+            child: SizedBox(
+              height: calendarHeight,
+              child: _buildCalendar(noCollapseCount: noCollapseCount),
+            ),
           );
         },
       );
@@ -562,12 +621,27 @@ class _CalendarScreenState
     return maxHeight < minCalendarHeight ? minCalendarHeight : maxHeight;
   }
 
-  Widget _buildCalendar() {
+  int _calculateMaxItemsForVisibleDates() {
+    if (_plannerItemDataSource == null || _visibleDates.isEmpty) return 0;
+    return _visibleDates
+        .map((date) => _plannerItemDataSource!.getItemsForDay(date).length)
+        .fold(0, (a, b) => a > b ? a : b);
+  }
+
+  double _calculateExpandedCalendarHeight(int maxItems) {
+    const double dayHeaderHeight = 45;
+    const double dayNumberHeight = 30;
+    const double calendarItemHeight = 21;
+    const int monthRows = 6;
+    final cellHeight = dayNumberHeight + (maxItems * calendarItemHeight);
+    return dayHeaderHeight + (monthRows * cellHeight);
+  }
+
+  Widget _buildCalendar({int? noCollapseCount}) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final calendarItemsDisplayCount = _calculateCalendarItemDisplayCount(
-          constraints.maxHeight,
-        );
+        final calendarItemsDisplayCount = noCollapseCount ??
+            _calculateCalendarItemDisplayCount(constraints.maxHeight);
 
         final agendaHeight = Responsive.isMobile(context)
             ? _agendaHeightMobile
@@ -722,7 +796,7 @@ class _CalendarScreenState
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: ShadowContainer(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.only(left: 8, top: 4, bottom: 4),
         child: LayoutBuilder(
           builder: (context, constraints) {
             return SizedBox(
@@ -907,6 +981,7 @@ class _CalendarScreenState
 
   Widget _buildFilterArea({double? containerWidth}) {
     final isMobile = Responsive.isMobile(context);
+    final isDesktop = Responsive.isDesktop(context);
 
     final isExpanded = _isFilterExpanded || _isSearchExpanded;
     final double expandedToolbarWidth;
@@ -924,6 +999,20 @@ class _CalendarScreenState
       expandedToolbarWidth = isMobile
           ? calculatedWidth
           : calculatedWidth.clamp(200, 300);
+    }
+
+    if (isDesktop) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildFilterAndSearchButtons(hideSearchButton: true),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 250,
+            child: _buildSearchField(showCloseButton: false),
+          ),
+        ],
+      );
     }
 
     if (!isMobile) {
@@ -1056,7 +1145,7 @@ class _CalendarScreenState
                           });
                         },
                         icon: Icon(
-                          Icons.close,
+                          Icons.keyboard_arrow_right,
                           color: context.colorScheme.primary,
                           size: Responsive.getIconSize(
                             context,
@@ -1077,8 +1166,19 @@ class _CalendarScreenState
     );
   }
 
-  Widget _buildSearchField() {
-    return LayoutBuilder(
+  Widget _buildSearchField({bool showCloseButton = true}) {
+    return TapRegion(
+      onTapOutside: showCloseButton
+          ? (_) {
+              if (_isSearchExpanded) {
+                setState(() {
+                  _isSearchExpanded = false;
+                  _searchFocusNode.unfocus();
+                });
+              }
+            }
+          : null,
+      child: LayoutBuilder(
       builder: (context, constraints) {
         // Only show content when width is large enough (during/after animation)
         final showContent = constraints.maxWidth > 200;
@@ -1111,6 +1211,7 @@ class _CalendarScreenState
                             controller: _searchController,
                             focusNode: _searchFocusNode,
                             onChanged: _onSearchTextFieldChanged,
+                            onTapOutside: (_) {},
                             style: AppStyles.formText(context),
                             decoration: InputDecoration(
                               hintText: 'Search ...',
@@ -1130,38 +1231,70 @@ class _CalendarScreenState
                           ),
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        onPressed: () {
-                          setState(() {
-                            _isSearchExpanded = false;
-                            _searchFocusNode.unfocus();
-                          });
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _searchController,
+                        builder: (context, value, _) {
+                          if (value.text.isEmpty) return const SizedBox.shrink();
+                          return IconButton(
+                            onPressed: () {
+                              _searchController.clear();
+                              _searchTypingTimer?.cancel();
+                              _plannerItemDataSource?.setSearchQuery('');
+                            },
+                            icon: Icon(
+                              Icons.close,
+                              color: context.colorScheme.primary,
+                              size: Responsive.getIconSize(
+                                context,
+                                mobile: 18,
+                                tablet: 18,
+                                desktop: 18,
+                              ),
+                            ),
+                            tooltip: 'Clear',
+                            style: IconButton.styleFrom(
+                              backgroundColor: context.colorScheme.surface,
+                            ),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                          );
                         },
-                        icon: Icon(
-                          Icons.close,
-                          color: context.colorScheme.primary,
-                          size: Responsive.getIconSize(
-                            context,
-                            mobile: 20,
-                            tablet: 22,
-                            desktop: 24,
-                          ),
-                        ),
-                        tooltip: 'Close',
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
                       ),
+                      if (showCloseButton) ...[
+                        const SizedBox(width: 4),
+                        IconButton(
+                          onPressed: () {
+                            setState(() {
+                              _isSearchExpanded = false;
+                              _searchFocusNode.unfocus();
+                            });
+                          },
+                          icon: Icon(
+                            Icons.keyboard_arrow_right,
+                            color: context.colorScheme.primary,
+                            size: Responsive.getIconSize(
+                              context,
+                              mobile: 20,
+                              tablet: 22,
+                              desktop: 24,
+                            ),
+                          ),
+                          tooltip: 'Collapse',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                        ),
+                      ],
                     ],
                   )
                 : const SizedBox.shrink(),
           ),
         );
       },
+      ),
     );
   }
 
-  Widget _buildFilterAndSearchButtons() {
+  Widget _buildFilterAndSearchButtons({bool hideSearchButton = false}) {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < 200) {
@@ -1170,18 +1303,18 @@ class _CalendarScreenState
 
         // Wrap in ListenableBuilder to rebuild when filters change
         if (_plannerItemDataSource == null) {
-          return _buildFilterButtonsRow();
+          return _buildFilterButtonsRow(hideSearchButton: hideSearchButton);
         }
 
         return ListenableBuilder(
           listenable: _plannerItemDataSource!.changeNotifier,
-          builder: (context, _) => _buildFilterButtonsRow(),
+          builder: (context, _) => _buildFilterButtonsRow(hideSearchButton: hideSearchButton),
         );
       },
     );
   }
 
-  Widget _buildFilterButtonsRow() {
+  Widget _buildFilterButtonsRow({bool hideSearchButton = false}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       mainAxisSize: MainAxisSize.min,
@@ -1223,33 +1356,35 @@ class _CalendarScreenState
             );
           },
         ),
-        const SizedBox(width: 8),
-        Builder(
-          builder: (context) {
-            final hasSearchQuery = _hasSearchQuery();
-            return IconButton.outlined(
-              onPressed: () {
-                setState(() {
-                  _isFilterExpanded = false;
-                  _isSearchExpanded = true;
-                  _searchFocusNode.requestFocus();
-                });
-              },
-              icon: const Icon(Icons.search),
-              style: IconButton.styleFrom(
-                backgroundColor: hasSearchQuery
-                    ? context.colorScheme.primary
-                    : null,
-                foregroundColor: hasSearchQuery
-                    ? context.colorScheme.onPrimary
-                    : null,
-                side: _isSearchExpanded
-                    ? BorderSide.none
-                    : BorderSide(color: context.colorScheme.primary),
-              ),
-            );
-          },
-        ),
+        if (!hideSearchButton) ...[
+          const SizedBox(width: 8),
+          Builder(
+            builder: (context) {
+              final hasSearchQuery = _hasSearchQuery();
+              return IconButton.outlined(
+                onPressed: () {
+                  setState(() {
+                    _isFilterExpanded = false;
+                    _isSearchExpanded = true;
+                    _searchFocusNode.requestFocus();
+                  });
+                },
+                icon: const Icon(Icons.search),
+                style: IconButton.styleFrom(
+                  backgroundColor: hasSearchQuery
+                      ? context.colorScheme.primary
+                      : null,
+                  foregroundColor: hasSearchQuery
+                      ? context.colorScheme.onPrimary
+                      : null,
+                  side: _isSearchExpanded
+                      ? BorderSide.none
+                      : BorderSide(color: context.colorScheme.primary),
+                ),
+              );
+            },
+          ),
+        ],
       ],
     );
   }
@@ -1545,6 +1680,8 @@ class _CalendarScreenState
       );
 
       if (plannerItem is HomeworkModel) {
+        _warnIfHomeworkOutsideDateRange(plannerItem, start, end);
+
         final request = HomeworkRequestModel(
           start: start.toIso8601String(),
           end: end.toIso8601String(),
@@ -1617,6 +1754,11 @@ class _CalendarScreenState
       );
       if (plannerItem.allDay) {
         end = end.add(const Duration(days: 1));
+      }
+
+      // Warn if homework is being moved outside course date range
+      if (plannerItem is HomeworkModel) {
+        _warnIfHomeworkOutsideDateRange(plannerItem, start, end);
       }
 
       // Set optimistic override immediately for instant visual feedback
@@ -1743,14 +1885,15 @@ class _CalendarScreenState
     }
 
     // In month view on touch devices like iPad, SfCalendar incorrectly reports
-    // calendarCell instead of appointment for taps on calendar items.
-    // Handle taps directly on the widget to bypass this SfCalendar quirk.
+    // calendarCell instead of appointment for taps and long-presses on calendar
+    // items. Handle both directly on the widget to bypass this SfCalendar quirk
+    // (drag-and-drop in month view on touch is unsupported by SfCalendar, so
+    // consuming the long-press has no functional cost).
     if (_currentView == PlannerView.month &&
         Responsive.isTouchDevice(context)) {
       calendarItemWidget = GestureDetector(
-        onTap: () {
-          _openPlannerItem(plannerItem);
-        },
+        onTap: () => _openPlannerItem(plannerItem),
+        onLongPress: () {},
         child: calendarItemWidget,
       );
     }
@@ -2022,7 +2165,7 @@ class _CalendarScreenState
     final formattedDate = HeliumDateTime.formatDate(localStart);
 
     if (plannerItem.allDay) {
-      return '$formattedDate • All day';
+      return formattedDate;
     }
 
     return '$formattedDate • ${HeliumDateTime.formatTimeRange(localStart, localEnd, plannerItem.showEndTime)}';
@@ -2584,6 +2727,27 @@ class _CalendarScreenState
       ),
       isError: true,
     );
+  }
+
+  /// Shows a warning if homework dates fall outside the course's date range.
+  void _warnIfHomeworkOutsideDateRange(
+    HomeworkModel homework,
+    DateTime newStart,
+    DateTime newEnd,
+  ) {
+    final course = _courses.firstWhere((c) => c.id == homework.course.id);
+    final courseStart = HeliumDateTime.dateOnly(course.startDate);
+    final courseEnd = HeliumDateTime.dateOnly(course.endDate);
+    final homeworkStart = HeliumDateTime.dateOnly(newStart);
+    final homeworkEnd = HeliumDateTime.dateOnly(newEnd);
+
+    if (homeworkStart.isBefore(courseStart) || homeworkEnd.isAfter(courseEnd)) {
+      showSnackBar(
+        context,
+        "This assignment won't appear in the Todos view, since it is now outside the class's date range",
+        seconds: 5,
+      );
+    }
   }
 
   Widget _buildMoreIndicator(
