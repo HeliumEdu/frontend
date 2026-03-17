@@ -113,7 +113,7 @@ class _VerifyEmailScreenState extends BasePageScreenState<VerifyEmailScreen> {
             );
             _startResendCountdown();
           } else if (state is AuthError) {
-            showSnackBar(context, state.message!, isError: true, seconds: 4);
+            showSnackBar(context, state.message!, type: SnackType.error, seconds: 4);
             setState(() {
               _isResending = false;
             });
@@ -325,7 +325,7 @@ class _VerifyEmailScreenState extends BasePageScreenState<VerifyEmailScreen> {
       return 'This field is required';
     }
     if (value.length != 6) {
-      return 'Please enter the 6-digit code';
+      return 'Enter the 6-digit code';
     }
     return null;
   }

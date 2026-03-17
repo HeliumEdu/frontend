@@ -124,14 +124,14 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
             setState(() {
               isLoading = false;
             });
-            showSnackBar(context, state.message!, isError: true);
+            showSnackBar(context, state.message!, type: SnackType.error);
           }
         },
       ),
       BlocListener<AuthBloc, AuthState>(
         listener: (context, state) async {
           if (state is AuthError) {
-            showSnackBar(context, state.message!, isError: true);
+            showSnackBar(context, state.message!, type: SnackType.error);
           } else if (state is AuthProfileFetched) {
             final platform = await PackageInfo.fromPlatform();
 
@@ -156,7 +156,7 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
             showSnackBar(
               context,
               "Sorry to see you go! We've deleted all traces of your existence from Helium.",
-              isError: false,
+              type: SnackType.info,
               seconds: 6,
               useRootMessenger: true,
             );
@@ -1084,7 +1084,7 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
             content: SizedBox(
               width: Responsive.getDialogWidth(context),
               child: Text(
-                'Are you sure you want to delete all Events? Anything associated with them, including attachments and other data, will also be deleted. This action cannot be undone.',
+                'Are you sure you want to delete all Events? Anything associated with them, including attachments, notes, and other data, will also be deleted. This action cannot be undone.',
                 style: AppStyles.standardBodyText(context),
               ),
             ),

@@ -16,6 +16,7 @@ import 'package:heliumapp/presentation/features/shared/widgets/flow/multi_step_c
 import 'package:heliumapp/presentation/features/resources/widgets/resource_details.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
+import 'package:heliumapp/utils/snack_bar_helpers.dart';
 
 /// Shows resource add/edit as a dialog on desktop, or navigates on mobile
 void showResourceAdd(
@@ -39,6 +40,7 @@ void showResourceAdd(
   } else {
     showScreenAsDialog(
       context,
+      barrierDismissible: false,
       child: BlocProvider<ResourceBloc>.value(
         value: resourceBloc,
         child: ResourceAddScreen(
@@ -102,15 +104,28 @@ class _ResourceAddScreenState
       BlocListener<ResourceBloc, ResourceState>(
         listener: (context, state) {
           if (state is ResourcesError) {
-            showSnackBar(context, state.message!, isError: true);
+            showSnackBar(context, state.message!, type: SnackType.error);
             setState(() => isSubmitting = false);
           } else if (state is ResourceCreated ||
               state is ResourceUpdated) {
-            // Only show snackbar for creates
-            if (state is ResourceCreated) {
-              showSnackBar(context, 'Resource created', useRootMessenger: true);
+            // Check if there's a pending notebook redirect
+            final hasPendingNotebook =
+                _detailsKey.currentState?.hasPendingNotebookRedirect ?? false;
+
+            if (hasPendingNotebook) {
+              // Execute notebook redirect after save
+              final resource = (state as ResourceEntityState).resource;
+              _detailsKey.currentState?.executePendingNotebookRedirect(
+                resourceId: resource.id,
+                linkedNote: resource.linkedNote,
+              );
+            } else {
+              // Only show snackbar for creates
+              if (state is ResourceCreated) {
+                showSnackBar(context, 'Resource created', useRootMessenger: true);
+              }
+              cancelAction();
             }
-            cancelAction();
           }
         },
       ),
