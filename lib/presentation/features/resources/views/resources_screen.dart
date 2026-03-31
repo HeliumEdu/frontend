@@ -8,21 +8,30 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:heliumapp/presentation/ui/components/notes_viewer.dart';
+import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
+import 'package:heliumapp/data/models/planner/note_model.dart';
 import 'package:heliumapp/data/models/planner/resource_group_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
 import 'package:heliumapp/data/repositories/course_repository_impl.dart';
+import 'package:heliumapp/data/repositories/note_repository_impl.dart';
 import 'package:heliumapp/data/repositories/resource_repository_impl.dart';
 import 'package:heliumapp/data/sources/course_remote_data_source.dart';
+import 'package:heliumapp/data/sources/note_remote_data_source.dart';
 import 'package:heliumapp/data/sources/resource_remote_data_source.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
+import 'package:heliumapp/presentation/core/views/deep_link_mixin.dart';
+import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
+import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
+import 'package:heliumapp/presentation/features/notes/bloc/note_bloc.dart';
+import 'package:heliumapp/presentation/features/notes/bloc/note_state.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_bloc.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_event.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_state.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/core/provider_helpers.dart';
 import 'package:heliumapp/presentation/features/resources/constants/resource_constants.dart';
 import 'package:heliumapp/presentation/features/resources/dialogs/resource_group_dialog.dart';
 import 'package:heliumapp/presentation/features/resources/views/resource_add_screen.dart';
@@ -30,6 +39,7 @@ import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/group_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
+import 'package:heliumapp/presentation/ui/components/notes_viewer.dart';
 import 'package:heliumapp/presentation/ui/components/pill_badge.dart';
 import 'package:heliumapp/presentation/ui/components/resource_title_label.dart';
 import 'package:heliumapp/presentation/ui/feedback/empty_card.dart';
@@ -38,6 +48,7 @@ import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/mobile_gesture_detector.dart';
 import 'package:heliumapp/presentation/ui/layout/responsive_card_grid.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/quill_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -65,7 +76,13 @@ class ResourcesScreen extends StatelessWidget {
                 dioClient: _dioClient,
               ),
             ),
+            noteRepository: NoteRepositoryImpl(
+              remoteDataSource: NoteRemoteDataSourceImpl(dioClient: _dioClient),
+            ),
           ),
+        ),
+        BlocProvider(
+          create: ProviderHelpers().createNoteBloc(),
         ),
       ],
       child: buildScreen(),
@@ -81,17 +98,24 @@ class _ResourcesProvidedScreen extends StatefulWidget {
 }
 
 class _ResourcesScreenState
-    extends BasePageScreenState<_ResourcesProvidedScreen> {
+    extends BasePageScreenState<_ResourcesProvidedScreen>
+    with DeepLinkMixin {
   @override
   String get screenTitle => 'Resources';
 
   @override
+  String get routePath => AppRoute.resourcesScreen;
+
+  @override
   VoidCallback get actionButtonCallback => () {
     if (_selectedGroupId != null) {
-      showResourceAdd(
-        context,
-        resourceGroupId: _selectedGroupId!,
-        isEdit: false,
+      openWithGuard(
+        '${DeepLinkParam.id}:new',
+        () => showResourceAdd(
+          context,
+          resourceGroupId: _selectedGroupId!,
+          isEdit: false,
+        ),
       );
     } else {
       showSnackBar(context, 'Create a group first', type: SnackType.info);
@@ -101,10 +125,10 @@ class _ResourcesScreenState
   @override
   bool get showActionButton => _resourceGroups.isNotEmpty;
 
-  // State
   List<ResourceGroupModel> _resourceGroups = [];
   final Map<int, List<ResourceModel>> _resourcesMap = {};
   Map<int, CourseModel> _coursesMap = {};
+  Map<int, NoteModel> _notesMap = {}; // resourceId -> Note
   int? _selectedGroupId;
 
   @override
@@ -116,9 +140,41 @@ class _ResourcesScreenState
     );
   }
 
+  void _upsertNoteForResource(int resourceId, NoteModel note) {
+    _notesMap[resourceId] = note;
+  }
+
   @override
   List<BlocListener<dynamic, dynamic>> buildListeners(BuildContext context) {
     return [
+      BlocListener<AuthBloc, AuthState>(
+        listener: (context, state) {
+          if (state is AuthProfileUpdated) {
+            setState(() {
+              userSettings = state.user.settings;
+            });
+          }
+        },
+      ),
+      BlocListener<NoteBloc, NoteState>(
+        listener: (context, state) {
+          if (state is NoteCreated) {
+            final resourceId = state.note.resources.firstOrNull;
+            if (resourceId != null) {
+              setState(() => _upsertNoteForResource(resourceId, state.note));
+            }
+          } else if (state is NoteUpdated) {
+            final resourceId = state.note.resources.firstOrNull;
+            if (resourceId != null) {
+              setState(() => _upsertNoteForResource(resourceId, state.note));
+            }
+          } else if (state is NoteDeleted) {
+            setState(() {
+              _notesMap.removeWhere((_, note) => note.id == state.noteId);
+            });
+          }
+        },
+      ),
       BlocListener<ResourceBloc, ResourceState>(
         listener: (context, state) {
           if (state is ResourcesScreenDataFetched) {
@@ -183,6 +239,7 @@ class _ResourcesScreenState
                 (m) => m.id == state.id,
               );
               Sort.byTitle(_resourcesMap[_selectedGroupId]!);
+              _notesMap.remove(state.id);
             });
           }
         },
@@ -300,12 +357,21 @@ class _ResourcesScreenState
 
       _coursesMap = {for (var course in state.courses) course.id: course};
 
+      _notesMap = {};
+      for (final note in state.notes) {
+        if (note.resources.isNotEmpty) {
+          _upsertNoteForResource(note.resources.first, note);
+        }
+      }
+
       if (_resourceGroups.isNotEmpty) {
         _selectedGroupId = _resourceGroups.first.id;
       }
 
       isLoading = false;
     });
+
+    openFromQueryParams();
   }
 
   Widget _buildResourceCard(BuildContext context, ResourceModel resource) {
@@ -334,10 +400,9 @@ class _ResourcesScreenState
                       onPressed: () {
                         launchUrl(
                           Uri.parse(resource.website),
-                          mode: LaunchMode.externalApplication,
                         );
                       },
-                      icon: Icons.link_outlined,
+                      icon: Icons.launch_outlined,
                       tooltip: "Launch resource's website",
                       color: context.semanticColors.success,
                     ),
@@ -414,17 +479,18 @@ class _ResourcesScreenState
                     return CourseTitleLabel(
                       title: course.title,
                       color: course.color,
+                      compact: true,
                     );
                   }).toList(),
                 ),
               ],
 
-              const SizedBox(height: 12),
-
-              if (resource.notes != null) ...[
+              if (_notesMap[resource.id] case final note?
+                  when !isNotesEmpty(note.content)) ...[
+                const SizedBox(height: 12),
                 const Divider(),
                 const SizedBox(height: 12),
-                NotesViewer(notes: resource.notes),
+                NotesViewer(notes: note.content),
               ],
             ],
           ),
@@ -434,11 +500,56 @@ class _ResourcesScreenState
   }
 
   void _onEdit(ResourceModel resource) {
-    showResourceAdd(
-      context,
-      resourceGroupId: _selectedGroupId!,
-      resourceId: resource.id,
-      isEdit: true,
+    openWithGuard(
+      '${DeepLinkParam.id}:${resource.id}',
+      () => showResourceAdd(
+        context,
+        resourceGroupId: resource.resourceGroup,
+        resourceId: resource.id,
+        isEdit: true,
+      ),
     );
+  }
+
+  @override
+  bool handleRouteEntityParams(Map<String, String> queryParams) {
+    final idParam = queryParams[DeepLinkParam.id];
+    if (idParam == null) return false;
+
+    final parsed = DeepLinkParam.parseId(idParam);
+    final tabValue = int.tryParse(queryParams[DeepLinkParam.tab] ?? '') ?? 1;
+    final initialStep = (tabValue - 1).clamp(0, 2);
+
+    if (parsed.isNew) {
+      if (_selectedGroupId == null) return false;
+      return openFromDeepLink('${DeepLinkParam.id}:new', () {
+        return showResourceAdd(
+          context,
+          resourceGroupId: _selectedGroupId!,
+          isEdit: false,
+          initialStep: initialStep,
+        );
+      });
+    }
+
+    if (parsed.id != null) {
+      ResourceModel? resource;
+      for (final resources in _resourcesMap.values) {
+        resource = resources.firstWhereOrNull((r) => r.id == parsed.id);
+        if (resource != null) break;
+      }
+      if (resource == null) return false;
+      return openFromDeepLink('${DeepLinkParam.id}:${parsed.id}', () {
+        return showResourceAdd(
+          context,
+          resourceGroupId: resource!.resourceGroup,
+          resourceId: resource.id,
+          isEdit: true,
+          initialStep: initialStep,
+        );
+      });
+    }
+
+    return false;
   }
 }

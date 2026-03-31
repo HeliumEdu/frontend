@@ -43,7 +43,7 @@ import 'package:heliumapp/data/sources/external_calendar_remote_data_source.dart
 import 'package:heliumapp/data/sources/homework_remote_data_source.dart';
 import 'package:heliumapp/data/sources/planner_item_data_source.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
-import 'package:heliumapp/presentation/core/views/notification_screen.dart';
+import 'package:heliumapp/presentation/core/views/deep_link_mixin.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/category_bloc.dart';
@@ -62,7 +62,6 @@ import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_d
 import 'package:heliumapp/presentation/features/planner/views/planner_item_add_screen.dart';
 import 'package:heliumapp/presentation/features/planner/widgets/day_popout_dialog.dart';
 import 'package:heliumapp/presentation/features/planner/widgets/todos_data_grid.dart';
-import 'package:heliumapp/presentation/features/settings/views/settings_screen.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/provider_helpers.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
@@ -131,16 +130,19 @@ class _CalendarProvidedScreen extends StatefulWidget {
 }
 
 class _CalendarScreenState
-    extends BasePageScreenState<_CalendarProvidedScreen> {
+    extends BasePageScreenState<_CalendarProvidedScreen>
+    with DeepLinkMixin {
   static const _agendaHeightMobile = 53.0;
   static const _agendaHeightDesktop = 57.0;
-  static const _mobileAppointmentDisplayCount = 6;
   static const _uiAnimationDuration = Duration(milliseconds: 300);
   static const _tooltipWaitDuration = Duration(milliseconds: 500);
   static const _tooltipShowDuration = Duration(seconds: 8);
 
   @override
   String get screenTitle => 'Planner';
+
+  @override
+  String get routePath => AppRoute.plannerScreen;
 
   @override
   List<BlocProvider>? get inheritableProviders => [
@@ -159,15 +161,15 @@ class _CalendarScreenState
         ? truncatedNow
         : _calendarController.selectedDate;
 
-    final attachmentBloc = context.read<AttachmentBloc>();
-
-    showPlannerItemAdd(
-      context,
-      initialDate: initialDate,
-      isFromMonthView: _calendarController.view == CalendarView.month,
-      isEdit: false,
-      isNew: true,
-      attachmentBloc: attachmentBloc,
+    openWithGuard(
+      '${DeepLinkParam.homeworkId}:new',
+      () => showPlannerItemAdd(
+        context,
+        initialDate: initialDate,
+        isFromMonthView: _calendarController.view == CalendarView.month,
+        isEdit: false,
+        isNew: true,
+      ),
     );
   };
 
@@ -189,7 +191,6 @@ class _CalendarScreenState
     CalendarView.schedule,
   ];
 
-  // State
   List<CourseGroupModel> _courseGroups = [];
   List<CourseModel> _courses = [];
   final Map<int, CategoryModel> _categoriesMap = {};
@@ -202,7 +203,6 @@ class _CalendarScreenState
   );
   PlannerView? _previousView;
 
-  // Remember state when user switches to Todos view
   DateTime? _storedSelectedDate;
   DateTime? _storedDisplayDate;
 
@@ -222,7 +222,7 @@ class _CalendarScreenState
     _calendarController = CalendarController()
       ..view = PlannerHelper.mapHeliumViewToSfCalendarView(_currentView);
 
-    context.read<PlannerBloc>().add(FetchPlannerScreenDataEvent());
+    context.read<PlannerBloc>().add(FetchPlannerScreenDataEvent(origin: EventOrigin.screen));
 
     _calendarController.addPropertyChangedListener((value) {
       if (value == 'calendarView') {
@@ -238,7 +238,6 @@ class _CalendarScreenState
     });
 
     _goToToday();
-
   }
 
   @override
@@ -300,7 +299,6 @@ class _CalendarScreenState
             userSettings: settings,
           );
 
-          // If planner data was already fetched, populate the data source
           if (_courses.isNotEmpty) {
             _plannerItemDataSource!.courses = _courses;
             _plannerItemDataSource!.categoriesMap = _categoriesMap;
@@ -323,30 +321,7 @@ class _CalendarScreenState
         listener: (context, state) {
           if (state is PlannerScreenDataFetched) {
             _populateInitialCalendarStateData(state);
-
-            // Check if we should open a dialog based on query parameters
-            final openDialog = GoRouterState.of(
-              context,
-            ).uri.queryParameters['dialog'];
-            if (openDialog != null) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted) return;
-
-                // Clear the query parameter from URL
-                context.go(
-                  GoRouterState.of(
-                    context,
-                  ).uri.replace(queryParameters: {}).toString(),
-                );
-
-                // Open the appropriate dialog
-                if (openDialog == 'notifications') {
-                  showNotifications(context);
-                } else if (openDialog == 'settings') {
-                  showSettings(context);
-                }
-              });
-            }
+            openFromQueryParams();
           }
         },
       ),
@@ -357,7 +332,6 @@ class _CalendarScreenState
           if (state is EventCreated) {
             _plannerItemDataSource!.addPlannerItem(state.event);
           } else if (state is EventUpdated) {
-            // No snackbar on updates
             _plannerItemDataSource!.updatePlannerItem(state.event);
           } else if (state is EventDeleted) {
             showSnackBar(context, 'Event deleted');
@@ -380,7 +354,6 @@ class _CalendarScreenState
           } else if (state is HomeworkCreated) {
             _plannerItemDataSource!.addPlannerItem(state.homework);
           } else if (state is HomeworkUpdated) {
-            // No snackbar on updates
             _plannerItemDataSource!.updatePlannerItem(state.homework);
           } else if (state is HomeworkDeleted) {
             showSnackBar(context, 'Assignment deleted');
@@ -484,7 +457,7 @@ class _CalendarScreenState
             message: state.message!,
             source: 'planner_screen',
             onReload: () {
-              FetchPlannerScreenDataEvent();
+              context.read<PlannerBloc>().add(FetchPlannerScreenDataEvent(origin: EventOrigin.screen));
             },
           );
         }
@@ -643,10 +616,14 @@ class _CalendarScreenState
 
         return SfCalendar(
           backgroundColor: context.colorScheme.surface,
+          cellBorderColor:
+              (Responsive.isMobile(context) && _currentView == PlannerView.month)
+                  ? Colors.transparent
+                  : null,
           controller: _calendarController,
           headerHeight: 0,
           showCurrentTimeIndicator: true,
-          showWeekNumber: !Responsive.isMobile(context),
+          showWeekNumber: userSettings?.showWeekNumbers ?? false,
           allowDragAndDrop:
               _allowCalendarDragAndDrop &&
               (!Responsive.isTouchDevice(context) ||
@@ -697,9 +674,7 @@ class _CalendarScreenState
             ),
           ),
           monthViewSettings: MonthViewSettings(
-            appointmentDisplayCount: Responsive.isMobile(context)
-                ? _mobileAppointmentDisplayCount
-                : calendarItemsDisplayCount,
+            appointmentDisplayCount: calendarItemsDisplayCount,
             showAgenda: Responsive.isMobile(context),
             agendaItemHeight: agendaHeight,
             monthCellStyle: MonthCellStyle(
@@ -723,7 +698,7 @@ class _CalendarScreenState
               placeholderTextStyle: AppStyles.smallSecondaryText(context),
             ),
             appointmentDisplayMode: Responsive.isMobile(context)
-                ? MonthAppointmentDisplayMode.indicator
+                ? MonthAppointmentDisplayMode.none
                 : MonthAppointmentDisplayMode.appointment,
             dayFormat: 'EEE',
           ),
@@ -736,6 +711,9 @@ class _CalendarScreenState
             timeIntervalHeight: Responsive.isMobile(context) ? 43 : 60,
           ),
           loadMoreWidgetBuilder: _loadMoreWidgetBuilder,
+          monthCellBuilder: Responsive.isMobile(context)
+              ? _buildMobileMonthCell
+              : null,
           appointmentBuilder: _buildCalendarItem,
           onTap: _openCalendarItem,
           onDragStart: _onCalendarDragStart,
@@ -748,8 +726,6 @@ class _CalendarScreenState
 
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
-
-              // Ensure the date header is updated
               setState(() {});
             });
           },
@@ -772,15 +748,19 @@ class _CalendarScreenState
         ? plannerItem.id
         : null;
 
-    final attachmentBloc = context.read<AttachmentBloc>();
+    final paramKey = homeworkId != null
+        ? '${DeepLinkParam.homeworkId}:$homeworkId'
+        : '${DeepLinkParam.eventId}:$eventId';
 
-    showPlannerItemAdd(
-      context,
-      eventId: eventId,
-      homeworkId: homeworkId,
-      isEdit: true,
-      isNew: false,
-      attachmentBloc: attachmentBloc,
+    openWithGuard(
+      paramKey,
+      () => showPlannerItemAdd(
+        context,
+        eventId: eventId,
+        homeworkId: homeworkId,
+        isEdit: true,
+        isNew: false,
+      ),
     );
 
     return true;
@@ -792,7 +772,7 @@ class _CalendarScreenState
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: ShadowContainer(
-        padding: EdgeInsets.only(left: Responsive.isMobile(context) ? 4 : 8, right: Responsive.isMobile(context) ? 4 : 8, top: 4, bottom: 4),
+        padding: const EdgeInsets.only(left: 8, right: 8, top: 4, bottom: 4),
         child: LayoutBuilder(
           builder: (context, constraints) {
             return SizedBox(
@@ -840,11 +820,6 @@ class _CalendarScreenState
         desktop: 24,
       ),
     );
-
-    return _buildTodayButtonWidget(icon, showLabel, key);
-  }
-
-  Widget _buildTodayButtonWidget(Icon icon, bool showLabel, Key? key) {
     if (showLabel) {
       return OutlinedButton.icon(
         key: key,
@@ -1163,7 +1138,7 @@ class _CalendarScreenState
                       ),
                     ),
                     if (showCloseButton) ...[
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 8),
                       IconButton(
                         onPressed: () {
                           setState(() {
@@ -1184,6 +1159,9 @@ class _CalendarScreenState
                         tooltip: 'Collapse',
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                       ),
                     ],
                   ],
@@ -1234,14 +1212,14 @@ class _CalendarScreenState
             );
           },
         ),
-        SizedBox(width: Responsive.isMobile(context) ? 4 : 8),
+        const SizedBox(width: 8),
         Builder(
           builder: (context) {
             final hasFilters = _hasCoursesFilter() || _hasStatusFilters();
             return IconButton.outlined(
               onPressed: _courses.isEmpty
                   ? null
-                  : () => _openFilterSheet(context),
+                  : () => _openFilterMenu(context),
               tooltip: 'Filters',
               icon: const Icon(Icons.filter_alt),
               style: IconButton.styleFrom(
@@ -1262,7 +1240,7 @@ class _CalendarScreenState
           },
         ),
         if (!hideSearchButton) ...[
-          SizedBox(width: Responsive.isMobile(context) ? 4 : 8),
+          const SizedBox(width: 8),
           Builder(
             builder: (context) {
               final hasSearchQuery = _hasSearchQuery();
@@ -1385,6 +1363,7 @@ class _CalendarScreenState
       initialDate: _calendarController.displayDate!,
       firstDate: DateTime.now().subtract(const Duration(days: 365 * 10)),
       lastDate: DateTime.now().add(const Duration(days: 365 * 10)),
+      confirmText: 'Select',
     );
 
     if (picked != null) {
@@ -1412,13 +1391,13 @@ class _CalendarScreenState
       _mobileMonthAutoSelectApplied = false;
     }
 
-    // Store calendar view state when entering Todos
+    // Store/restore calendar state when entering/leaving Todos view
     if (isEnteringNonCalendarView && !wasInNonCalendarView) {
       _storedSelectedDate = _calendarController.selectedDate;
       _storedDisplayDate = _calendarController.displayDate;
+      _todosDataGridKey.currentState?.resetForViewChange();
     }
 
-    // Restore calendar view state when leaving Todos
     if (isEnteringCalendarView && wasInNonCalendarView) {
       if (_storedSelectedDate != null) {
         _calendarController.selectedDate = _storedSelectedDate;
@@ -1428,8 +1407,7 @@ class _CalendarScreenState
       }
     }
 
-    // When switching between calendar views (Month/Week/Day), sync displayDate
-    // to selectedDate so the view navigates to the selected date
+    // Sync displayDate to selectedDate when switching calendar views
     if (isEnteringCalendarView &&
         !wasInNonCalendarView &&
         _calendarController.selectedDate != null) {
@@ -1439,15 +1417,14 @@ class _CalendarScreenState
     _previousView = _currentView;
     _currentView = newView;
 
-    // Only update the calendar controller's view if not switching to Todos
-    // (Todos is a custom view that doesn't exist in SfCalendar)
+    // Todos is a custom view, not an SfCalendar view
     if (newView != PlannerView.todos) {
       _calendarController.view = PlannerHelper.mapHeliumViewToSfCalendarView(
         newView,
       );
     }
 
-    // On mobile, select a date on month view so the agenda is always shown
+    // On mobile month view, auto-select a date so the agenda is always shown
     if (Responsive.isMobile(context) &&
         newView == PlannerView.month &&
         _calendarController.selectedDate == null) {
@@ -1478,15 +1455,11 @@ class _CalendarScreenState
 
     _log.info('Selection changed: ${details.date}');
 
-    // User made a manual selection, clear any mobile-specific paths as that
-    // logic now follows all standard paths (since a selection can't be undone
-    // unless page is reloaded)
     if (_mobileMonthAutoSelectApplied) {
       _mobileMonthAutoSelectApplied = false;
     }
 
-    // In month view, include the current hour in the date selection so
-    // created items don't populate with midnight
+    // Include current hour so new items don't default to midnight
     if (_currentView == PlannerView.month) {
       final now = DateTime.now();
       final selectedWithTime = DateTime(
@@ -1525,8 +1498,11 @@ class _CalendarScreenState
     final PlannerItemBaseModel plannerItem =
         tapDetails.appointments![0] as PlannerItemBaseModel;
 
-    if (_currentView == PlannerView.agenda &&
-        PlannerHelper.shouldShowEditButton(context)) {
+    // Agenda-style items handle taps internally via column-based tap zones.
+    // This includes pure agenda view and mobile month view (which renders
+    // items as agenda-style in the bottom section).
+    if (_currentView == PlannerView.agenda ||
+        (_currentView == PlannerView.month && Responsive.isMobile(context))) {
       return;
     }
 
@@ -1751,6 +1727,92 @@ class _CalendarScreenState
     );
   }
 
+  Widget _buildMobileMonthCell(
+    BuildContext context,
+    MonthCellDetails details,
+  ) {
+    final isToday = DateUtils.isSameDay(details.date, DateTime.now());
+    final isCurrentMonth = details.visibleDates.isNotEmpty &&
+        details.date.month == details.visibleDates[15].month;
+
+    // Determine which types are present for this date
+    final items = details.appointments.cast<PlannerItemBaseModel>();
+    final hasEvents = items.any((item) => item is EventModel);
+    final hasHomework = items.any((item) => item is HomeworkModel);
+    final hasClassSchedules =
+        items.any((item) => item is CourseScheduleEventModel);
+    final hasExternalCalendars =
+        items.any((item) => item is ExternalCalendarEventModel);
+
+    // Build indicator dots for present types
+    final indicatorColors = <Color>[
+      if (hasHomework) PlannerTypeColors.homework,
+      if (hasEvents) PlannerTypeColors.events(userSettings?.eventsColor),
+      if (hasClassSchedules) PlannerTypeColors.classSchedules,
+      if (hasExternalCalendars) PlannerTypeColors.externalCalendars,
+    ];
+
+    final borderColor = context.colorScheme.outline.withValues(alpha: 0.3);
+    final dateIndex = details.visibleDates.indexOf(details.date);
+    final isLastRow = dateIndex >= details.visibleDates.length - 7;
+
+    return CustomPaint(
+      foregroundPainter: _MobileCellBorderPainter(
+        color: borderColor,
+        drawBottom: isLastRow,
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.start,
+        children: [
+          const SizedBox(height: 6),
+          Container(
+            width: 26,
+            height: 26,
+            decoration: isToday
+                ? BoxDecoration(
+                    color: context.colorScheme.primary,
+                    shape: BoxShape.circle,
+                  )
+                : null,
+            alignment: Alignment.center,
+            child: Text(
+              details.date.day.toString(),
+              style: AppStyles.smallSecondaryText(context).copyWith(
+                color: isToday
+                    ? context.colorScheme.onPrimary
+                    : isCurrentMonth
+                        ? context.colorScheme.onSurface
+                        : context.colorScheme.onSurface.withValues(alpha: 0.5),
+                fontWeight: isToday ? FontWeight.w600 : null,
+              ),
+            ),
+          ),
+          const Spacer(),
+          if (indicatorColors.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(bottom: details.bounds.height * 0.14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: indicatorColors
+                    .map(
+                      (color) => Container(
+                        width: 6,
+                        height: 6,
+                        margin: const EdgeInsets.symmetric(horizontal: 1),
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCalendarItem(
     BuildContext context,
     CalendarAppointmentDetails details,
@@ -1790,8 +1852,10 @@ class _CalendarScreenState
     // items. Handle both directly on the widget to bypass this SfCalendar quirk
     // (drag-and-drop in month view on touch is unsupported by SfCalendar, so
     // consuming the long-press has no functional cost).
+    // Skip for agenda-style items which handle taps internally via column zones.
     if (_currentView == PlannerView.month &&
-        Responsive.isTouchDevice(context)) {
+        Responsive.isMobile(context) &&
+        !isInAgenda) {
       calendarItemWidget = GestureDetector(
         onTap: () => _openPlannerItem(plannerItem),
         onLongPress: () {},
@@ -1803,6 +1867,7 @@ class _CalendarScreenState
       key: ValueKey('planner_item_${plannerItem.id}'),
       child: _buildPlannerItemTooltip(
         plannerItem: plannerItem,
+        isInAgendaStyle: isInAgenda,
         child: calendarItemWidget,
       ),
     );
@@ -1848,7 +1913,7 @@ class _CalendarScreenState
   Widget _buildPlannerItemTooltip({
     required PlannerItemBaseModel plannerItem,
     required Widget child,
-    bool hideLocation = false,
+    bool isInAgendaStyle = false,
   }) {
     if (_isCalendarInteractionInProgress ||
         Responsive.isTouchDevice(context) ||
@@ -1856,10 +1921,13 @@ class _CalendarScreenState
       return child;
     }
 
-    final tooltipMessage = _buildPlannerItemTooltipMessage(
-      plannerItem,
-      hideLocation: hideLocation,
-    );
+    if (isInAgendaStyle &&
+        plannerItem is! HomeworkModel &&
+        plannerItem is! EventModel) {
+      return child;
+    }
+
+    final tooltipMessage = _buildPlannerItemTooltipMessage(plannerItem);
     if (tooltipMessage == null) {
       return child;
     }
@@ -1879,10 +1947,7 @@ class _CalendarScreenState
     );
   }
 
-  InlineSpan? _buildPlannerItemTooltipMessage(
-    PlannerItemBaseModel plannerItem, {
-    bool hideLocation = false,
-  }) {
+  InlineSpan? _buildPlannerItemTooltipMessage(PlannerItemBaseModel plannerItem) {
     final titleStyle = AppStyles.formText(context).copyWith(
       color: context.colorScheme.onSurface,
       fontWeight: FontWeight.w600,
@@ -1903,10 +1968,7 @@ class _CalendarScreenState
     ];
     final location = _plannerItemDataSource?.getLocationForItem(plannerItem);
 
-    if (!hideLocation &&
-        _currentView != PlannerView.agenda &&
-        location != null &&
-        location.isNotEmpty) {
+    if (location != null && location.isNotEmpty) {
       rows.add(
         _PlannerTooltipRow.text(icon: Icons.pin_drop_outlined, text: location),
       );
@@ -2147,21 +2209,13 @@ class _CalendarScreenState
     }
   }
 
-  Widget _buildCalendarItemLeftForAgenda({
+  Widget? _buildCalendarItemLeftIconForAgenda({
     required PlannerItemBaseModel plannerItem,
     bool? completedOverride,
     required Color backgroundColor,
   }) {
-    Widget? iconWidget;
-
-    final isCheckbox = PlannerHelper.shouldShowCheckbox(
-      context,
-      plannerItem,
-      _currentView,
-    );
-
-    if (isCheckbox) {
-      iconWidget = _buildCheckboxWidget(
+    if (PlannerHelper.shouldShowCheckbox(context, plannerItem, _currentView)) {
+      return _buildCheckboxWidget(
         homework: plannerItem as HomeworkModel,
         completedOverride: completedOverride,
         backgroundColor: backgroundColor,
@@ -2171,38 +2225,9 @@ class _CalendarScreenState
       plannerItem,
       _currentView,
     )) {
-      iconWidget = _buildSchoolIconWidget(backgroundColor: backgroundColor);
+      return _buildSchoolIconWidget(backgroundColor: backgroundColor);
     }
-
-    if (iconWidget == null) {
-      return const SizedBox.shrink();
-    }
-
-    final rowWidget = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Center(child: iconWidget),
-        const SizedBox(width: 8),
-      ],
-    );
-
-    // On mobile, make the entire left area tappable for checkboxes
-    if (Responsive.isTouchDevice(context) && isCheckbox) {
-      final homework = plannerItem as HomeworkModel;
-      return MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            final newValue = !(completedOverride ?? homework.completed);
-            _onToggleCompleted(homework, newValue);
-          },
-          child: rowWidget,
-        ),
-      );
-    }
-
-    return rowWidget;
+    return null;
   }
 
   Widget? _getInlineIconWidget({
@@ -2231,6 +2256,7 @@ class _CalendarScreenState
     String? location,
     bool? completedOverride,
     required Color backgroundColor,
+    bool wrapInExpanded = true,
   }) {
     final contentColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2263,12 +2289,15 @@ class _CalendarScreenState
       ],
     );
 
-    return Expanded(
-      child: Padding(
-        padding: _recurringContentPadding(plannerItem),
-        child: contentColumn,
-      ),
+    final paddedContent = Padding(
+      padding: _recurringContentPadding(plannerItem),
+      child: contentColumn,
     );
+
+    if (wrapInExpanded) {
+      return Expanded(child: paddedContent);
+    }
+    return paddedContent;
   }
 
   Widget _buildCalendarItemCenterForTimeline({
@@ -2418,10 +2447,9 @@ class _CalendarScreenState
           onPressed: () {
             launchUrl(
               Uri.parse(course!.website),
-              mode: LaunchMode.externalApplication,
             );
           },
-          icon: Icons.link_outlined,
+          icon: Icons.launch_outlined,
           tooltip: 'Launch class website',
           color: foregroundColor,
         ),
@@ -2499,7 +2527,7 @@ class _CalendarScreenState
     final location = _plannerItemDataSource!.getLocationForItem(plannerItem);
     final course = _getCourseForPlannerItem(plannerItem);
 
-    final leftWidget = _buildCalendarItemLeftForAgenda(
+    final leftIcon = _buildCalendarItemLeftIconForAgenda(
       plannerItem: plannerItem,
       completedOverride: completedOverride,
       backgroundColor: color,
@@ -2518,29 +2546,112 @@ class _CalendarScreenState
       backgroundColor: color,
     );
 
+    final agendaHeight = Responsive.isMobile(context)
+        ? _agendaHeightMobile
+        : _agendaHeightDesktop;
+
+    final isCheckbox = plannerItem is HomeworkModel &&
+        PlannerHelper.shouldShowCheckbox(context, plannerItem, _currentView);
+    final isTouchDevice = Responsive.isTouchDevice(context);
+    final isMobileLayout = Responsive.isMobile(context);
+
+    // Build left column with tap zone for checkbox on touch devices
+    Widget leftColumn;
+    if (leftIcon != null) {
+      final leftContent = Padding(
+        padding: const EdgeInsets.only(left: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Center(child: leftIcon),
+            const SizedBox(width: 8),
+          ],
+        ),
+      );
+
+      if (isTouchDevice && isCheckbox) {
+        // Wrap checkbox in IgnorePointer so only the column GestureDetector
+        // handles taps, preventing double-toggle from both handlers firing
+        final leftContentIgnorePointer = Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Center(child: IgnorePointer(child: leftIcon)),
+              const SizedBox(width: 8),
+            ],
+          ),
+        );
+        leftColumn = MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              // Fetch current value at tap time, not build time, to avoid
+              // stale closures on rapid taps
+              final currentValue =
+                  _plannerItemDataSource!.isHomeworkCompleted(plannerItem);
+              _onToggleCompleted(plannerItem, !currentValue);
+            },
+            child: SizedBox(
+              height: agendaHeight,
+              child: leftContentIgnorePointer,
+            ),
+          ),
+        );
+      } else {
+        leftColumn = leftContent;
+      }
+    } else {
+      leftColumn = const SizedBox(width: 8);
+    }
+
+    // Build center column with tap zone to open item on mobile
+    Widget centerColumn;
+    if (isMobileLayout) {
+      final centerContent = _buildCalendarItemCenterForAgenda(
+        plannerItem: plannerItem,
+        location: location,
+        completedOverride: completedOverride,
+        backgroundColor: color,
+        wrapInExpanded: false,
+      );
+      centerColumn = Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openPlannerItem(plannerItem),
+          child: SizedBox(
+            height: agendaHeight,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: centerContent,
+            ),
+          ),
+        ),
+      );
+    } else {
+      centerColumn = centerWidget;
+    }
+
     return Container(
       width: width,
-      constraints: BoxConstraints(
-        minHeight: Responsive.isMobile(context)
-            ? _agendaHeightMobile
-            : _agendaHeightDesktop,
-      ),
+      constraints: BoxConstraints(minHeight: agendaHeight),
       decoration: BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(4),
       ),
       clipBehavior: Clip.hardEdge,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            leftWidget,
-            centerWidget,
-            const SizedBox(width: 8),
-            rightWidget,
-          ],
-        ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          leftColumn,
+          centerColumn,
+          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: rightWidget,
+          ),
+        ],
       ),
     );
   }
@@ -2623,7 +2734,7 @@ class _CalendarScreenState
         label: 'Go',
         textColor: context.semanticColors.onInfo,
         onPressed: () {
-          context.go('${AppRoute.coursesScreen}?id=$courseId&step=1');
+          context.go('${AppRoute.coursesScreen}?id=$courseId&${DeepLinkParam.tab}=2');
         },
       ),
       type: SnackType.info,
@@ -2700,7 +2811,7 @@ class _CalendarScreenState
         itemBuilder: (context, plannerItem, completedOverride) {
           return _buildPlannerItemTooltip(
             plannerItem: plannerItem,
-            hideLocation: true,
+            isInAgendaStyle: true,
             child: ConstrainedBox(
               constraints: const BoxConstraints(
                 maxHeight: _agendaHeightDesktop,
@@ -2717,6 +2828,7 @@ class _CalendarScreenState
       ),
     );
   }
+
 
   void _populateInitialCalendarStateData(PlannerScreenDataFetched state) {
     _log.info(
@@ -2758,9 +2870,7 @@ class _CalendarScreenState
     bool offsetForVisibility = false,
   }) {
     _log.fine('Jumping to date: $date (setSelected: $setSelectedDate)');
-    // Truncate to nearest hour (remove minutes/seconds)
     final truncatedDate = DateTime(date.year, date.month, date.day, date.hour);
-    // Optionally offset by 2 hours so current time is visible (used for "today")
     final displayDate = offsetForVisibility
         ? truncatedDate.subtract(const Duration(hours: 2))
         : truncatedDate;
@@ -2781,11 +2891,10 @@ class _CalendarScreenState
 
     _log.info('Homework ${homework.id} completion toggled: $value');
 
-    // Set optimistic override immediately for instant visual feedback
     _plannerItemDataSource!.setCompletedOverride(homework.id, value);
 
     final request = HomeworkRequestModel(
-      completed: !homework.completed,
+      completed: value,
       course: homework.course.id,
     );
 
@@ -2843,7 +2952,7 @@ class _CalendarScreenState
     _plannerItemDataSource!.updatePlannerItem(updatedItem);
   }
 
-  void _openFilterSheet(BuildContext context) {
+  void _openFilterMenu(BuildContext context) {
     final List<CourseModel> displayCourses =
         PlannerHelper.sortByGroupStartThenByTitle(_courses, _courseGroups);
 
@@ -2936,12 +3045,11 @@ class _CalendarScreenState
           maxHeight: MediaQuery.of(context).size.height * 0.8,
         ),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Header row
               Row(
                 children: [
                   Expanded(
@@ -2962,7 +3070,6 @@ class _CalendarScreenState
                 ],
               ),
 
-              // CLASSES section
               _buildSheetSectionHeader(context, 'CLASSES'),
               for (int i = 0; i < displayCourses.length; i++) ...[
                 if (i > 0 &&
@@ -3020,17 +3127,21 @@ class _CalendarScreenState
                 ),
               ],
 
-              // TYPES section (hidden in todos view)
               if (_currentView != PlannerView.todos) ...[
                 _buildSheetSectionHeader(context, 'TYPES'),
                 CheckboxListTile(
                   title: Row(
                     children: [
-                      Icon(
-                        AppConstants.assignmentIcon,
-                        size: 18,
-                        color: context.colorScheme.onSurface,
-                      ),
+                      _currentView == PlannerView.month &&
+                              Responsive.isMobile(context)
+                          ? const Icon(
+                              AppConstants.assignmentIcon,
+                              size: 18,
+                              color: PlannerTypeColors.homework,
+                            )
+                          : PlannerTypeColors.rainbowIcon(
+                              AppConstants.assignmentIcon,
+                            ),
                       const SizedBox(width: 8),
                       Text(
                         PlannerFilterType.assignments.value,
@@ -3067,7 +3178,9 @@ class _CalendarScreenState
                       Icon(
                         AppConstants.eventIcon,
                         size: 18,
-                        color: userSettings!.eventsColor,
+                        color: PlannerTypeColors.events(
+                          userSettings?.eventsColor,
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Text(
@@ -3102,11 +3215,16 @@ class _CalendarScreenState
                 CheckboxListTile(
                   title: Row(
                     children: [
-                      Icon(
-                        AppConstants.courseScheduleIcon,
-                        size: 18,
-                        color: context.colorScheme.onSurface,
-                      ),
+                      _currentView == PlannerView.month &&
+                              Responsive.isMobile(context)
+                          ? const Icon(
+                              AppConstants.courseScheduleIcon,
+                              size: 18,
+                              color: PlannerTypeColors.classSchedules,
+                            )
+                          : PlannerTypeColors.rainbowIcon(
+                              AppConstants.courseScheduleIcon,
+                            ),
                       const SizedBox(width: 8),
                       Text(
                         PlannerFilterType.classSchedules.value,
@@ -3144,11 +3262,16 @@ class _CalendarScreenState
                 CheckboxListTile(
                   title: Row(
                     children: [
-                      Icon(
-                        AppConstants.externalCalendarIcon,
-                        size: 18,
-                        color: context.colorScheme.onSurface,
-                      ),
+                      _currentView == PlannerView.month &&
+                              Responsive.isMobile(context)
+                          ? const Icon(
+                              AppConstants.externalCalendarIcon,
+                              size: 18,
+                              color: PlannerTypeColors.externalCalendars,
+                            )
+                          : PlannerTypeColors.rainbowIcon(
+                              AppConstants.externalCalendarIcon,
+                            ),
                       const SizedBox(width: 8),
                       Text(
                         PlannerFilterType.externalCalendars.value,
@@ -3185,7 +3308,6 @@ class _CalendarScreenState
                 ),
               ],
 
-              // STATUS section
               _buildSheetSectionHeader(context, 'STATUS'),
               _CheckboxToggle(
                 isChecked: isCompleteFilterEnabled,
@@ -3237,21 +3359,13 @@ class _CalendarScreenState
               ),
               buildStatusTile(PlannerFilterStatus.overdue.value),
 
-              // CATEGORIES section (conditional)
               if (visibleCategories.isNotEmpty) ...[
                 _buildSheetSectionHeader(context, 'CATEGORIES'),
                 ...visibleCategories.map((category) {
                   return CheckboxListTile(
-                    title: Row(
-                      children: [
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            category.title,
-                            style: AppStyles.formText(context),
-                          ),
-                        ),
-                      ],
+                    title: Text(
+                      category.title,
+                      style: AppStyles.formText(context),
                     ),
                     value: _plannerItemDataSource!.filterCategories.contains(
                       category.title,
@@ -3332,84 +3446,106 @@ class _CalendarScreenState
     );
   }
 
-  void _openViewMenu(BuildContext context) {
-    final RenderBox button = context.findRenderObject() as RenderBox;
-    final RenderBox overlay =
-        Overlay.of(context).context.findRenderObject() as RenderBox;
-    final RelativeRect position = RelativeRect.fromRect(
-      Rect.fromPoints(
-        button.localToGlobal(Offset.zero, ancestor: overlay),
-        button.localToGlobal(
-          button.size.bottomRight(Offset.zero),
-          ancestor: overlay,
-        ),
-      ),
-      Offset.zero & overlay.size,
-    );
-
-    showMenu(
-      context: context,
-      position: position,
+  Widget _buildViewMenuContent(
+    BuildContext menuContext,
+    StateSetter setMenuState, {
+    required bool isMobile,
+  }) {
+    return Material(
       color: context.colorScheme.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      items: [
-        PopupMenuItem(
-          enabled: false,
-          padding: EdgeInsets.zero,
-          child: Material(
-            color: context.colorScheme.surface,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RadioGroup<PlannerView>(
+              groupValue: _currentView,
+              onChanged: (value) {
+                setState(() {
+                  _changeView(value!);
+                });
+
+                Navigator.pop(menuContext);
+
+                if (isMobile) {
+                  setState(() {
+                    _isFilterExpanded = false;
+                  });
+                }
+              },
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  StatefulBuilder(
-                    builder: (innerContext, setMenuState) {
-                      return RadioGroup<PlannerView>(
-                        groupValue: _currentView,
-                        onChanged: (value) {
-                          setState(() {
-                            _changeView(value!);
-                          });
-
-                          Navigator.pop(context);
-
-                          if (Responsive.isMobile(context)) {
-                            setState(() {
-                              _isFilterExpanded = false;
-                            });
-                          }
-                        },
-                        child: Column(
-                          children: List.generate(PlannerView.values.length, (
-                            index,
-                          ) {
-                            return RadioListTile<PlannerView>(
-                              title: Text(
-                                CalendarConstants
-                                    .defaultViews[PlannerHelper.mapHeliumViewToApiView(
-                                  PlannerView.values[index],
-                                )],
-                                style: AppStyles.formText(context),
-                              ),
-                              value: PlannerView.values[index],
-                              controlAffinity: ListTileControlAffinity.leading,
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                            );
-                          }),
-                        ),
-                      );
-                    },
-                  ),
-                ],
+                children: List.generate(PlannerView.values.length, (index) {
+                  return RadioListTile<PlannerView>(
+                    title: Text(
+                      CalendarConstants
+                          .defaultViews[PlannerHelper.mapHeliumViewToApiView(
+                        PlannerView.values[index],
+                      )],
+                      style: AppStyles.formText(context),
+                    ),
+                    value: PlannerView.values[index],
+                    controlAffinity: ListTileControlAffinity.leading,
+                    dense: true,
+                    contentPadding: const EdgeInsets.only(left: 4),
+                  );
+                }),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openViewMenu(BuildContext buttonContext) {
+    final isMobile = Responsive.isMobile(context);
+
+    if (isMobile) {
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: context.colorScheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        builder: (context) => StatefulBuilder(
+          builder: (ctx, ss) =>
+              _buildViewMenuContent(ctx, ss, isMobile: isMobile),
+        ),
+      );
+    } else {
+      final RenderBox button = buttonContext.findRenderObject() as RenderBox;
+      final RenderBox overlay =
+          Overlay.of(context).context.findRenderObject() as RenderBox;
+      final RelativeRect position = RelativeRect.fromRect(
+        Rect.fromPoints(
+          button.localToGlobal(Offset.zero, ancestor: overlay),
+          button.localToGlobal(
+            button.size.bottomRight(Offset.zero),
+            ancestor: overlay,
           ),
         ),
-      ],
-    );
+        Offset.zero & overlay.size,
+      );
+
+      showMenu(
+        context: context,
+        position: position,
+        color: context.colorScheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        items: [
+          PopupMenuItem(
+            enabled: false,
+            padding: EdgeInsets.zero,
+            child: StatefulBuilder(
+              builder: (ctx, ss) =>
+                  _buildViewMenuContent(ctx, ss, isMobile: isMobile),
+            ),
+          ),
+        ],
+      );
+    }
   }
 
   Widget _buildTodosView() {
@@ -3427,9 +3563,13 @@ class _CalendarScreenState
     bool? completedOverride,
     required Color backgroundColor,
   }) {
-    final isCompleted =
-        completedOverride ??
-        (plannerItem is HomeworkModel && plannerItem.completed);
+    // Use data source's isHomeworkCompleted() directly to get the latest
+    // override value, matching how TodosDataGrid and the checkbox work
+    final isCompleted = plannerItem is HomeworkModel
+        ? (_plannerItemDataSource?.isHomeworkCompleted(plannerItem) ??
+            completedOverride ??
+            plannerItem.completed)
+        : false;
 
     final foregroundColor = backgroundColor.contrasting;
     final titleStyle = AppStyles.smallSecondaryTextLight(context).copyWith(
@@ -3752,4 +3892,53 @@ class _CheckboxToggle extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MobileCellBorderPainter extends CustomPainter {
+  const _MobileCellBorderPainter({
+    required this.color,
+    required this.drawBottom,
+  });
+
+  final Color color;
+  final bool drawBottom;
+
+  static const _stroke = 0.5;
+  static const _half = _stroke / 2;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = _stroke
+      ..strokeCap = StrokeCap.butt;
+
+    // Top: full width.
+    canvas.drawLine(
+      const Offset(0, _half),
+      Offset(size.width, _half),
+      paint,
+    );
+
+    // Right: starts at _stroke (just below the top line) to avoid painting
+    // the corner pixel twice, which would double the alpha and create a
+    // visible bright dot at every cell intersection.
+    canvas.drawLine(
+      Offset(size.width - _half, _stroke),
+      Offset(size.width - _half, drawBottom ? size.height - _stroke : size.height),
+      paint,
+    );
+
+    if (drawBottom) {
+      canvas.drawLine(
+        Offset(0, size.height - _half),
+        Offset(size.width, size.height - _half),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MobileCellBorderPainter old) =>
+      old.color != color || old.drawBottom != drawBottom;
 }

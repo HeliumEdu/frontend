@@ -15,6 +15,8 @@ class ResponsiveBreakpoints {
 
   /// Desktop: 1024px+
   /// (no upper limit needed)
+
+  static const double compactDialogHeight = 410.0;
 }
 
 enum DeviceType { mobile, tablet, desktop }
@@ -27,6 +29,21 @@ class Responsive {
 
   static bool isMobile(BuildContext context) {
     return isMobileWidth(MediaQuery.of(context).size.width);
+  }
+
+  /// Returns true when the device is in a "phone landscape" configuration:
+  /// width qualifies as tablet (600-1024px) but height is very short (<500px).
+  static bool isPhoneLandscape(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    return size.width >= ResponsiveBreakpoints.mobile &&
+        size.width < ResponsiveBreakpoints.tablet &&
+        size.height < 500;
+  }
+
+  /// Returns true when compact/mobile layout should be used.
+  /// This includes both mobile portrait and phone landscape orientations.
+  static bool useCompactLayout(BuildContext context) {
+    return isMobile(context) || isPhoneLandscape(context);
   }
 
   static bool isTablet(BuildContext context) {
@@ -152,6 +169,19 @@ class Responsive {
       case DeviceType.mobile:
         return mobile;
     }
+  }
+
+  /// Returns true when the available viewport height (after subtracting the
+  /// keyboard and system padding) is at or below [ResponsiveBreakpoints.compactDialogHeight].
+  /// Useful for collapsing optional vertical space inside dialogs on very
+  /// small devices when the keyboard is open.
+  static bool isCompactDialogHeight(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final availableHeight = mq.size.height
+        - mq.viewInsets.bottom
+        - mq.padding.top
+        - mq.padding.bottom;
+    return availableHeight <= ResponsiveBreakpoints.compactDialogHeight;
   }
 
   static double getDialogWidth(BuildContext context, {double fallback = 350}) {

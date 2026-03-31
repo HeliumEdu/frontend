@@ -79,11 +79,13 @@ class DeleteResourceGroupEvent extends ResourceEvent {
 class CreateResourceEvent extends ResourceEvent {
   final int resourceGroupId;
   final ResourceRequestModel request;
+  final bool redirectToNotebook;
 
   CreateResourceEvent({
     required super.origin,
     required this.resourceGroupId,
     required this.request,
+    this.redirectToNotebook = false,
   });
 }
 
@@ -91,12 +93,14 @@ class UpdateResourceEvent extends ResourceEvent {
   final int resourceGroupId;
   final int resourceId;
   final ResourceRequestModel request;
+  final bool redirectToNotebook;
 
   UpdateResourceEvent({
     required super.origin,
     required this.resourceGroupId,
     required this.resourceId,
     required this.request,
+    this.redirectToNotebook = false,
   });
 }
 

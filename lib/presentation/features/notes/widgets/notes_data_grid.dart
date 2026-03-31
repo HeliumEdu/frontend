@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/data/models/planner/note_model.dart';
-import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
+import 'package:heliumapp/presentation/ui/components/generic_label.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_pager.dart';
 import 'package:heliumapp/presentation/ui/components/resource_title_label.dart';
@@ -61,6 +61,10 @@ class _NotesDataGridState extends State<NotesDataGrid> {
   void initState() {
     super.initState();
     _dataSource = _buildDataSource();
+    _dataSource.updatePagination(
+      currentPage: _currentPage,
+      itemsPerPage: widget.rowsPerPage,
+    );
   }
 
   @override
@@ -81,6 +85,12 @@ class _NotesDataGridState extends State<NotesDataGrid> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) setState(() {});
       });
+    }
+    if (oldWidget.rowsPerPage != widget.rowsPerPage) {
+      _dataSource.updatePagination(
+        currentPage: _currentPage,
+        itemsPerPage: widget.rowsPerPage,
+      );
     }
   }
 
@@ -168,6 +178,8 @@ class _NotesDataGridState extends State<NotesDataGrid> {
                               const NeverScrollableScrollPhysics(),
                           navigationMode: GridNavigationMode.row,
                           allowSorting: true,
+                          allowMultiColumnSorting: !isTouchDevice,
+                          showSortNumbers: !isTouchDevice,
                           sortingGestureType: SortingGestureType.tap,
                           allowSwiping: isTouchDevice,
                           swipeMaxOffset: 80,
@@ -222,7 +234,7 @@ class _NotesDataGridState extends State<NotesDataGrid> {
                               GridColumn(
                                 columnName: 'modified',
                                 label: _buildHeaderCell('Modified'),
-                                width: 118,
+                                width: 136,
                               ),
                             if (showActions)
                               GridColumn(
@@ -592,8 +604,7 @@ class NotesDataSource extends DataGridSource with SortableDataGridSource {
                   )
                   .value
               as String;
-      final title = originalTitle;
-      if (title.isEmpty) {
+      if (originalTitle.isEmpty) {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           alignment: Alignment.centerLeft,
@@ -610,9 +621,9 @@ class NotesDataSource extends DataGridSource with SortableDataGridSource {
         padding: const EdgeInsets.symmetric(horizontal: 8),
         alignment: Alignment.centerLeft,
         child: isSelectable
-            ? SelectableText(title, style: titleStyle, maxLines: 1)
+            ? SelectableText(originalTitle, style: titleStyle, maxLines: 1)
             : Text(
-                title,
+                originalTitle,
                 style: titleStyle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -633,8 +644,7 @@ class NotesDataSource extends DataGridSource with SortableDataGridSource {
                   )
                   .value
               as String;
-      final linkedTo = originalLinkedTo;
-      if (linkedTo.isEmpty) {
+      if (originalLinkedTo.isEmpty) {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           alignment: Alignment.centerLeft,
@@ -650,16 +660,15 @@ class NotesDataSource extends DataGridSource with SortableDataGridSource {
       Widget badge;
       if (entityType == 'resource' && userSettings != null) {
         badge = ResourceTitleLabel(
-          title: linkedTo,
+          title: originalLinkedTo,
           userSettings: userSettings!,
           compact: true,
         );
       } else if (entityType == 'event') {
-        badge = CourseTitleLabel(
-          title: linkedTo,
+        badge = GenericLabel(
+          label: originalLinkedTo,
           color: userSettings?.eventsColor ?? context.colorScheme.tertiary,
           icon: AppConstants.eventIcon,
-          showIconTab: true,
           compact: true,
         );
       } else {
@@ -667,11 +676,10 @@ class NotesDataSource extends DataGridSource with SortableDataGridSource {
         final badgeColor = (userSettings?.colorByCategory ?? false) && categoryColor != null
             ? categoryColor
             : courseColor;
-        badge = CourseTitleLabel(
-          title: linkedTo,
+        badge = GenericLabel(
+          label: originalLinkedTo,
           color: badgeColor ?? context.colorScheme.primary,
           icon: AppConstants.assignmentIcon,
-          showIconTab: true,
           compact: true,
         );
       }

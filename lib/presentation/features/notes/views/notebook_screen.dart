@@ -9,15 +9,17 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:go_router/go_router.dart';
+import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/data/models/planner/note_model.dart';
-import 'package:heliumapp/data/repositories/note_repository_impl.dart';
-import 'package:heliumapp/data/sources/note_remote_data_source.dart';
+import 'package:heliumapp/data/sources/event_remote_data_source.dart';
+import 'package:heliumapp/data/sources/homework_remote_data_source.dart';
+import 'package:heliumapp/data/sources/resource_remote_data_source.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
+import 'package:heliumapp/presentation/core/views/deep_link_mixin.dart';
 import 'package:heliumapp/presentation/ui/layout/page_header.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
@@ -27,28 +29,24 @@ import 'package:heliumapp/presentation/features/notes/bloc/note_state.dart';
 import 'package:heliumapp/presentation/features/notes/views/note_add_screen.dart';
 import 'package:heliumapp/presentation/features/notes/widgets/notes_data_grid.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/core/provider_helpers.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_state.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
+import 'package:heliumapp/presentation/ui/layout/shadow_container.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 
 class NotebookScreen extends StatelessWidget {
-  final DioClient _dioClient = DioClient();
-
-  NotebookScreen({super.key});
+  const NotebookScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => NoteBloc(
-        noteRepository: NoteRepositoryImpl(
-          remoteDataSource: NoteRemoteDataSourceImpl(dioClient: _dioClient),
-        ),
-      ),
+      create: ProviderHelpers().createNoteBloc(),
       child: const _NotebookProvidedScreen(),
     );
   }
@@ -61,12 +59,16 @@ class _NotebookProvidedScreen extends StatefulWidget {
   State<_NotebookProvidedScreen> createState() => _NotebookScreenState();
 }
 
-class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> {
+class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen>
+    with DeepLinkMixin {
   static const _savedNotebookFilterStateKey = 'saved_notebook_filter_state';
   static const _savedRowsPerPageKey = 'saved_rows_per_page';
 
   @override
   String get screenTitle => 'Notebook';
+
+  @override
+  String get routePath => AppRoute.notebookScreen;
 
   @override
   IconData get icon => Icons.library_books;
@@ -118,14 +120,14 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
     return [
       BlocListener<NoteBloc, NoteState>(
         listener: (context, state) {
-          if (state is NotesError) {
+          if (state is NotesError && state.origin == EventOrigin.screen) {
             showSnackBar(context, state.message!, type: SnackType.error);
           } else if (state is NotesFetched) {
             setState(() {
               _notes = state.notes;
               _notesReady = true;
             });
-            _openFromQueryParams();
+            openFromQueryParams();
           } else if (state is NoteCreated) {
             setState(() {
               _notes = [..._notes, state.note];
@@ -171,23 +173,27 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
   @override
   Widget buildHeaderArea(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Row(
-        children: [
-          Expanded(
-            child: SizedBox(
-              height: 40,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: context.colorScheme.surface,
-                  border: Border.all(
-                    color: context.colorScheme.outline.withValues(alpha: 0.2),
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: TapRegion(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: ShadowContainer(
+        padding: const EdgeInsets.only(left: 8, right: 8, top: 4, bottom: 4),
+        child: SizedBox(
+          height: 48,
+          child: Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: context.colorScheme.surface,
+                      border: Border.all(
+                        color: context.colorScheme.outline.withValues(alpha: 0.2),
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: TapRegion(
                   onTapOutside: Responsive.isMobile(context)
                       ? (_) => _searchFocusNode.unfocus()
                       : null,
@@ -253,6 +259,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
                 tooltip: 'Filters',
                 icon: const Icon(Icons.filter_alt),
                 style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   backgroundColor: hasFilters
                       ? context.colorScheme.primary
                       : null,
@@ -264,7 +271,9 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
               );
             },
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -273,7 +282,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
   Widget buildMainArea(BuildContext context) {
     return BlocBuilder<NoteBloc, NoteState>(
       builder: (context, state) {
-        if (state is NotesError) {
+        if (state is NotesError && state.origin == EventOrigin.screen) {
           return ErrorCard(
             message: state.message!,
             source: 'notes_screen',
@@ -350,29 +359,111 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
     return filtered;
   }
 
-  void _openFromQueryParams() {
-    final queryParams = GoRouterState.of(context).uri.queryParameters;
-    final noteId = int.tryParse(queryParams['id'] ?? '');
-    final homeworkId = int.tryParse(queryParams['homeworkId'] ?? '');
-    final eventId = int.tryParse(queryParams['eventId'] ?? '');
-    final resourceId = int.tryParse(queryParams['resourceId'] ?? '');
-    final resourceGroupId = int.tryParse(queryParams['resourceGroupId'] ?? '');
+  @override
+  bool handleRouteEntityParams(Map<String, String> queryParams) {
+    final idParam = queryParams[DeepLinkParam.id];
+    final linkHomeworkId =
+        int.tryParse(queryParams[DeepLinkParam.linkHomeworkId] ?? '');
+    final linkEventId =
+        int.tryParse(queryParams[DeepLinkParam.linkEventId] ?? '');
+    final linkResourceId =
+        int.tryParse(queryParams[DeepLinkParam.linkResourceId] ?? '');
 
-    if (noteId == null && homeworkId == null && eventId == null && resourceId == null) return;
+    if (idParam == null &&
+        linkHomeworkId == null &&
+        linkEventId == null &&
+        linkResourceId == null) {
+      return false;
+    }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      showNoteAdd(
+    // Validate note ID exists (for edit case)
+    if (idParam != null) {
+      final parsed = DeepLinkParam.parseId(idParam);
+      if (!parsed.isNew && parsed.id != null) {
+        final noteExists = _notes.any((n) => n.id == parsed.id);
+        if (!noteExists) return false;
+      }
+    }
+
+    final String key;
+    if (idParam != null) {
+      key = '${DeepLinkParam.id}:$idParam';
+    } else if (linkHomeworkId != null) {
+      key = '${DeepLinkParam.linkHomeworkId}:$linkHomeworkId';
+    } else if (linkEventId != null) {
+      key = '${DeepLinkParam.linkEventId}:$linkEventId';
+    } else {
+      key = '${DeepLinkParam.linkResourceId}:$linkResourceId';
+    }
+
+    // Use async validation for linked entities
+    if (linkResourceId != null) {
+      return openFromDeepLink(key, () => _resolveResourceAndOpenNote(linkResourceId));
+    }
+    if (linkHomeworkId != null) {
+      return openFromDeepLink(key, () => _resolveHomeworkAndOpenNote(linkHomeworkId));
+    }
+    if (linkEventId != null) {
+      return openFromDeepLink(key, () => _resolveEventAndOpenNote(linkEventId));
+    }
+
+    return openFromDeepLink(key, () {
+      final parsed = DeepLinkParam.parseId(idParam);
+      return showNoteAdd(
         context,
-        isEdit: noteId != null,
-        isNew: noteId == null,
-        noteId: noteId,
-        homeworkId: homeworkId,
-        eventId: eventId,
-        resourceId: resourceId,
-        resourceGroupId: resourceGroupId,
+        isNew: parsed.isNew || (idParam != null && parsed.id == null),
+        noteId: parsed.id,
       );
     });
+  }
+
+  Future<void> _resolveResourceAndOpenNote(int resourceId) async {
+    try {
+      final resources = await ResourceRemoteDataSourceImpl(
+        dioClient: DioClient(),
+      ).getResources(id: resourceId);
+      if (!mounted) return;
+      if (resources.isEmpty) return;
+      await showNoteAdd(
+        context,
+        isNew: true,
+        linkResourceId: resourceId,
+      );
+    } catch (_) {
+      // silently fail — bad or stale deep link
+    }
+  }
+
+  Future<void> _resolveHomeworkAndOpenNote(int homeworkId) async {
+    try {
+      await HomeworkRemoteDataSourceImpl(
+        dioClient: DioClient(),
+      ).getHomework(id: homeworkId);
+      if (!mounted) return;
+      await showNoteAdd(
+        context,
+        isNew: true,
+        linkHomeworkId: homeworkId,
+      );
+    } catch (_) {
+      // silently fail — bad or stale deep link (404)
+    }
+  }
+
+  Future<void> _resolveEventAndOpenNote(int eventId) async {
+    try {
+      await EventRemoteDataSourceImpl(
+        dioClient: DioClient(),
+      ).getEvent(id: eventId);
+      if (!mounted) return;
+      await showNoteAdd(
+        context,
+        isNew: true,
+        linkEventId: eventId,
+      );
+    } catch (_) {
+      // silently fail — bad or stale deep link (404)
+    }
   }
 
   void _saveFilterStateIfEnabled() {
@@ -421,31 +512,39 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
         (
           value: 'standalone',
           label: 'Unlinked',
-          icon: Icons.link_off,
-          color: context.colorScheme.onSurface,
+          iconWidget: Icon(
+            Icons.link_off,
+            size: 18,
+            color: context.colorScheme.onSurface,
+          ),
         ),
         (
           value: 'homework',
           label: 'Assignments',
-          icon: AppConstants.assignmentIcon,
-          color: context.colorScheme.onSurface,
+          iconWidget: PlannerTypeColors.rainbowIcon(AppConstants.assignmentIcon),
         ),
         (
           value: 'event',
           label: 'Events',
-          icon: AppConstants.eventIcon,
-          color: userSettings?.eventsColor ?? context.colorScheme.tertiary,
+          iconWidget: Icon(
+            AppConstants.eventIcon,
+            size: 18,
+            color: PlannerTypeColors.events(userSettings?.eventsColor),
+          ),
         ),
         (
           value: 'resource',
           label: 'Resources',
-          icon: Icons.book_outlined,
-          color: userSettings?.resourceColor ?? context.colorScheme.secondary,
+          iconWidget: Icon(
+            Icons.book_outlined,
+            size: 18,
+            color: userSettings?.resourceColor ?? context.colorScheme.secondary,
+          ),
         ),
       ];
 
       return Padding(
-        padding: EdgeInsets.fromLTRB(16, 16, 16, isMobile ? 32 : 16),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -479,7 +578,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
               return CheckboxListTile(
                 title: Row(
                   children: [
-                    Icon(option.icon, size: 18, color: option.color),
+                    option.iconWidget,
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -556,11 +655,17 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
   }
 
   void _createNewNote() {
-    showNoteAdd(context, isEdit: false, isNew: true);
+    openWithGuard(
+      '${DeepLinkParam.id}:new',
+      () => showNoteAdd(context, isNew: true),
+    );
   }
 
   void _openNote(NoteModel note) {
-    showNoteAdd(context, isEdit: true, isNew: false, noteId: note.id);
+    openWithGuard(
+      '${DeepLinkParam.id}:${note.id}',
+      () => showNoteAdd(context, isNew: false, noteId: note.id),
+    );
   }
 
   void _confirmDeleteNote(BuildContext context, NoteModel note) {

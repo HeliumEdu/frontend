@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/app_route.dart';
+import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/theme_notifier.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
@@ -32,50 +33,71 @@ import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/support_helium_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/feedback/warning_container.dart';
 import 'package:heliumapp/presentation/ui/layout/page_header.dart';
 import 'package:heliumapp/presentation/ui/layout/shadow_container.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/deep_link_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// Shows as a dialog on desktop, or navigates on mobile.
-void showSettings(BuildContext context) {
-  if (Responsive.isMobile(context)) {
-    context.push(AppRoute.settingScreen);
-  } else {
-    showScreenAsDialog(
-      context,
-      child: const SettingsScreen(),
-      width: AppConstants.leftPanelDialogWidth,
-      alignment: Alignment.centerLeft,
-      insetPadding: const EdgeInsets.all(0),
-    );
+enum SettingsSubScreen {
+  preferences,
+  externalCalendars,
+  feeds,
+  changeEmail,
+  changePassword,
+  importExport,
+}
+
+/// Shows settings screen (responsive: side panel on desktop, full-screen on mobile)
+Future<void> showSettings(BuildContext context, {int? initialTab}) {
+  final currentUri = router.routerDelegate.currentConfiguration.uri;
+  final hasDialogParam =
+      currentUri.queryParameters.containsKey(DeepLinkParam.dialog);
+  final basePath = hasDialogParam ? currentUri.path : null;
+
+  final useCompact = Responsive.useCompactLayout(context);
+
+  final result = showScreenAsDialog(
+    context,
+    child: SettingsScreen(initialTab: initialTab),
+    width: useCompact ? double.infinity : AppConstants.leftPanelDialogWidth,
+    alignment: useCompact ? Alignment.center : Alignment.centerLeft,
+    insetPadding: useCompact
+        ? EdgeInsets.zero
+        : const EdgeInsets.only(top: 16, bottom: 16, left: 16, right: 100),
+  );
+
+  if (basePath != null) {
+    return result.then((_) => clearRouteQueryParams(basePath));
   }
+  return result;
 }
 
 class SettingsScreen extends StatefulWidget {
   // Field name constants for integration testing
   static const String deleteAccountPasswordField = 'delete_account_password';
 
-  const SettingsScreen({super.key});
+  /// 1-based tab index to open at, corresponding to [SettingsSubScreen] ordinal.
+  /// Null opens the settings home page.
+  final int? initialTab;
+
+  const SettingsScreen({super.key, this.initialTab});
 
   @override
-  State<SettingsScreen> createState() => _SettingsScreenViewState();
+  State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
-  @override
-  String get screenTitle => 'Settings';
-
-  @override
-  IconData get icon => Icons.settings;
-
-  @override
-  ScreenType get screenType => ScreenType.subPage;
+class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
+  final _preferencesKey = GlobalKey<PreferencesScreenState>();
+  final _changeEmailKey = GlobalKey<ChangeEmailScreenState>();
+  final _changePasswordKey = GlobalKey<ChangePasswordScreenState>();
+  final _externalCalendarsKey = GlobalKey<ExternalCalendarsScreenState>();
 
   final BasicFormController _deleteAccountFormController =
       BasicFormController();
@@ -84,7 +106,7 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
 
   final themeNotifier = ThemeNotifier();
 
-  // State
+  SettingsSubScreen? _activeSubScreen;
   String _email = '';
   String? _emailChanging;
   String _version = '';
@@ -94,11 +116,98 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
   Timer? _dangerZoneTimer;
 
   @override
+  String get screenTitle => switch (_activeSubScreen) {
+    SettingsSubScreen.preferences => 'Preferences',
+    SettingsSubScreen.externalCalendars => 'External Calendars',
+    SettingsSubScreen.feeds => 'Feeds',
+    SettingsSubScreen.changeEmail => 'Change Email',
+    SettingsSubScreen.changePassword => 'Change Password',
+    SettingsSubScreen.importExport => 'Import/Export',
+    null => 'Settings',
+  };
+
+  @override
+  IconData get icon => switch (_activeSubScreen) {
+    SettingsSubScreen.preferences => Icons.tune,
+    SettingsSubScreen.externalCalendars => AppConstants.externalCalendarIcon,
+    SettingsSubScreen.feeds => Icons.rss_feed,
+    SettingsSubScreen.changeEmail => Icons.email_outlined,
+    SettingsSubScreen.changePassword => Icons.lock_outlined,
+    SettingsSubScreen.importExport => Icons.swap_horiz,
+    null => Icons.settings,
+  };
+
+  @override
+  ScreenType get screenType => switch (_activeSubScreen) {
+    SettingsSubScreen.preferences => ScreenType.entityPage,
+    SettingsSubScreen.changeEmail => ScreenType.entityPage,
+    SettingsSubScreen.changePassword => ScreenType.entityPage,
+    _ => ScreenType.subPage,
+  };
+
+  @override
+  Function? get saveAction => switch (_activeSubScreen) {
+    SettingsSubScreen.preferences => () {
+      if (isSubmitting) return;
+      _preferencesKey.currentState?.onSubmit();
+    },
+    SettingsSubScreen.changeEmail => () {
+      if (isSubmitting) return;
+      _changeEmailKey.currentState?.onSubmit();
+    },
+    SettingsSubScreen.changePassword => () {
+      if (isSubmitting) return;
+      _changePasswordKey.currentState?.onSubmit();
+    },
+    _ => null,
+  };
+
+  @override
+  Function get cancelAction => () {
+    if (!mounted) return;
+    if (_activeSubScreen != null) {
+      setState(() => _activeSubScreen = null);
+    } else if (DialogModeProvider.isDialogMode(context)) {
+      Navigator.of(context).pop();
+    } else {
+      context.pop();
+    }
+  };
+
+  @override
+  bool get showActionButton =>
+      _activeSubScreen == SettingsSubScreen.externalCalendars;
+
+  @override
+  VoidCallback? get actionButtonCallback =>
+      _activeSubScreen == SettingsSubScreen.externalCalendars
+          ? () => _externalCalendarsKey.currentState?.onAddCalendar()
+          : null;
+
+  @override
   void initState() {
     super.initState();
 
     context.read<AuthBloc>().add(FetchProfileEvent());
+
+    final tab = widget.initialTab;
+    if (tab != null) {
+      final subScreen = _subScreenFromTab(tab);
+      if (subScreen != null) {
+        _activeSubScreen = subScreen;
+      }
+    }
   }
+
+  static SettingsSubScreen? _subScreenFromTab(int tab) => switch (tab) {
+    1 => SettingsSubScreen.preferences,
+    2 => SettingsSubScreen.externalCalendars,
+    3 => SettingsSubScreen.feeds,
+    4 => SettingsSubScreen.changeEmail,
+    5 => SettingsSubScreen.changePassword,
+    6 => SettingsSubScreen.importExport,
+    _ => null,
+  };
 
   @override
   void dispose() {
@@ -131,7 +240,10 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
       BlocListener<AuthBloc, AuthState>(
         listener: (context, state) async {
           if (state is AuthError) {
-            showSnackBar(context, state.message!, type: SnackType.error);
+            // Only handle on the main settings page; sub-screens handle their own errors.
+            if (_activeSubScreen == null) {
+              showSnackBar(context, state.message!, type: SnackType.error);
+            }
           } else if (state is AuthProfileFetched) {
             final platform = await PackageInfo.fromPlatform();
 
@@ -145,13 +257,17 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
 
               isLoading = false;
             });
-          } else if (state is AuthLoggedOut) {
-            if (!context.mounted) return;
-            context.go(AppRoute.loginScreen);
           } else if (state is AuthEmailChangeRequested) {
             setState(() {
               _emailChanging = state.newEmail;
             });
+          } else if (state is AuthEmailChangeCancelled) {
+            setState(() {
+              _emailChanging = null;
+            });
+          } else if (state is AuthLoggedOut) {
+            if (!context.mounted) return;
+            context.go(AppRoute.loginScreen);
           } else if (state is AuthAccountDeleted) {
             showSnackBar(
               context,
@@ -161,7 +277,6 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
               useRootMessenger: true,
             );
             if (!context.mounted) return;
-            // Close settings dialog if open
             if (DialogModeProvider.isDialogMode(context)) {
               Navigator.of(context).pop();
             }
@@ -174,15 +289,66 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
 
   @override
   Widget buildMainArea(BuildContext context) {
-    return BlocBuilder<AuthBloc, AuthState>(
-      builder: (context, state) {
-        if (state is AuthLoading) {
-          return const LoadingIndicator();
-        }
+    if (_activeSubScreen == null) {
+      return BlocBuilder<AuthBloc, AuthState>(
+        builder: (context, state) {
+          if (state is AuthLoading) {
+            return const LoadingIndicator();
+          }
 
-        return _buildSettingsPage();
+          return _buildSettingsPage();
+        },
+      );
+    }
+
+    return Expanded(
+      child: switch (_activeSubScreen!) {
+        SettingsSubScreen.preferences => PreferencesScreen(
+          key: _preferencesKey,
+          userSettings: userSettings,
+          onActionStarted: () => setState(() => isSubmitting = true),
+          onCompleted: () => setState(() {
+            isSubmitting = false;
+            _activeSubScreen = null;
+          }),
+          onFailed: () => setState(() => isSubmitting = false),
+        ),
+        SettingsSubScreen.changeEmail => ChangeEmailScreen(
+          key: _changeEmailKey,
+          onActionStarted: () => setState(() => isSubmitting = true),
+          onCompleted: () => setState(() {
+            isSubmitting = false;
+            _activeSubScreen = null;
+          }),
+          onFailed: () => setState(() => isSubmitting = false),
+        ),
+        SettingsSubScreen.changePassword => ChangePasswordScreen(
+          key: _changePasswordKey,
+          onActionStarted: () => setState(() => isSubmitting = true),
+          onCompleted: () => setState(() {
+            isSubmitting = false;
+            _activeSubScreen = null;
+          }),
+          onFailed: () => setState(() => isSubmitting = false),
+        ),
+        SettingsSubScreen.externalCalendars => ExternalCalendarsScreen(
+          key: _externalCalendarsKey,
+        ),
+        SettingsSubScreen.feeds => FeedsScreen(userSettings: userSettings),
+        SettingsSubScreen.importExport => ImportExportScreen(
+          onNavigateRequested: _onNavigateRequested,
+        ),
       },
     );
+  }
+
+  void _onNavigateRequested(String route) {
+    setState(() => _activeSubScreen = null);
+    if (!mounted) return;
+    if (DialogModeProvider.isDialogMode(context)) {
+      Navigator.of(context).pop();
+    }
+    if (mounted) context.go(route);
   }
 
   Widget _buildSettingsPage() {
@@ -194,8 +360,7 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
 
             const SizedBox(height: 12),
 
-            if (!Responsive.isIOSPlatform())
-              _buildSupportArea(),
+            const SupportHeliumCard(),
 
             const SizedBox(height: 12),
 
@@ -313,564 +478,85 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
     );
   }
 
-  Widget _buildSupportArea() {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            context.colorScheme.primary.withValues(alpha: 0.08),
-            context.colorScheme.secondary.withValues(alpha: 0.08),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: context.colorScheme.primary.withValues(alpha: 0.2),
-        ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => launchUrl(Uri.parse(AppConstants.patreonUrl)),
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.volunteer_activism,
-                  color: context.colorScheme.primary,
-                  size: 32,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Support Helium',
-                        style: AppStyles.menuItem(context).copyWith(
-                          color: context.colorScheme.primary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'A passion project, free for everyone. '
-                        'Your support helps cover Helium\'s hosting costs, and keeps development going.',
-                        style: AppStyles.menuItemHint(context),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Icon(
-                  Icons.arrow_forward_ios,
-                  color: context.colorScheme.onSurface.withValues(alpha: 0.3),
-                  size: 16,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildSubSettingsArea() {
     return ShadowContainer(
       padding: EdgeInsets.zero,
       child: Column(
         children: [
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => _navigateToSubSettings(
-                context,
-                (ctx) => showPreferences(ctx),
-              ),
-              borderRadius: BorderRadius.circular(16),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: context.semanticColors.info.withValues(
-                          alpha: 0.1,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.tune,
-                        color: context.semanticColors.info,
-                        size: Responsive.getIconSize(
-                          context,
-                          mobile: 22,
-                          tablet: 24,
-                          desktop: 26,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Preferences',
-                            style: AppStyles.menuItem(context),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Tailor Helium to your tastes',
-                            style: AppStyles.menuItemHint(context),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.arrow_forward_ios,
-                      color: context.colorScheme.onSurface.withValues(
-                        alpha: 0.3,
-                      ),
-                      size: Responsive.getIconSize(
-                        context,
-                        mobile: 16,
-                        tablet: 18,
-                        desktop: 20,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          _buildSettingsItem(
+            icon: Icons.tune,
+            label: 'Preferences',
+            hint: 'Tailor Helium to your tastes',
+            onTap: () => _navigateToSubSettings(SettingsSubScreen.preferences),
+            iconColor: context.semanticColors.info,
+            isFirst: true,
           ),
-
           const Divider(height: 1, indent: 68),
-
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                _navigateToSubSettings(
-                  context,
-                  (ctx) => showExternalCalendars(ctx),
-                );
-              },
-              borderRadius: BorderRadius.circular(16),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: context.colorScheme.primary.withValues(
-                          alpha: 0.1,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        AppConstants.externalCalendarIcon,
-                        color: context.colorScheme.primary,
-                        size: Responsive.getIconSize(
-                          context,
-                          mobile: 22,
-                          tablet: 24,
-                          desktop: 26,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'External Calendars',
-                            style: AppStyles.menuItem(context),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Bring other calendars in to Helium',
-                            style: AppStyles.menuItemHint(context),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.arrow_forward_ios,
-                      color: context.colorScheme.onSurface.withValues(
-                        alpha: 0.3,
-                      ),
-                      size: Responsive.getIconSize(
-                        context,
-                        mobile: 16,
-                        tablet: 18,
-                        desktop: 20,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          _buildSettingsItem(
+            icon: AppConstants.externalCalendarIcon,
+            label: 'External Calendars',
+            hint: 'Bring other calendars in to Helium',
+            onTap: () =>
+                _navigateToSubSettings(SettingsSubScreen.externalCalendars),
+            iconColor: context.colorScheme.primary,
           ),
-
           const Divider(height: 1, indent: 68),
-
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () =>
-                  _navigateToSubSettings(context, (ctx) => showFeeds(ctx)),
-              borderRadius: BorderRadius.circular(16),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: context.colorScheme.primary.withValues(
-                          alpha: 0.1,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.rss_feed,
-                        color: context.colorScheme.primary,
-                        size: Responsive.getIconSize(
-                          context,
-                          mobile: 22,
-                          tablet: 24,
-                          desktop: 26,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Feeds', style: AppStyles.menuItem(context)),
-                          const SizedBox(height: 2),
-                          Text(
-                            "Take Helium's calendars elsewhere",
-                            style: AppStyles.menuItemHint(context),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.arrow_forward_ios,
-                      color: context.colorScheme.onSurface.withValues(
-                        alpha: 0.3,
-                      ),
-                      size: Responsive.getIconSize(
-                        context,
-                        mobile: 16,
-                        tablet: 18,
-                        desktop: 20,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          _buildSettingsItem(
+            icon: Icons.rss_feed,
+            label: 'Feeds',
+            hint: "Take Helium's calendars elsewhere",
+            onTap: () => _navigateToSubSettings(SettingsSubScreen.feeds),
+            iconColor: context.colorScheme.primary,
           ),
-
           if (!_hasOAuthProviders) const Divider(height: 1, indent: 68),
-
           if (!_hasOAuthProviders)
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => _navigateToSubSettings(
-                  context,
-                  (ctx) => showChangeEmail(ctx),
-                ),
-                borderRadius: BorderRadius.circular(16),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: context.colorScheme.primary.withValues(
-                            alpha: 0.1,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(
-                          Icons.email_outlined,
-                          color: context.colorScheme.primary,
-                          size: Responsive.getIconSize(
-                            context,
-                            mobile: 22,
-                            tablet: 24,
-                            desktop: 26,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Change Email',
-                              style: AppStyles.menuItem(context),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Update your email address',
-                              style: AppStyles.menuItemHint(context),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.arrow_forward_ios,
-                        color: context.colorScheme.onSurface.withValues(
-                          alpha: 0.3,
-                        ),
-                        size: Responsive.getIconSize(
-                          context,
-                          mobile: 16,
-                          tablet: 18,
-                          desktop: 20,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            _buildSettingsItem(
+              icon: Icons.email_outlined,
+              label: 'Change Email',
+              hint: 'Update your email address',
+              onTap: () =>
+                  _navigateToSubSettings(SettingsSubScreen.changeEmail),
+              iconColor: context.colorScheme.primary,
             ),
-
           if (_hasUsablePassword) const Divider(height: 1, indent: 68),
-
           if (_hasUsablePassword)
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => _navigateToSubSettings(
-                  context,
-                  (ctx) => showChangePassword(ctx),
-                ),
-                borderRadius: BorderRadius.circular(16),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: context.colorScheme.primary.withValues(
-                            alpha: 0.1,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(
-                          Icons.lock_outline,
-                          color: context.colorScheme.primary,
-                          size: Responsive.getIconSize(
-                            context,
-                            mobile: 22,
-                            tablet: 24,
-                            desktop: 26,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Change Password',
-                              style: AppStyles.menuItem(context),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Update your password',
-                              style: AppStyles.menuItemHint(context),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.arrow_forward_ios,
-                        color: context.colorScheme.onSurface.withValues(
-                          alpha: 0.3,
-                        ),
-                        size: Responsive.getIconSize(
-                          context,
-                          mobile: 16,
-                          tablet: 18,
-                          desktop: 20,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            _buildSettingsItem(
+              icon: Icons.lock_outline,
+              label: 'Change Password',
+              hint: 'Update your password',
+              onTap: () =>
+                  _navigateToSubSettings(SettingsSubScreen.changePassword),
+              iconColor: context.colorScheme.primary,
             ),
-
           const Divider(height: 1, indent: 68),
-
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => _navigateToSubSettings(
-                context,
-                (ctx) => showImportExport(ctx),
-              ),
-              borderRadius: BorderRadius.circular(16),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: context.colorScheme.primary.withValues(
-                          alpha: 0.1,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.swap_horiz,
-                        color: context.colorScheme.primary,
-                        size: Responsive.getIconSize(
-                          context,
-                          mobile: 22,
-                          tablet: 24,
-                          desktop: 26,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Import/Export',
-                            style: AppStyles.menuItem(context),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Backup and restore your data',
-                            style: AppStyles.menuItemHint(context),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.arrow_forward_ios,
-                      color: context.colorScheme.onSurface.withValues(
-                        alpha: 0.3,
-                      ),
-                      size: Responsive.getIconSize(
-                        context,
-                        mobile: 16,
-                        tablet: 18,
-                        desktop: 20,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          _buildSettingsItem(
+            icon: Icons.swap_horiz,
+            label: 'Import/Export',
+            hint: 'Backup and restore your data',
+            onTap: () =>
+                _navigateToSubSettings(SettingsSubScreen.importExport),
+            iconColor: context.colorScheme.primary,
           ),
-
           const Divider(height: 1, indent: 68),
-
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => _showLogoutDialog(context),
-              borderRadius: BorderRadius.circular(16),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: context.colorScheme.error.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.logout_outlined,
-                        color: context.semanticColors.warning,
-                        size: Responsive.getIconSize(
-                          context,
-                          mobile: 22,
-                          tablet: 24,
-                          desktop: 26,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Logout',
-                            style: AppStyles.menuItem(
-                              context,
-                            ).copyWith(color: context.semanticColors.warning),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Sign out of your account',
-                            style: AppStyles.menuItemHint(context),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.arrow_forward_ios,
-                      color: context.colorScheme.onSurface.withValues(
-                        alpha: 0.3,
-                      ),
-                      size: Responsive.getIconSize(
-                        context,
-                        mobile: 16,
-                        tablet: 18,
-                        desktop: 20,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          _buildSettingsItem(
+            icon: Icons.logout_outlined,
+            label: 'Logout',
+            hint: 'Sign out of your account',
+            onTap: () => _showLogoutDialog(context),
+            iconColor: context.semanticColors.warning,
+            iconBackgroundColor: context.colorScheme.error.withValues(
+              alpha: 0.1,
             ),
+            labelColor: context.semanticColors.warning,
+            isLast: true,
           ),
         ],
       ),
     );
   }
 
-  /// Navigates to a sub-settings screen. In dialog mode, closes the settings
-  /// dialog first, then opens the sub-dialog. This avoids double-stacked
-  /// dialogs with double shadows.
-  void _navigateToSubSettings(
-    BuildContext context,
-    void Function(BuildContext) showSubScreen,
-  ) {
-    if (DialogModeProvider.isDialogMode(context)) {
-      // Get a context that survives the pop (Navigator's context)
-      final navContext = Navigator.of(context, rootNavigator: true).context;
-      Navigator.of(context).pop();
-      showSubScreen(navContext);
-    } else {
-      showSubScreen(context);
-    }
+  void _navigateToSubSettings(SettingsSubScreen subScreen) {
+    setState(() => _activeSubScreen = subScreen);
   }
 
   void _expandDangerZone() {
@@ -898,6 +584,84 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
     });
   }
 
+  Widget _buildSettingsItem({
+    required IconData icon,
+    required String label,
+    required String hint,
+    required VoidCallback onTap,
+    required Color iconColor,
+    Color? iconBackgroundColor,
+    Color? labelColor,
+    bool isFirst = false,
+    bool isLast = false,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(16),
+          topRight: isFirst ? const Radius.circular(16) : Radius.zero,
+          bottomLeft: const Radius.circular(16),
+          bottomRight: isLast ? const Radius.circular(16) : Radius.zero,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color:
+                      iconBackgroundColor ?? iconColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  icon,
+                  color: iconColor,
+                  size: Responsive.getIconSize(
+                    context,
+                    mobile: 22,
+                    tablet: 24,
+                    desktop: 26,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: labelColor != null
+                          ? AppStyles.menuItem(
+                              context,
+                            ).copyWith(color: labelColor)
+                          : AppStyles.menuItem(context),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(hint, style: AppStyles.menuItemHint(context)),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.arrow_forward_ios,
+                color: context.colorScheme.onSurface.withValues(alpha: 0.3),
+                size: Responsive.getIconSize(
+                  context,
+                  mobile: 16,
+                  tablet: 18,
+                  desktop: 20,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDangerZoneArea() {
     return Container(
       decoration: BoxDecoration(
@@ -917,7 +681,7 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
       color: Colors.transparent,
       child: InkWell(
         onTap: _expandDangerZone,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: const BorderRadius.all(Radius.circular(16)),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
@@ -971,6 +735,7 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
             _resetDangerZoneTimer();
             _showDeleteAllEventsDialog(context);
           },
+          isFirst: true,
         ),
         const Divider(height: 1, indent: 68),
         _buildDangerZoneItem(
@@ -981,6 +746,7 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
             _resetDangerZoneTimer();
             _showDeleteAccountDialog(context);
           },
+          isLast: true,
         ),
       ],
     );
@@ -991,12 +757,19 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
     required String label,
     required String hint,
     required VoidCallback onTap,
+    bool isFirst = false,
+    bool isLast = false,
   }) {
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(16),
+          topRight: isFirst ? const Radius.circular(16) : Radius.zero,
+          bottomLeft: const Radius.circular(16),
+          bottomRight: isLast ? const Radius.circular(16) : Radius.zero,
+        ),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
@@ -1055,9 +828,6 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setState) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
             title: Row(
               children: [
                 Icon(
@@ -1143,9 +913,6 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (BuildContext context, StateSetter setState) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
             title: Row(
               children: [
                 Icon(
@@ -1234,9 +1001,6 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
           }
 
           return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
             title: Row(
               children: [
                 Icon(
@@ -1281,7 +1045,9 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
                           children: [
                             Expanded(
                               child: LabelAndTextFormField(
-                                key: const Key(SettingsScreen.deleteAccountPasswordField),
+                                key: const Key(
+                                  SettingsScreen.deleteAccountPasswordField,
+                                ),
                                 autofocus: kIsWeb,
                                 controller: _deleteAccountPasswordController,
                                 validator:
@@ -1347,8 +1113,8 @@ class _SettingsScreenViewState extends BasePageScreenState<SettingsScreen> {
               ),
             ],
           );
-        },
-      ),
+          },
+        ),
     );
   }
 }

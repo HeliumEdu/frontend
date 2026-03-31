@@ -5,6 +5,7 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_theme.dart';
@@ -108,7 +109,7 @@ class _ExternalCalendarWidgetState
       children: [
         LabelAndTextFormField(
           label: 'Name',
-          autofocus: true,
+          autofocus: kIsWeb || !widget.isEdit,
           controller: _formController.titleController,
           validator: BasicFormController.validateRequiredField,
           onFieldSubmitted: (value) => handleSubmit(),
@@ -122,53 +123,58 @@ class _ExternalCalendarWidgetState
         ),
         const SizedBox(height: 14),
         Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Color', style: AppStyles.formLabel(context)),
-            const SizedBox(width: 12),
-            MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                onTap: () {
-                  Feedback.forTap(context);
-                  showColorPickerDialog(
-                    parentContext: context,
-                    initialColor: _formController.selectedColor,
-                    onSelected: (color) {
-                      setState(() {
-                        _formController.selectedColor = color;
-                      });
+            Row(
+              children: [
+                Text('Color', style: AppStyles.formLabel(context)),
+                const SizedBox(width: 12),
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: () {
+                      Feedback.forTap(context);
+                      showColorPickerDialog(
+                        parentContext: context,
+                        initialColor: _formController.selectedColor,
+                        onSelected: (color) {
+                          setState(() {
+                            _formController.selectedColor = color;
+                          });
+                        },
+                      );
                     },
-                  );
-                },
-                child: Container(
-                  width: 33,
-                  height: 33,
-                  decoration: BoxDecoration(
-                    color: _formController.selectedColor,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: context.colorScheme.outline.withValues(alpha: 0.2),
+                    child: Container(
+                      width: 33,
+                      height: 33,
+                      decoration: BoxDecoration(
+                        color: _formController.selectedColor,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: context.colorScheme.outline
+                              .withValues(alpha: 0.2),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('Show on calendar', style: AppStyles.formLabel(context)),
-            Switch.adaptive(
-              value: _formController.shownOnCalendar,
-              activeTrackColor: context.colorScheme.primary,
-              onChanged: (value) {
-                Feedback.forTap(context);
-                setState(() {
-                  _formController.shownOnCalendar = value;
-                });
-              },
+            Row(
+              children: [
+                Text('Show on calendar', style: AppStyles.formLabel(context)),
+                const SizedBox(width: 4),
+                Switch.adaptive(
+                  value: _formController.shownOnCalendar,
+                  activeTrackColor: context.colorScheme.primary,
+                  onChanged: (value) {
+                    Feedback.forTap(context);
+                    setState(() {
+                      _formController.shownOnCalendar = value;
+                    });
+                  },
+                ),
+              ],
             ),
           ],
         ),

@@ -20,6 +20,7 @@ import 'package:heliumapp/presentation/ui/feedback/success_container.dart';
 import 'package:heliumapp/presentation/ui/feedback/warning_container.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 
 class GradeCalculatorDialog extends StatefulWidget {
   final List<GradeCategoryModel> categories;
@@ -167,6 +168,7 @@ class _GradeCalculatorDialogState
     switch (result.state) {
       case NeededGradeState.targetCategoryHasNoWeight:
         // It should be impossible to reach this state
+        Sentry.metrics.count('grades.calculator.impossible_no_weight_state', 1);
         return "Selected category has no weight, so we can't help make accurate predictions";
       case NeededGradeState.invalidTotalWeight:
         return "Category weights do not add up to 100%, so we can't help make accurate predictions";
@@ -186,12 +188,12 @@ class _GradeCalculatorDialogState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CourseTitleLabel(title: widget.courseTitle, color: widget.courseColor),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         GradeLabel(
           grade: GradeHelper.gradeForDisplay(widget.currentOverallGrade),
           userSettings: widget.userSettings,
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 12),
 
         Text('Category', style: AppStyles.formLabel(context)),
         const SizedBox(height: 9),
@@ -251,7 +253,7 @@ class _GradeCalculatorDialogState
             });
           },
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 12),
 
         Text('Desired Class Grade', style: AppStyles.formLabel(context)),
         const SizedBox(height: 9),
@@ -293,7 +295,8 @@ class _GradeCalculatorDialogState
           onFieldSubmitted: (_) => handleSubmit(),
         ),
 
-        const SizedBox(height: 12),
+        if (_validationErrorMessage != null || _result != null)
+          const SizedBox(height: 12),
 
         if (_validationErrorMessage != null) ...[
           ErrorContainer(

@@ -9,9 +9,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_quill/flutter_quill.dart';
-import 'package:go_router/go_router.dart';
-import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/data/models/drop_down_item.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
@@ -19,17 +16,18 @@ import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/course_schedule_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
-import 'package:heliumapp/data/models/planner/homework_model.dart' show HomeworkModel, LinkedNoteRef;
+import 'package:heliumapp/data/models/planner/homework_model.dart';
 import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
 import 'package:heliumapp/data/models/planner/request/event_request_model.dart';
 import 'package:heliumapp/data/models/planner/request/homework_request_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
+import 'package:flutter_quill/flutter_quill.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_event.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_state.dart';
 import 'package:heliumapp/presentation/features/planner/controllers/planner_item_form_controller.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
-import 'package:heliumapp/presentation/features/planner/dialogs/select_dialog.dart';
+import 'package:heliumapp/presentation/ui/components/select_field.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/flow/multi_step_container.dart';
@@ -46,6 +44,7 @@ import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
+import 'package:heliumapp/utils/quill_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:timezone/standalone.dart' as tz;
@@ -82,15 +81,17 @@ class PlannerItemDetails extends StatefulWidget {
 
 class PlannerItemDetailsState extends State<PlannerItemDetails> {
   final PlannerItemFormController _formController = PlannerItemFormController();
+  final FocusNode _titleFocusNode = FocusNode();
+  final FocusNode _notesFocusNode = FocusNode();
 
   // Entity IDs (can be updated for clone)
   int? _eventId;
   int? _homeworkId;
 
-  // State
   bool isLoading = true;
+  bool _isSubmitting = false;
+  bool _hasRequestedInitialFocus = false;
   bool _isEvent = false;
-  bool _pendingNotebookRedirect = false;
   PlannerItemBaseModel? _plannerItem;
   List<CourseGroupModel> _courseGroups = [];
   List<CourseModel> _courses = [];
@@ -144,6 +145,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
 
   @override
   void dispose() {
+    _titleFocusNode.dispose();
+    _notesFocusNode.dispose();
     _formController.dispose();
     super.dispose();
   }
@@ -233,7 +236,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
                   LabelAndTextFormField(
                     key: const Key(PlannerItemFormController.titleField),
                     label: 'Title',
-                    autofocus: kIsWeb || !widget.isEdit,
+                    autofocus: kIsWeb,
+                    focusNode: _titleFocusNode,
                     controller: _formController.titleController,
                     validator: BasicFormController.validateRequiredField,
                     fieldKey: _formController.getFieldKey('title'),
@@ -310,7 +314,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
                   NotesEditor(
                     key: ObjectKey(_formController.notesController),
                     controller: _formController.notesController,
-                    onOpenInNotes: widget.isEdit ? _openInNotes : null,
+                    focusNode: _notesFocusNode,
+                    onOpenInNotes: widget.isEdit ? () => onSubmit(redirectToNotebook: true) : null,
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -499,64 +504,17 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
         const SizedBox(height: 14),
         Text('Resources', style: AppStyles.formLabel(context)),
         const SizedBox(height: 9),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(
-              color: context.colorScheme.outline.withValues(alpha: 0.2),
-            ),
-            color: context.colorScheme.surface,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (_formController.selectedResources.isNotEmpty)
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 2,
-                  children: _formController.selectedResources.map((id) {
-                    return ResourceTitleLabel(
-                      title: _resourceTitleById(id),
-                      userSettings: widget.userSettings!,
-                      onDelete: () => _removeResource(id),
-                    );
-                  }).toList(),
-                ),
-              const SizedBox(height: 2),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: AbsorbPointer(
-                  absorbing:
-                      _formController.selectedCourse == null ||
-                      filteredResources.isEmpty,
-                  child: Opacity(
-                    opacity:
-                        _formController.selectedCourse == null ||
-                            filteredResources.isEmpty
-                        ? 0.5
-                        : 1,
-                    child: TextButton.icon(
-                      onPressed: () => showSelectDialog<ResourceModel>(
-                        parentContext: context,
-                        items: filteredResources,
-                        initialSelected: _formController.selectedResources
-                            .toSet(),
-                        onConfirm: (selected) =>
-                            _updateSelectedResources(selected.toList()),
-                      ),
-                      icon: Icon(Icons.add, color: context.colorScheme.primary),
-                      label: Text(
-                        'Select resources',
-                        style: AppStyles.formLabel(
-                          context,
-                        ).copyWith(color: context.colorScheme.primary),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+        SelectField<ResourceModel>(
+          items: filteredResources,
+          selectedIds: _formController.selectedResources,
+          onChanged: (selected) => _updateSelectedResources(selected),
+          enabled: _formController.selectedCourse != null &&
+              filteredResources.isNotEmpty,
+          buttonLabel: 'Select resources',
+          labelBuilder: (item, onDelete) => ResourceTitleLabel(
+            title: item.title,
+            userSettings: widget.userSettings!,
+            onDelete: onDelete,
           ),
         ),
         const SizedBox(height: 14),
@@ -714,16 +672,6 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
         _formController.isAllDay = plannerItem.allDay;
         _formController.showEndDateTime = plannerItem.showEndTime;
         _formController.priorityValue = plannerItem.priority.toDouble();
-        _formController.initialNotes = plannerItem.comments;
-        _formController.notesController.dispose();
-        if (plannerItem.notes != null) {
-          _formController.notesController = QuillController(
-            document: Document.fromJson(plannerItem.notes!['ops'] as List),
-            selection: const TextSelection.collapsed(offset: 0),
-          );
-        } else {
-          _formController.notesController = QuillController.basic();
-        }
 
         final startDateTime = HeliumDateTime.toLocal(
           plannerItem.start,
@@ -796,9 +744,28 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
       }
     }
 
+    if (widget.isEdit && state.linkedNote != null) {
+      _formController.linkedNoteId = state.linkedNote!.id;
+      _formController.notesController.dispose();
+      _formController.notesController = state.linkedNote!.content != null
+          ? QuillController(
+              document: Document.fromJson(state.linkedNote!.content!['ops'] as List),
+              selection: const TextSelection.collapsed(offset: 0),
+            )
+          : QuillController.basic();
+    }
+
     setState(() {
       isLoading = false;
     });
+
+    // Request focus once on mobile for create mode
+    if (!_hasRequestedInitialFocus && !kIsWeb && !widget.isEdit) {
+      _hasRequestedInitialFocus = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _titleFocusNode.requestFocus();
+      });
+    }
   }
 
   Future<void> _selectDate(BuildContext context, bool isStartDate) async {
@@ -809,6 +776,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           : _formController.endDate,
       firstDate: DateTime.now().subtract(const Duration(days: 365 * 10)),
       lastDate: DateTime.now().add(const Duration(days: 365 * 10)),
+      confirmText: 'Select',
     );
 
     if (picked != null) {
@@ -829,6 +797,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           ? _formController.startTime
           : _formController.endTime,
       initialEntryMode: TimePickerEntryMode.input,
+      confirmText: 'Select',
     );
 
     if (picked != null) {
@@ -850,16 +819,6 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
     return _formController.priorityValue.round();
   }
 
-  Map<String, dynamic>? _buildNotesDelta() {
-    final delta = _formController.notesController.document.toDelta();
-    final ops = delta.toJson();
-    // Only save if there's actual content (more than just a trailing newline)
-    if (ops.isEmpty || (ops.length == 1 && ops[0]['insert'] == '\n')) {
-      return null;
-    }
-    return {'ops': ops};
-  }
-
   void _onGradeFieldSubmitted(String _) {
     _submitAfterGradeBlur();
   }
@@ -875,8 +834,12 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
     await onSubmit();
   }
 
-  Future<void> onSubmit() async {
-    if (isLoading) return;
+  void resetSubmitting() {
+    setState(() => _isSubmitting = false);
+  }
+
+  Future<void> onSubmit({bool redirectToNotebook = false}) async {
+    if (isLoading || _isSubmitting) return;
     if (_formController.validateAndScrollToError()) {
       if (_formController.endDate.isBefore(_formController.startDate)) {
         SnackBarHelper.show(
@@ -910,7 +873,11 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
       }
 
       // Notify parent that action is starting (validation passed)
+      setState(() => _isSubmitting = true);
       widget.onActionStarted?.call();
+
+      // Get note content for bloc
+      final noteContent = buildNotesDelta(_formController.notesController);
 
       final start = HeliumDateTime.formatDateAndTimeForApi(
         _formController.startDate,
@@ -951,8 +918,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           start: start,
           end: end,
           priority: _getPriorityValue(),
-          comments: widget.isEdit ? _formController.initialNotes : '',
-          notes: _buildNotesDelta(),
+          comments: _plannerItem?.comments ?? '',
         );
 
         if (!mounted) return;
@@ -962,11 +928,19 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
               origin: EventOrigin.subScreen,
               id: widget.eventId!,
               request: request,
+              linkedNoteId: _formController.linkedNoteId,
+              noteContent: noteContent,
+              redirectToNotebook: redirectToNotebook,
             ),
           );
         } else {
           context.read<PlannerItemBloc>().add(
-            CreateEventEvent(origin: EventOrigin.subScreen, request: request),
+            CreateEventEvent(
+              origin: EventOrigin.subScreen,
+              request: request,
+              noteContent: noteContent,
+              redirectToNotebook: redirectToNotebook,
+            ),
           );
         }
       } else {
@@ -989,8 +963,6 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           start: start,
           end: end,
           priority: _getPriorityValue(),
-          comments: widget.isEdit ? _formController.initialNotes : '',
-          notes: _buildNotesDelta(),
           currentGrade: gradeValue,
           completed: _formController.isCompleted,
           category: _formController.selectedCategory,
@@ -1012,6 +984,9 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
               courseId: originalCourse.id,
               homeworkId: widget.homeworkId!,
               request: request,
+              linkedNoteId: _formController.linkedNoteId,
+              noteContent: noteContent,
+              redirectToNotebook: redirectToNotebook,
             ),
           );
         } else {
@@ -1021,6 +996,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
               courseGroupId: selectedCourse.courseGroup,
               courseId: selectedCourse.id,
               request: request,
+              noteContent: noteContent,
+              redirectToNotebook: redirectToNotebook,
             ),
           );
         }
@@ -1115,47 +1092,6 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           .map((id) => _resourceTitleById(id))
           .toList();
     });
-  }
-
-  void _removeResource(int id) {
-    final updated = List<int>.from(_formController.selectedResources)
-      ..remove(id);
-    _updateSelectedResources(updated);
-  }
-
-  void _openInNotes() {
-    // Set flag and trigger save - redirect will happen after save completes
-    _pendingNotebookRedirect = true;
-    onSubmit();
-  }
-
-  /// Returns true if there's a pending notebook redirect after save.
-  bool get hasPendingNotebookRedirect => _pendingNotebookRedirect;
-
-  /// Executes the pending notebook redirect. Call after save completes.
-  /// Pass the updated entity from the save response to get the correct linkedNote.
-  /// If linkedNote is null (e.g., note was deleted), routes to entity-based creation.
-  void executePendingNotebookRedirect({
-    int? entityId,
-    bool? isEvent,
-    LinkedNoteRef? linkedNote,
-  }) {
-    if (!_pendingNotebookRedirect) return;
-    _pendingNotebookRedirect = false;
-
-    // Use provided entityId/isEvent (for newly created items) or current state
-    final effectiveIsEvent = isEvent ?? _isEvent;
-    final effectiveEntityId = entityId ?? _plannerItem?.id;
-
-    // Trust the linkedNote from the save response - don't fall back to local state
-    // which may be stale (e.g., note was deleted because content was cleared)
-    if (linkedNote != null) {
-      context.go('${AppRoute.notebookScreen}?id=${linkedNote.id}');
-    } else if (effectiveIsEvent) {
-      context.go('${AppRoute.notebookScreen}?eventId=$effectiveEntityId');
-    } else {
-      context.go('${AppRoute.notebookScreen}?homeworkId=$effectiveEntityId');
-    }
   }
 
   void _onDelete() {

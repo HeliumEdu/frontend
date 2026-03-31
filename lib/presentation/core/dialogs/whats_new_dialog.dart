@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/core/whats_new_service.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
+import 'package:heliumapp/presentation/ui/components/support_helium_card.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -19,7 +20,6 @@ class _WhatsNewDialogWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Row(
         children: [
           Icon(
@@ -77,10 +77,10 @@ class _WhatsNewDialogWidget extends StatelessWidget {
                     const SizedBox(height: 12),
                     _buildFeatureItem(
                       context,
-                      icon: Icons.construction_outlined,
-                      title: 'Still polishing',
+                      icon: Icons.library_books,
+                      title: 'Notebook',
                       description:
-                          'Classic Helium will remain available through at least Summer 2026',
+                          'Rich notes help you link all your work together',
                     ),
                     const SizedBox(height: 12),
                     _buildFeatureItem(
@@ -89,7 +89,7 @@ class _WhatsNewDialogWidget extends StatelessWidget {
                       title: 'New surprises ahead',
                       description: 'Exciting new features on the horizon',
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 8),
                     TextButton(
                       onPressed: () => launchUrl(
                         Uri.parse(
@@ -119,6 +119,10 @@ class _WhatsNewDialogWidget extends StatelessWidget {
                         ],
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    const Divider(),
+                    const SizedBox(height: 8),
+                    const SupportHeliumCard(compact: true),
                   ],
                 ),
               ),

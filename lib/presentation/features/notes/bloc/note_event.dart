@@ -36,6 +36,21 @@ class FetchNoteEvent extends NoteEvent {
   });
 }
 
+class FetchNoteScreenDataEvent extends NoteEvent {
+  final int? noteId;
+  final int? linkHomeworkId;
+  final int? linkEventId;
+  final int? linkResourceId;
+
+  FetchNoteScreenDataEvent({
+    required super.origin,
+    this.noteId,
+    this.linkHomeworkId,
+    this.linkEventId,
+    this.linkResourceId,
+  });
+}
+
 class CreateNoteEvent extends NoteEvent {
   final NoteRequestModel request;
 

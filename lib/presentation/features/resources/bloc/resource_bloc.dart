@@ -8,9 +8,11 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
+import 'package:heliumapp/data/models/planner/note_model.dart';
 import 'package:heliumapp/data/models/planner/resource_group_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
 import 'package:heliumapp/domain/repositories/course_repository.dart';
+import 'package:heliumapp/domain/repositories/note_repository.dart';
 import 'package:heliumapp/domain/repositories/resource_repository.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_event.dart';
@@ -19,10 +21,12 @@ import 'package:heliumapp/presentation/features/resources/bloc/resource_state.da
 class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
   final ResourceRepository resourceRepository;
   final CourseRepository courseRepository;
+  final NoteRepository noteRepository;
 
   ResourceBloc({
     required this.resourceRepository,
     required this.courseRepository,
+    required this.noteRepository,
   }) : super(ResourcesInitial(origin: EventOrigin.bloc)) {
     on<FetchResourcesScreenDataEvent>(_onFetchResourcesScreenData);
     on<FetchResourceScreenDataEvent>(_onFetchResourceScreenDataEvent);
@@ -46,16 +50,19 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
         resourceRepository.getResourceGroups(),
         resourceRepository.getResources(),
         courseRepository.getCourses(),
+        noteRepository.getNotes(linkedEntityType: 'resource', includeContent: true),
       ]);
       final resourceGroups = results[0] as List<ResourceGroupModel>;
       final resources = results[1] as List<ResourceModel>;
       final courses = results[2] as List<CourseModel>;
+      final notes = results[3] as List<NoteModel>;
       emit(
         ResourcesScreenDataFetched(
           origin: event.origin,
           resourceGroups: resourceGroups,
           resources: resources,
           courses: courses,
+          notes: notes,
         ),
       );
     } on HeliumException catch (e) {
@@ -83,16 +90,30 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
             resourceId: event.resourceId!,
           ),
         courseRepository.getCourses(),
+        if (event.resourceId != null)
+          noteRepository.getNotes(resourceId: event.resourceId, includeContent: true),
       ]);
-      final ResourceModel? resource =
-          event.resourceId != null ? results[0] as ResourceModel : null;
-      final courses = (event.resourceId != null ? results[1] : results[0])
-          as List<CourseModel>;
+
+      final ResourceModel? resource;
+      final List<CourseModel> courses;
+      NoteModel? linkedNote;
+
+      if (event.resourceId != null) {
+        resource = results[0] as ResourceModel;
+        courses = results[1] as List<CourseModel>;
+        final notes = results[2] as List<NoteModel>;
+        linkedNote = notes.isNotEmpty ? notes.first : null;
+      } else {
+        resource = null;
+        courses = results[0] as List<CourseModel>;
+      }
+
       emit(
         ResourceScreenDataFetched(
           origin: event.origin,
           resource: resource,
           courses: courses,
+          linkedNote: linkedNote,
         ),
       );
     } on HeliumException catch (e) {
@@ -240,7 +261,11 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
         groupId: event.resourceGroupId,
         request: event.request,
       );
-      emit(ResourceCreated(origin: event.origin, resource: resource));
+      emit(ResourceCreated(
+        origin: event.origin,
+        resource: resource,
+        redirectToNotebook: event.redirectToNotebook,
+      ));
     } on HeliumException catch (e) {
       emit(ResourcesError(origin: event.origin, message: e.message));
     } catch (e) {
@@ -264,7 +289,11 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
         resourceId: event.resourceId,
         request: event.request,
       );
-      emit(ResourceUpdated(origin: event.origin, resource: resource));
+      emit(ResourceUpdated(
+        origin: event.origin,
+        resource: resource,
+        redirectToNotebook: event.redirectToNotebook,
+      ));
     } on HeliumException catch (e) {
       emit(ResourcesError(origin: event.origin, message: e.message));
     } catch (e) {

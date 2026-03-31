@@ -59,8 +59,8 @@ class CourseDetails extends StatefulWidget {
 class CourseDetailsState extends State<CourseDetails> {
   final CourseFormController _formController = CourseFormController();
 
-  // State
   bool isLoading = true;
+  bool _isSubmitting = false;
 
   @override
   void initState() {
@@ -243,7 +243,7 @@ class CourseDetailsState extends State<CourseDetails> {
                           Uri.parse(_formController.urlController.text),
                         );
                       },
-                      icon: Icons.link_outlined,
+                      icon: Icons.launch_outlined,
                       tooltip: 'Launch class website',
                       color: context.semanticColors.success,
                     ),
@@ -365,11 +365,17 @@ class CourseDetailsState extends State<CourseDetails> {
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: SpinnerField(
-                            label: 'Credits',
-                            controller: _formController.creditsController,
-                            step: 0.5,
-                            allowDecimal: true,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: SizedBox(
+                              width: 120,
+                              child: SpinnerField(
+                                label: 'Credits',
+                                controller: _formController.creditsController,
+                                step: 0.5,
+                                allowDecimal: true,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -424,6 +430,7 @@ class CourseDetailsState extends State<CourseDetails> {
           : _formController.endDate,
       firstDate: DateTime.now().subtract(const Duration(days: 365 * 10)),
       lastDate: DateTime.now().add(const Duration(days: 365 * 10)),
+      confirmText: 'Select',
     );
 
     if (picked != null) {
@@ -437,9 +444,13 @@ class CourseDetailsState extends State<CourseDetails> {
     }
   }
 
+  void resetSubmitting() {
+    setState(() => _isSubmitting = false);
+  }
+
   /// Submit the form. Called by parent screen when header save is pressed.
   bool onSubmit() {
-    if (isLoading) return false;
+    if (isLoading || _isSubmitting) return false;
     if (_formController.validateAndScrollToError()) {
       if (_formController.endDate!.isBefore(_formController.startDate!)) {
         SnackBarHelper.show(
@@ -451,6 +462,7 @@ class CourseDetailsState extends State<CourseDetails> {
       }
 
       // Notify parent that action is starting (validation passed)
+      setState(() => _isSubmitting = true);
       widget.onActionStarted?.call();
 
       final request = CourseRequestModel(

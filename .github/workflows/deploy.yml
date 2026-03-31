@@ -64,6 +64,9 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: "helium-frontend-deploy-${{ inputs.environment }}"
+
 jobs:
   deploy-web:
     name: Deploy Web
@@ -71,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
 
       - name: Determine version to deploy
         id: version
@@ -144,7 +147,7 @@ jobs:
 
       - name: Download web artifact from current run
         if: ${{ inputs.artifact_run_id != '' }}
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: helium-${{ inputs.specific_version }}-web
           path: ./web-build
@@ -168,7 +171,7 @@ jobs:
           ls -la ./web-build
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
@@ -186,7 +189,7 @@ jobs:
           # Sync the web build to S3
           aws s3 sync ./web-build "s3://${BUCKET_NAME}" \
             --delete \
-            --cache-control "public, max-age=31536000" \
+            --cache-control "public, max-age=2592000" \
             --exclude "index.html" \
             --exclude "*.json" \
             --exclude "main.dart.js" \
@@ -258,6 +261,14 @@ jobs:
             --env "${{ inputs.environment }}" \
             --name "dist-${SENTRY_DIST}"
 
+      - name: Trigger Playwright tests
+        env:
+          GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+        run: |
+          gh workflow run playwright.yml \
+            --repo HeliumEdu/frontend \
+            -f environment=${{ inputs.environment }}
+
       - name: Deployment summary
         env:
           ENVIRONMENT: ${{ inputs.environment }}
@@ -283,7 +294,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
 
       - name: Determine version to deploy
         id: version
@@ -356,7 +367,7 @@ jobs:
 
       - name: Download Android artifact from current run
         if: ${{ inputs.artifact_run_id != '' }}
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: helium-${{ inputs.specific_version }}-android.aab
           path: ./android-build
@@ -408,14 +419,6 @@ jobs:
         if: always()
         run: rm -f android/service-account-key.json
 
-      - name: Upload build to Sentry
-        env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          RELEASE_VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
-        run: |
-          npm install -g @sentry/cli
-          SENTRY_PROPERTIES=sentry.properties sentry-cli build upload ./android-build/app-release.aab
-
       - name: Deployment summary
         env:
           VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.version.outputs.version }}
@@ -433,7 +436,7 @@ jobs:
     runs-on: macos-latest
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
 
       - name: Determine version to deploy
         id: version
@@ -506,7 +509,7 @@ jobs:
 
       - name: Download iOS artifact from current run
         if: ${{ inputs.artifact_run_id != '' }}
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: helium-${{ inputs.specific_version }}-ios.ipa
           path: ./ios-build
@@ -559,14 +562,6 @@ jobs:
       - name: Cleanup API key
         if: always()
         run: rm -rf ~/.appstoreconnect
-
-      - name: Upload build to Sentry
-        env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          RELEASE_VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
-        run: |
-          npm install -g @sentry/cli
-          SENTRY_PROPERTIES=sentry.properties sentry-cli build upload ./ios-build/Helium.ipa
 
       - name: Deployment summary
         env:

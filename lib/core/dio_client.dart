@@ -27,6 +27,7 @@ import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:logging/logging.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 import 'package:sentry_dio/sentry_dio.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 
 final _log = Logger('core');
 
@@ -64,7 +65,6 @@ class DioClient {
   bool _isRefreshing = false;
   Completer<void>? _refreshCompleter;
 
-  // Getters
   Dio get dio => _dio;
 
   CacheService get cacheService => _cacheService;
@@ -96,7 +96,6 @@ class DioClient {
           return handler.next(response);
         },
         onError: (DioException error, handler) async {
-          // Handle 401 errors by attempting to refresh token
           if (error.response?.statusCode == 401) {
             final requestPath = error.requestOptions.path;
 
@@ -111,9 +110,9 @@ class DioClient {
               _log.info(
                 'Token refresh in progress, waiting for completion ...',
               );
+              Sentry.metrics.count('auth.token_refresh.queued_request', 1);
               try {
                 await _refreshCompleter!.future;
-                // After refresh completes, retry the original request
                 final newToken = await getAccessToken();
                 if (newToken?.isNotEmpty ?? false) {
                   error.requestOptions.headers['Authorization'] =
@@ -121,18 +120,15 @@ class DioClient {
                   final retryResponse = await _dio.fetch(error.requestOptions);
                   return handler.resolve(retryResponse);
                 } else {
-                  // Refresh completed but no token available, logout
                   await _forceLogout();
                   return handler.next(error);
                 }
               } catch (e) {
-                // Refresh failed, logout
                 await _forceLogout();
                 return handler.next(error);
               }
             }
 
-            // Start token refresh process
             _log.info('Got 401 error, attempting to refresh token ...');
             _isRefreshing = true;
             _refreshCompleter = Completer<void>();
@@ -170,7 +166,6 @@ class DioClient {
                 data: request.toJson(),
               );
 
-              // Handle auth failures from refresh endpoint explicitly
               final refreshStatusCode = response.statusCode;
               if (refreshStatusCode == 401 || refreshStatusCode == 403) {
                 _log.info(
@@ -193,13 +188,10 @@ class DioClient {
                   refreshResponse.refresh,
                 );
                 _log.info('Token refreshed successfully');
-
-                // Complete the refresh completer to unblock queued requests
                 _isRefreshing = false;
                 _refreshCompleter!.complete();
                 _refreshCompleter = null;
 
-                // Retry the original request with new token
                 error.requestOptions.headers['Authorization'] =
                     'Bearer ${refreshResponse.access}';
 
@@ -213,7 +205,6 @@ class DioClient {
                 _refreshCompleter!.completeError('Token refresh failed');
                 _refreshCompleter = null;
 
-                // Check if the error is due to blacklisted/invalid refresh token
                 if (_isInvalidTokenError(response.data)) {
                   _log.info(
                     'Refresh token is invalid/expired, clearing tokens',
@@ -235,8 +226,6 @@ class DioClient {
                 _refreshCompleter = null;
               }
 
-              // Check if the error is due to blacklisted/invalid refresh token
-              // or if the user/account no longer exists
               bool shouldLogout = false;
               if (e is DioException) {
                 final statusCode = e.response?.statusCode;
@@ -251,12 +240,10 @@ class DioClient {
                 }
               }
 
-              // Only logout if refresh token is actually invalid/expired
-              // or account doesn't exist. Don't logout on network errors.
+              // Don't logout on network errors, only on invalid/expired token
               if (shouldLogout) {
                 await _forceLogout();
               } else {
-                // Only log severe for truly unexpected errors (network, etc.)
                 _log.severe('Unexpected error during token refresh', e);
               }
               return handler.next(error);
@@ -289,7 +276,6 @@ class DioClient {
       ),
     );
 
-    // Add cache interceptor
     _cacheService = CacheService();
     _dio.interceptors.add(_cacheService.interceptor);
     _dio.interceptors.add(_cacheService.loggingInterceptor);
@@ -373,31 +359,15 @@ class DioClient {
   }
 
   Future<UserSettingsModel?> getSettings() async {
-    // Ensure PrefService is initialized
     await _prefService.init();
 
     try {
-      // Check for critical field to detect if settings have been fetched
-      final timeZone = _prefService.getString('time_zone');
-      if (timeZone == null) {
-        // Settings not in cache - fetch from API to ensure they're available
-        _log.info('Settings not in cache, fetching from API ...');
-        final fetchedSettings = await fetchSettings();
-        if (fetchedSettings != null) {
-          return fetchedSettings;
-        }
-        // Fetch failed - return null so page can show error state with retry
-        _log.warning('Failed to fetch settings from API');
-        return null;
-      }
-
-      return UserSettingsModel.fromJson({
-        'time_zone': timeZone,
+      final cachedJson = <String, dynamic>{
+        'time_zone': _prefService.getString('time_zone'),
         'color_by_category': _prefService.getBool('color_by_category'),
         'default_view': _prefService.getInt('default_view'),
         'color_scheme_theme': _prefService.getInt('color_scheme_theme'),
         'week_starts_on': _prefService.getInt('week_starts_on'),
-        'all_day_offset': _prefService.getInt('all_day_offset'),
         'whats_new_version_seen': _prefService.getInt('whats_new_version_seen'),
         'show_getting_started': _prefService.getBool('show_getting_started'),
         'events_color': _prefService.getString('events_color'),
@@ -420,7 +390,22 @@ class DioClient {
         ),
         'is_setup_complete': _prefService.getBool('is_setup_complete'),
         'calendar_event_limit': _prefService.getBool('calendar_event_limit'),
-      });
+        'at_risk_threshold': _prefService.getInt('at_risk_threshold'),
+        'on_track_tolerance': _prefService.getInt('on_track_tolerance'),
+        'show_week_numbers': _prefService.getBool('show_week_numbers'),
+      };
+
+      if (cachedJson.values.any((v) => v == null)) {
+        _log.info('Fetching settings from API ...');
+        final fetchedSettings = await fetchSettings();
+        if (fetchedSettings != null) {
+          return fetchedSettings;
+        }
+        _log.warning('Failed to fetch settings from API');
+        return null;
+      }
+
+      return UserSettingsModel.fromJson(cachedJson);
     } catch (parseError) {
       _log.info('Failed to parse cached settings: $parseError');
       return await fetchSettings();
@@ -428,7 +413,6 @@ class DioClient {
   }
 
   Future<List<void>> saveSettings(UserSettingsModel settings) async {
-    // Sync ThemeNotifier with backend value
     final themeMode = switch (settings.colorSchemeTheme) {
       0 => ThemeMode.light,
       1 => ThemeMode.dark,
@@ -442,7 +426,6 @@ class DioClient {
       ?_prefService.setInt('default_view', settings.defaultView),
       ?_prefService.setInt('color_scheme_theme', settings.colorSchemeTheme),
       ?_prefService.setInt('week_starts_on', settings.weekStartsOn),
-      ?_prefService.setInt('all_day_offset', settings.allDayOffset),
       ?_prefService.setString(
         'events_color',
         HeliumColors.colorToHex(settings.eventsColor),
@@ -492,6 +475,9 @@ class DioClient {
         settings.dragAndDropOnMobile,
       ),
       ?_prefService.setBool('is_setup_complete', settings.isSetupComplete),
+      ?_prefService.setInt('at_risk_threshold', settings.atRiskThreshold),
+      ?_prefService.setInt('on_track_tolerance', settings.onTrackTolerance),
+      ?_prefService.setBool('show_week_numbers', settings.showWeekNumbers),
     ]);
   }
 
