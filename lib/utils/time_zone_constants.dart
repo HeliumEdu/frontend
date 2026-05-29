@@ -5,8 +5,11 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+// AUTO-GENERATED — DO NOT EDIT.
+// Refreshed periodically from IANA tzdata via:
+//   platform/bin/refresh-timezones.py
+
 import 'package:heliumapp/data/models/drop_down_item.dart';
-import 'package:heliumapp/utils/dropdown_extensions.dart';
 
 class TimeZoneConstants {
   static final List<String> all = [
@@ -102,7 +105,9 @@ class TimeZoneConstants {
     'America/Cayman',
     'America/Chicago',
     'America/Chihuahua',
+    'America/Ciudad_Juarez',
     'America/Costa_Rica',
+    'America/Coyhaique',
     'America/Creston',
     'America/Cuiaba',
     'America/Curacao',
@@ -115,9 +120,9 @@ class TimeZoneConstants {
     'America/Edmonton',
     'America/Eirunepe',
     'America/El_Salvador',
+    'America/Fort_Nelson',
     'America/Fortaleza',
     'America/Glace_Bay',
-    'America/Godthab',
     'America/Goose_Bay',
     'America/Grand_Turk',
     'America/Grenada',
@@ -162,32 +167,29 @@ class TimeZoneConstants {
     'America/Moncton',
     'America/Monterrey',
     'America/Montevideo',
-    'America/Montreal',
     'America/Montserrat',
     'America/Nassau',
     'America/New_York',
-    'America/Nipigon',
     'America/Nome',
     'America/Noronha',
     'America/North_Dakota/Beulah',
     'America/North_Dakota/Center',
     'America/North_Dakota/New_Salem',
+    'America/Nuuk',
     'America/Ojinaga',
     'America/Panama',
-    'America/Pangnirtung',
     'America/Paramaribo',
     'America/Phoenix',
     'America/Port-au-Prince',
     'America/Port_of_Spain',
     'America/Porto_Velho',
     'America/Puerto_Rico',
-    'America/Rainy_River',
+    'America/Punta_Arenas',
     'America/Rankin_Inlet',
     'America/Recife',
     'America/Regina',
     'America/Resolute',
     'America/Rio_Branco',
-    'America/Santa_Isabel',
     'America/Santarem',
     'America/Santiago',
     'America/Santo_Domingo',
@@ -203,7 +205,6 @@ class TimeZoneConstants {
     'America/Swift_Current',
     'America/Tegucigalpa',
     'America/Thule',
-    'America/Thunder_Bay',
     'America/Tijuana',
     'America/Toronto',
     'America/Tortola',
@@ -211,7 +212,6 @@ class TimeZoneConstants {
     'America/Whitehorse',
     'America/Winnipeg',
     'America/Yakutat',
-    'America/Yellowknife',
 
     // Antarctica
     'Antarctica/Casey',
@@ -223,6 +223,7 @@ class TimeZoneConstants {
     'Antarctica/Palmer',
     'Antarctica/Rothera',
     'Antarctica/Syowa',
+    'Antarctica/Troll',
     'Antarctica/Vostok',
 
     // Arctic
@@ -236,23 +237,24 @@ class TimeZoneConstants {
     'Asia/Aqtau',
     'Asia/Aqtobe',
     'Asia/Ashgabat',
+    'Asia/Atyrau',
     'Asia/Baghdad',
     'Asia/Bahrain',
     'Asia/Baku',
     'Asia/Bangkok',
+    'Asia/Barnaul',
     'Asia/Beirut',
     'Asia/Bishkek',
     'Asia/Brunei',
-    'Asia/Choibalsan',
-    'Asia/Chongqing',
+    'Asia/Chita',
     'Asia/Colombo',
     'Asia/Damascus',
     'Asia/Dhaka',
     'Asia/Dili',
     'Asia/Dubai',
     'Asia/Dushanbe',
+    'Asia/Famagusta',
     'Asia/Gaza',
-    'Asia/Harbin',
     'Asia/Hebron',
     'Asia/Ho_Chi_Minh',
     'Asia/Hong_Kong',
@@ -264,7 +266,6 @@ class TimeZoneConstants {
     'Asia/Kabul',
     'Asia/Kamchatka',
     'Asia/Karachi',
-    'Asia/Kashgar',
     'Asia/Kathmandu',
     'Asia/Khandyga',
     'Asia/Kolkata',
@@ -286,26 +287,29 @@ class TimeZoneConstants {
     'Asia/Pontianak',
     'Asia/Pyongyang',
     'Asia/Qatar',
+    'Asia/Qostanay',
     'Asia/Qyzylorda',
-    'Asia/Rangoon',
     'Asia/Riyadh',
     'Asia/Sakhalin',
     'Asia/Samarkand',
     'Asia/Seoul',
     'Asia/Shanghai',
     'Asia/Singapore',
+    'Asia/Srednekolymsk',
     'Asia/Taipei',
     'Asia/Tashkent',
     'Asia/Tbilisi',
     'Asia/Tehran',
     'Asia/Thimphu',
     'Asia/Tokyo',
+    'Asia/Tomsk',
     'Asia/Ulaanbaatar',
     'Asia/Urumqi',
     'Asia/Ust-Nera',
     'Asia/Vientiane',
     'Asia/Vladivostok',
     'Asia/Yakutsk',
+    'Asia/Yangon',
     'Asia/Yekaterinburg',
     'Asia/Yerevan',
 
@@ -325,7 +329,6 @@ class TimeZoneConstants {
     'Australia/Adelaide',
     'Australia/Brisbane',
     'Australia/Broken_Hill',
-    'Australia/Currie',
     'Australia/Darwin',
     'Australia/Eucla',
     'Australia/Hobart',
@@ -343,12 +346,10 @@ class TimeZoneConstants {
     'Canada/Newfoundland',
     'Canada/Pacific',
 
-    // Etc
-    'Etc/UTC',
-
     // Europe
     'Europe/Amsterdam',
     'Europe/Andorra',
+    'Europe/Astrakhan',
     'Europe/Athens',
     'Europe/Belgrade',
     'Europe/Berlin',
@@ -367,7 +368,8 @@ class TimeZoneConstants {
     'Europe/Istanbul',
     'Europe/Jersey',
     'Europe/Kaliningrad',
-    'Europe/Kiev',
+    'Europe/Kirov',
+    'Europe/Kyiv',
     'Europe/Lisbon',
     'Europe/Ljubljana',
     'Europe/London',
@@ -387,13 +389,14 @@ class TimeZoneConstants {
     'Europe/Samara',
     'Europe/San_Marino',
     'Europe/Sarajevo',
+    'Europe/Saratov',
     'Europe/Simferopol',
     'Europe/Skopje',
     'Europe/Sofia',
     'Europe/Stockholm',
     'Europe/Tallinn',
     'Europe/Tirane',
-    'Europe/Uzhgorod',
+    'Europe/Ulyanovsk',
     'Europe/Vaduz',
     'Europe/Vatican',
     'Europe/Vienna',
@@ -401,8 +404,10 @@ class TimeZoneConstants {
     'Europe/Volgograd',
     'Europe/Warsaw',
     'Europe/Zagreb',
-    'Europe/Zaporozhye',
     'Europe/Zurich',
+
+    // GMT
+    'GMT',
 
     // Indian
     'Indian/Antananarivo',
@@ -420,11 +425,11 @@ class TimeZoneConstants {
     // Pacific
     'Pacific/Apia',
     'Pacific/Auckland',
+    'Pacific/Bougainville',
     'Pacific/Chatham',
     'Pacific/Chuuk',
     'Pacific/Easter',
     'Pacific/Efate',
-    'Pacific/Enderbury',
     'Pacific/Fakaofo',
     'Pacific/Fiji',
     'Pacific/Funafuti',
@@ -433,7 +438,7 @@ class TimeZoneConstants {
     'Pacific/Guadalcanal',
     'Pacific/Guam',
     'Pacific/Honolulu',
-    'Pacific/Johnston',
+    'Pacific/Kanton',
     'Pacific/Kiritimati',
     'Pacific/Kosrae',
     'Pacific/Kwajalein',
@@ -456,6 +461,25 @@ class TimeZoneConstants {
     'Pacific/Tongatapu',
     'Pacific/Wake',
     'Pacific/Wallis',
+
+    // US
+    'US/Alaska',
+    'US/Arizona',
+    'US/Central',
+    'US/Eastern',
+    'US/Hawaii',
+    'US/Mountain',
+    'US/Pacific',
+
+    // UTC
+    'UTC',
   ];
-  static final List<DropDownItem<String>> items = all.toDropDownItems();
+
+  static String _humanize(String tz) =>
+      tz.replaceAll('_', ' ').replaceAll('/', ' / ');
+
+  static final List<DropDownItem<String>> items = List.generate(
+    all.length,
+    (i) => DropDownItem(id: i, value: all[i], label: _humanize(all[i])),
+  );
 }

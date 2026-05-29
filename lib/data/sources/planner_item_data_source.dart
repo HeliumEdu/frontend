@@ -15,8 +15,11 @@ import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
+import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
+import 'package:heliumapp/data/models/planner/resource_model.dart';
 import 'package:heliumapp/data/models/planner/course_schedule_event_model.dart';
+import 'package:heliumapp/data/models/planner/event_base_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/external_calendar_event_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
@@ -28,6 +31,7 @@ import 'package:heliumapp/domain/repositories/homework_repository.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
+import 'package:heliumapp/utils/search_helpers.dart';
 import 'package:timezone/standalone.dart' as tz;
 import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:logging/logging.dart';
@@ -35,7 +39,7 @@ import 'package:syncfusion_flutter_calendar/calendar.dart';
 
 final _log = Logger('data.sources');
 
-/// Optimistic override for planner item start/end times during drag-drop/resize.
+/// Optimistic override for planner item start/end times during drag-drop/resize
 class PlannerItemTimeOverride {
   final String start;
   final String end;
@@ -51,7 +55,9 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   UserSettingsModel userSettings;
 
   List<CourseModel>? courses;
+  Map<int, CourseGroupModel>? courseGroupsById;
   Map<int, CategoryModel>? categoriesMap;
+  Map<int, ResourceModel>? resourcesMap;
 
   final Map<String, List<PlannerItemBaseModel>> _dateRangeCache = {};
 
@@ -64,15 +70,21 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   int _todosItemsPerPage = 10;
   final Map<int, bool> _completedOverrides = {};
   final Map<int, PlannerItemTimeOverride> _timeOverrides = {};
-
-  /// Maps calendar item ID to its position in the sorted list for items at the
-  /// same base time. Used to apply seconds-based adjustments that encode the full
-  /// sort order (type --> course --> title) into times seen by SfCalendar.
-  final Map<int, int> _sortPositions = {};
+  bool _isMonthView = false;
   Timer? _filterDebounceTimer;
   bool _isFilteringInProgress = false;
   Completer<void>? _filterCompleter;
   bool _isRefreshing = false;
+  // SfCalendar has two independent notification channels that must both be
+  // gated during the pointer-down → drag-start hit-test window:
+  //   (1) our Flutter ChangeNotifier (_changeNotifier) — triggers widget-tree
+  //       rebuilds via ListenableBuilder
+  //   (2) the SfCalendar base-class notifyListeners(reset, ...) — rebuilds
+  //       SfCalendar's internal Rect/hit-test cache
+  // _pendingChangeNotification covers (1); _pendingCalendarReset covers (2).
+  bool _changeNotificationsFrozen = false;
+  bool _pendingChangeNotification = false;
+  bool _pendingCalendarReset = false;
 
   /// Duration for filter debouncing. Set to Duration.zero in tests for
   /// synchronous behavior.
@@ -99,10 +111,68 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   /// overlay.
   bool get isRefreshing => _isRefreshing;
 
+  /// Tell the data source which calendar view is active.
+  /// In month view, all-day items are reported as timed (isAllDay = false) so
+  /// SfCalendar uses getStartTime for ordering. SfCalendar's internal sort for
+  /// isAllDay == true items ignores list order and uses only start time — when
+  /// start times are identical it falls back to an internal tiebreaker we can't
+  /// control. Reporting as timed forces it to use our getStartTime values, which
+  /// encode type priority as a minute offset to guarantee stable ordering.
+  set isMonthView(bool value) {
+    if (_isMonthView == value) return;
+    _isMonthView = value;
+    if (appointments != null && appointments!.isNotEmpty && !_isDisposed) {
+      notifyListeners(CalendarDataSourceAction.reset, appointments!);
+    }
+  }
+
   void _notifyChangeListeners() {
     if (_isDisposed) return;
+    if (_changeNotificationsFrozen) {
+      _pendingChangeNotification = true;
+      return;
+    }
     // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
     _changeNotifier.notifyListeners();
+  }
+
+  /// Prevents [_notifyChangeListeners] from firing until [thawChangeNotifications]
+  /// is called. Any notification that arrives while frozen is coalesced into one
+  /// flush on thaw. Used to protect SfCalendar's hit-test window between
+  /// pointer-down and drag-start from mid-flight rebuilds.
+  void freezeChangeNotifications() {
+    _changeNotificationsFrozen = true;
+    _pendingChangeNotification = false;
+  }
+
+  /// Re-enables notifications and flushes any that arrived while frozen.
+  /// Flush order matters: calendar reset (channel 2) before widget-tree
+  /// notification (channel 1), so SfCalendar's Rect cache is current before
+  /// the widget tree rebuilds and triggers a new layout pass.
+  void thawChangeNotifications() {
+    _changeNotificationsFrozen = false;
+    if (_pendingCalendarReset && !_isDisposed && appointments != null) {
+      _pendingCalendarReset = false;
+      notifyListeners(CalendarDataSourceAction.reset, appointments!);
+    }
+    if (_pendingChangeNotification) {
+      _pendingChangeNotification = false;
+      _notifyChangeListeners();
+    }
+  }
+
+  /// Fires the SfCalendar base-class notification (channel 2 — rebuilds
+  /// SfCalendar's internal Rect/hit-test cache), distinct from
+  /// [_notifyChangeListeners] which fires channel 1 (our Flutter ChangeNotifier
+  /// → widget-tree rebuild). Both channels must be gated during drags; calling
+  /// notifyListeners(reset, ...) directly would bypass the freeze gate.
+  void _notifyCalendarReset() {
+    if (_isDisposed || appointments == null) return;
+    if (_changeNotificationsFrozen) {
+      _pendingCalendarReset = true;
+      return;
+    }
+    notifyListeners(CalendarDataSourceAction.reset, appointments!);
   }
 
   /// Clears all cached calendar data and triggers a refresh.
@@ -135,23 +205,37 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   /// Refreshes only external calendar events without clearing other cached data.
   /// Use this when external calendar settings change (enable/disable) to avoid
   /// losing homework/event data needed by the Todos table.
-  Future<void> refreshExternalCalendarEvents({
-    DateTime? visibleStart,
-    DateTime? visibleEnd,
-  }) async {
+  ///
+  /// Refetches over the union of all cached date ranges rather than a single
+  /// visible range, since [handleLoadMore] lazily caches ranges beyond the
+  /// current viewport that still need their external events kept in sync.
+  Future<void> refreshExternalCalendarEvents() async {
     _isRefreshing = true;
     _notifyChangeListeners();
 
     try {
       _log.info('Refreshing external calendar events only');
 
-      if (visibleStart != null && visibleEnd != null) {
-        final newEvents = await externalCalendarRepository.getExternalCalendarEvents(
-          from: visibleStart,
-          to: visibleEnd,
-          shownOnCalendar: true,
-          forceRefresh: true,
-        );
+      if (_dateRangeCache.isNotEmpty) {
+        final cachedRanges = _dateRangeCache.keys.map((key) {
+          final parts = key.split('_');
+          return (DateTime.parse(parts[0]), DateTime.parse(parts[1]));
+        }).toList();
+
+        final unionStart = cachedRanges
+            .map((r) => r.$1)
+            .reduce((a, b) => a.isBefore(b) ? a : b);
+        final unionEnd = cachedRanges
+            .map((r) => r.$2)
+            .reduce((a, b) => a.isAfter(b) ? a : b);
+
+        final newEvents = await externalCalendarRepository
+            .getExternalCalendarEvents(
+              from: unionStart,
+              to: unionEnd,
+              shownOnCalendar: true,
+              forceRefresh: true,
+            );
 
         for (final entry in _dateRangeCache.entries) {
           final items = entry.value;
@@ -213,13 +297,23 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       Map.unmodifiable(_completedOverrides);
 
   /// Returns all planner items from all cached date ranges, deduplicated by type and id.
+  ///
+  /// [ExternalCalendarEventModel] uses a content-based key (ownerId + start + title)
+  /// instead of the platform-assigned id because the backend synthesizes sequential
+  /// ids per-request, making them unstable across different date-range queries. Once
+  /// the backend is updated to derive stable ids from the ICS event UID, this special
+  /// case can be removed and all types can use the standard type:id key.
   List<PlannerItemBaseModel> get allPlannerItems {
     final seen = <String>{};
     final items = <PlannerItemBaseModel>[];
     for (final rangeItems in _dateRangeCache.values) {
       for (final item in rangeItems) {
-        // Use type + id as key to avoid collisions between different item types
-        final key = '${item.runtimeType}:${item.id}';
+        final String key;
+        if (item is ExternalCalendarEventModel) {
+          key = 'ExternalCalendarEventModel:${item.ownerId}:${item.start.millisecondsSinceEpoch}:${item.title}';
+        } else {
+          key = '${item.runtimeType}:${item.id}';
+        }
         if (seen.add(key)) {
           items.add(item);
         }
@@ -258,6 +352,16 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
             continue;
           }
 
+          final isException = appointment.exceptionDates.any(
+            (e) =>
+                e.year == occurrenceStart.year &&
+                e.month == occurrenceStart.month &&
+                e.day == occurrenceStart.day,
+          );
+          if (isException) {
+            continue;
+          }
+
           final duration = appointment.end.difference(appointment.start);
           itemsForDay.add(
             CourseScheduleEventModel(
@@ -275,18 +379,58 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
               color: appointment.color,
               ownerId: appointment.ownerId,
               recurrenceRule: appointment.recurrenceRule,
+              exceptionDates: appointment.exceptionDates,
             ),
           );
         }
         continue;
       }
 
-      final itemStart = appointment.start;
-      final isSameDay =
-          itemStart.year == dayStart.year &&
-          itemStart.month == dayStart.month &&
-          itemStart.day == dayStart.day;
-      if (isSameDay) {
+      // Handle RRULEs from the backend
+      if (appointment is EventBaseModel &&
+          (appointment.recurrenceRule?.isNotEmpty ?? false)) {
+        final occurrences = SfCalendar.getRecurrenceDateTimeCollection(
+          appointment.recurrenceRule!,
+          appointment.start,
+          specificStartDate: dayStart,
+          specificEndDate: dayEnd,
+        );
+
+        for (final occurrenceStart in occurrences) {
+          final isSameDay =
+              occurrenceStart.year == dayStart.year &&
+              occurrenceStart.month == dayStart.month &&
+              occurrenceStart.day == dayStart.day;
+          if (!isSameDay) {
+            continue;
+          }
+
+          final isException = appointment.exceptionDates.any(
+            (e) =>
+                e.year == occurrenceStart.year &&
+                e.month == occurrenceStart.month &&
+                e.day == occurrenceStart.day,
+          );
+          if (isException) {
+            continue;
+          }
+
+          final duration = appointment.end.difference(appointment.start);
+          itemsForDay.add(
+            appointment.copyAtOccurrence(
+              occurrenceStart,
+              occurrenceStart.add(duration),
+            ),
+          );
+        }
+        continue;
+      }
+
+      // Include any item that overlaps with the target day, not just items that
+      // start on the day. Multi-day events (allDay or timed) span multiple cells
+      // in month view and must be counted for each day they cover.
+      if (appointment.start.isBefore(dayEnd) &&
+          appointment.end.isAfter(dayStart)) {
         itemsForDay.add(appointment);
       }
     }
@@ -308,28 +452,81 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     return _getData(index).id;
   }
 
+  DateTime _effectiveStart(PlannerItemBaseModel item) {
+    final override = _timeOverrides[item.id];
+    return override != null ? DateTime.parse(override.start) : item.start;
+  }
+
+  DateTime _effectiveEnd(PlannerItemBaseModel item) {
+    final override = _timeOverrides[item.id];
+    return override != null ? DateTime.parse(override.end) : item.end;
+  }
+
+  /// Returns the position of a timed item at [index] within its minute-level
+  /// group — how many preceding timed items share the same date + hour + minute.
+  /// Used to assign distinct seconds offsets so SfCalendar preserves our sort
+  /// order for timed items with identical start times.
+  int _timedPositionInGroup(int index, PlannerItemBaseModel item) {
+    final baseMinute = DateTime(
+      item.start.year, item.start.month, item.start.day,
+      item.start.hour, item.start.minute,
+    );
+    int position = 0;
+    for (int i = 0; i < index; i++) {
+      final other = _getData(i);
+      if (!other.allDay) {
+        final otherMinute = DateTime(
+          other.start.year, other.start.month, other.start.day,
+          other.start.hour, other.start.minute,
+        );
+        if (otherMinute == baseMinute) position++;
+      }
+    }
+    return position;
+  }
+
+  /// Returns the position of an all-day item at [index] within its day group —
+  /// how many preceding all-day items share the same date. Used to assign
+  /// distinct seconds offsets in month view (where all-day items are reported
+  /// as timed) so SfCalendar preserves our sort order for same-type all-day
+  /// items that would otherwise have identical start times.
+  int _allDayPositionInGroup(int index, PlannerItemBaseModel item) {
+    final baseDate = DateTime(
+      item.start.year, item.start.month, item.start.day,
+    );
+    int position = 0;
+    for (int i = 0; i < index; i++) {
+      final other = _getData(i);
+      if (other.allDay) {
+        final otherDate = DateTime(
+          other.start.year, other.start.month, other.start.day,
+        );
+        if (otherDate == baseDate) position++;
+      }
+    }
+    return position;
+  }
+
+  tz.TZDateTime _midnightOnUtcDate(DateTime utcTime) {
+    final d = utcTime.toUtc();
+    return tz.TZDateTime(userSettings.timeZone, d.year, d.month, d.day);
+  }
+
   @override
   DateTime getStartTime(int index) {
     final item = _getData(index);
-
-    // Check for optimistic override first (drag-drop/resize - still strings)
     final override = _timeOverrides[item.id];
-    final baseTime = tz.TZDateTime.from(
-      override != null ? DateTime.parse(override.start) : item.start,
-      userSettings.timeZone,
-    );
-
-    // All-day events: no adjustment (SfCalendar handles its own all-day sorting)
-    if (item.allDay) {
-      return baseTime;
-    }
-
-    // Timed events: subtract seconds to encode sort order
+    final rawStart = override != null ? DateTime.parse(override.start) : item.start;
     final priority = Sort.typeSortPriority[item.plannerItemType] ?? 0;
-    final position = _sortPositions[item.id] ?? 0;
+    if (item.allDay) {
+      final midnight = _midnightOnUtcDate(rawStart);
+      final position = _allDayPositionInGroup(index, item);
+      return midnight.add(Duration(minutes: priority, seconds: position));
+    }
+    final baseTime = tz.TZDateTime.from(rawStart, userSettings.timeZone);
     final adjustment = Sort.getTimedEventStartTimeAdjustmentSeconds(
       priority,
-      position,
+      _timedPositionInGroup(index, item),
     );
     return baseTime.subtract(Duration(seconds: adjustment));
   }
@@ -337,34 +534,46 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   @override
   DateTime getEndTime(int index) {
     final plannerItem = _getData(index);
-
-    // Check for optimistic override first (drag-drop/resize - still strings)
     final override = _timeOverrides[plannerItem.id];
-    final startTime = tz.TZDateTime.from(
-      override != null ? DateTime.parse(override.start) : plannerItem.start,
-      userSettings.timeZone,
-    );
-    final endTime = tz.TZDateTime.from(
-      override != null ? DateTime.parse(override.end) : plannerItem.end,
-      userSettings.timeZone,
-    );
-
-    // All-day events: sort order is encoded in start time, just adjust end for display
+    final rawStart = override != null ? DateTime.parse(override.start) : plannerItem.start;
+    final rawEnd = override != null ? DateTime.parse(override.end) : plannerItem.end;
     if (plannerItem.allDay) {
-      final adjustedEnd = endTime.subtract(const Duration(days: 1));
-      return adjustedEnd.isBefore(startTime) ? startTime : adjustedEnd;
+      final priority = Sort.typeSortPriority[plannerItem.plannerItemType] ?? 0;
+      final position = _allDayPositionInGroup(index, plannerItem);
+      final offset = Duration(minutes: priority, seconds: position);
+      final startMidnight = _midnightOnUtcDate(rawStart);
+      final endMidnight = _midnightOnUtcDate(rawEnd);
+      if (_isMonthView) {
+        // Month view: isAllDay returns false so SfCalendar treats these as timed.
+        // Subtract 1 second to convert exclusive end (next day 00:00) to
+        // inclusive end (23:59:59) so the event stays within the correct day cell.
+        final adjustedStart = startMidnight.add(offset);
+        final adjustedEnd = endMidnight.subtract(const Duration(seconds: 1));
+        return adjustedEnd.isBefore(adjustedStart) ? adjustedStart : adjustedEnd;
+      }
+      // Week/day view: isAllDay returns true; subtract 1 day for SfCalendar's
+      // exclusive end convention for all-day items.
+      final adjustedStart = startMidnight.add(offset);
+      final adjustedEnd = endMidnight.subtract(const Duration(days: 1)).add(offset);
+      return adjustedEnd.isBefore(adjustedStart) ? adjustedStart : adjustedEnd;
     }
-
-    // Timed events: subtract to encode sort order (uses minutes to avoid visible shortening)
+    // Timed: apply same adjustment as getStartTime so visual duration is preserved.
+    final endTime = tz.TZDateTime.from(rawEnd, userSettings.timeZone);
     final priority = Sort.typeSortPriority[plannerItem.plannerItemType] ?? 0;
-    final position = _sortPositions[plannerItem.id] ?? 0;
-    final adjustment = Sort.getTimedEventEndTimeAdjustment(priority, position);
+    final adjustment = Sort.getTimedEventEndTimeAdjustment(
+      priority,
+      _timedPositionInGroup(index, plannerItem),
+    );
     return endTime.subtract(adjustment);
   }
 
   @override
   bool isAllDay(int index) {
-    return _getData(index).allDay;
+    // In month view, report all-day items as timed so SfCalendar uses
+    // getStartTime for ordering (see isMonthView setter for full explanation).
+    final item = _getData(index);
+    if (_isMonthView && item.allDay) return false;
+    return item.allDay;
   }
 
   @override
@@ -382,6 +591,21 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     final item = _getData(index);
     if (item is CourseScheduleEventModel) {
       return item.recurrenceRule;
+    }
+    if (item is EventBaseModel) {
+      return item.recurrenceRule;
+    }
+    return null;
+  }
+
+  @override
+  List<DateTime>? getRecurrenceExceptionDates(int index) {
+    final item = _getData(index);
+    if (item is CourseScheduleEventModel && item.exceptionDates.isNotEmpty) {
+      return List<DateTime>.of(item.exceptionDates);
+    }
+    if (item is EventBaseModel && item.exceptionDates.isNotEmpty) {
+      return List<DateTime>.of(item.exceptionDates);
     }
     return null;
   }
@@ -469,6 +693,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
           courses: courses ?? [],
           from: startDate,
           to: endDate,
+          courseGroupsById: courseGroupsById,
           shownOnCalendar: true,
           forceRefresh: forceRefresh,
         ),
@@ -511,6 +736,9 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     if (!_hasLoadedInitialData) {
       _hasLoadedInitialData = true;
       try {
+        // Defer initial notifyListeners to avoid calling it while SfCalendar
+        // is still performing its first layout; falls back to sync if binding
+        // is unavailable (e.g., during tests)
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _notifyChangeListeners();
         });
@@ -527,8 +755,22 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   List<HomeworkModel> get allHomeworks =>
       allPlannerItems.whereType<HomeworkModel>().toList();
 
-  List<EventModel> get allEvents =>
-      allPlannerItems.whereType<EventModel>().toList();
+  /// Recurring Helium [EventModel]s are hidden from the planner until HE-184
+  /// ships the recurrence picker UI. The data layer (model fields, SfCalendar
+  /// wiring, backend API) already supports them — this filter only prevents
+  /// rendering, where editing/dragging/deleting an occurrence would silently
+  /// mutate the entire series (no per-occurrence affordances yet).
+  /// External-calendar and course-schedule recurring events are unaffected.
+  List<EventModel> get allEvents {
+    final all = allPlannerItems.whereType<EventModel>().toList();
+    final hidden = all.where((e) => e.recurrenceRule != null).length;
+    if (hidden > 0) {
+      _log.warning(
+        'Hiding $hidden recurring EventModel(s) — no per-occurrence edit UI yet (HE-184)',
+      );
+    }
+    return all.where((e) => e.recurrenceRule == null).toList();
+  }
 
   List<CourseScheduleEventModel> get allCourseScheduleEvents =>
       allPlannerItems.whereType<CourseScheduleEventModel>().toList();
@@ -575,8 +817,22 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       items.addAll(_applySearchFilterToItems(allExternalCalendarEvents));
     }
 
-    // Sort using centralized logic from sort_helpers.dart
-    Sort.byStartThenTitle(items);
+    // Sort using effective (override-aware) times so drag-drop optimistic
+    // positioning matches the list order SfCalendar reads from getStartTime.
+    items.sort((a, b) => Sort.comparePlannerItems(
+      aType: a.plannerItemType,
+      bType: b.plannerItemType,
+      aAllDay: a.allDay,
+      bAllDay: b.allDay,
+      aStart: _effectiveStart(a),
+      bStart: _effectiveStart(b),
+      aEnd: _effectiveEnd(a),
+      bEnd: _effectiveEnd(b),
+      aTitle: a.title,
+      bTitle: b.title,
+      aCourseId: a is HomeworkModel ? a.course.id : null,
+      bCourseId: b is HomeworkModel ? b.course.id : null,
+    ));
     return items;
   }
 
@@ -585,8 +841,9 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   ) {
     if (_searchQuery.isEmpty) return items;
 
-    final query = _searchQuery.toLowerCase();
-    return items.where((item) => _matchesSearch(item, query)).toList();
+    return items
+        .where((item) => SearchHelper.matches(item.title, _searchQuery))
+        .toList();
   }
 
   void setFilteredCourses(Map<int, bool> courses) {
@@ -729,16 +986,12 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       }
     }
 
-    // Add immediately for instant visibility, then async refilter for sorting
     if (!appointments!.any(
       (item) => (item as PlannerItemBaseModel).id == plannerItem.id,
     )) {
       appointments!.add(plannerItem);
       Sort.byStartThenTitle(appointments!.cast<PlannerItemBaseModel>());
-      _buildSortPositions(appointments!.cast<PlannerItemBaseModel>());
-      if (!_isDisposed) {
-        notifyListeners(CalendarDataSourceAction.add, [plannerItem]);
-      }
+      _notifyCalendarReset();
     }
 
     _applyFiltersAndNotify();
@@ -773,18 +1026,20 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     );
 
     if (oldIndex != -1) {
-      final oldItem = appointments![oldIndex];
-      appointments!.removeAt(oldIndex);
-      if (!_isDisposed) {
-        notifyListeners(CalendarDataSourceAction.remove, [oldItem]);
-      }
-
-      appointments!.add(plannerItem);
+      appointments![oldIndex] = plannerItem;
       Sort.byStartThenTitle(appointments!.cast<PlannerItemBaseModel>());
-      _buildSortPositions(appointments!.cast<PlannerItemBaseModel>());
-      if (!_isDisposed) {
-        notifyListeners(CalendarDataSourceAction.add, [plannerItem]);
-      }
+      _notifyCalendarReset();
+      // Force SfCalendar's per-appointment cache to rebuild.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_isDisposed || appointments == null) return;
+        final item = appointments!.firstWhereOrNull(
+          (a) => (a as PlannerItemBaseModel).id == plannerItem.id,
+        );
+        if (item == null) return;
+        notifyListeners(CalendarDataSourceAction.remove, [item]);
+        notifyListeners(CalendarDataSourceAction.add, [item]);
+        notifyListeners(CalendarDataSourceAction.reset, appointments!);
+      });
     } else {
       _applyFiltersAndNotify();
     }
@@ -811,8 +1066,6 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       );
       appointments!.remove(removedItem);
       _completedOverrides.remove(plannerItemId);
-      _sortPositions.remove(plannerItemId);
-      _buildSortPositions(appointments!.cast<PlannerItemBaseModel>());
       if (!_isDisposed) {
         notifyListeners(CalendarDataSourceAction.remove, [removedItem]);
       }
@@ -832,29 +1085,72 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     _notifyChangeListeners();
   }
 
-  // Optimistic UI for drag-drop/resize
+  bool hasTimeOverride(int itemId) => _timeOverrides.containsKey(itemId);
+
+  /// Optimistic override for drag-drop/resize. Updates getStartTime/getEndTime
+  /// immediately so the item visually snaps to the new position before the API
+  /// responds. Rebuilds appointments! synchronously from source-of-truth so the
+  /// current frame renders at the new position. Safe to call synchronously
+  /// because it is only ever called from event callbacks (onDragEnd,
+  /// onAppointmentResizeEnd), not during build or paint.
   void setTimeOverride(int itemId, String start, String end) {
     _timeOverrides[itemId] = PlannerItemTimeOverride(start: start, end: end);
+    if (_isDisposed || appointments == null) return;
+    appointments!.clear();
+    appointments!.addAll(_filteredPlannerItems);
+    notifyListeners(CalendarDataSourceAction.reset, appointments!);
+    // SfCalendar caches the formatted time label on its internal appointment
+    // object and doesn't refresh it from getStartTime on a reset notification.
+    // A post-frame remove+add forces it to fully reconstruct the appointment,
+    // including the displayed time label. Month view items show no time label,
+    // so skip this in month view — the deferred reset is what races the next
+    // drag's hit-test resolution.
+    // https://github.com/syncfusion/flutter-widgets/issues/2523
+    if (!_isMonthView) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_isDisposed || appointments == null) return;
+        final item = appointments!.firstWhereOrNull(
+          (a) => (a as PlannerItemBaseModel).id == itemId,
+        );
+        if (item == null) return;
+        // remove+add refreshes SfCalendar's cached time label for this item.
+        // The follow-up reset restores correct list order — add always appends
+        // to the end of SfCalendar's internal list, causing a one-frame flash
+        // where the item appears last before the reset re-sorts it.
+        notifyListeners(CalendarDataSourceAction.remove, [item]);
+        notifyListeners(CalendarDataSourceAction.add, [item]);
+        notifyListeners(CalendarDataSourceAction.reset, appointments!);
+      });
+    }
+    _notifyChangeListeners();
+  }
 
-    Sort.byStartThenTitle(appointments!.cast<PlannerItemBaseModel>());
-    _buildSortPositions(appointments!.cast<PlannerItemBaseModel>());
-
-    // Defer notification to avoid triggering rebuild during paint phase.
-    // Syncfusion's _SelectionPainter crashes (NoSuchMethodError on null check)
-    // if notifyListeners is called while a repaint is already in progress.
+  /// Discards any rogue copies SfCalendar appended to appointments! during a
+  /// drag-drop gesture on a locked item (e.g., a recurring CourseScheduleEvent).
+  ///
+  /// Both the list cleanup and notifyListeners(reset) are synchronous. SfCalendar
+  /// sets _visibleAppointments synchronously when it fires its own add
+  /// notifications (before calling onDragEnd), so we must also reset it
+  /// synchronously — before the current frame renders — or a one-frame duplicate
+  /// flicker appears. This is safe because resetAppointments() is only ever
+  /// called from event callbacks (onDragEnd, onAppointmentResizeEnd), not during
+  /// build or paint.
+  void resetAppointments() {
+    if (_isDisposed || appointments == null) return;
+    appointments!.clear();
+    appointments!.addAll(_filteredPlannerItems);
+    notifyListeners(CalendarDataSourceAction.reset, appointments!);
+    // SfCalendar may fire a remove notification after onDragEnd returns (e.g.,
+    // same-day RRULE drop in month view treats the occurrence as an exception
+    // and removes the master from its internal list). The post-frame reset
+    // catches that and restores the full series.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_isDisposed) return;
+      if (_isDisposed || appointments == null) return;
+      appointments!.clear();
+      appointments!.addAll(_filteredPlannerItems);
       notifyListeners(CalendarDataSourceAction.reset, appointments!);
-      _notifyChangeListeners();
     });
   }
-
-  void clearTimeOverride(int itemId) {
-    _timeOverrides.remove(itemId);
-  }
-
-  PlannerItemTimeOverride? getTimeOverride(int itemId) =>
-      _timeOverrides[itemId];
 
   bool isHomeworkCompleted(HomeworkModel homework) {
     // Check override first
@@ -897,19 +1193,14 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     appointments!.clear();
     appointments!.addAll(_filteredPlannerItems);
 
-    // Build sort position map to encode full sort order in time adjustments
-    _buildSortPositions(_filteredPlannerItems);
-
     _log.fine(
       'Filters applied (sync): ${appointments!.length} of ${allPlannerItems.length} items visible',
     );
-    if (!_isDisposed) {
-      notifyListeners(CalendarDataSourceAction.reset, appointments!);
-    }
+    _notifyCalendarReset();
     _notifyChangeListeners();
   }
 
-  /// Waits for any pending filter operations to complete.
+  /// Waits for any pending filter operations to complete
   Future<void> waitForFilters() async {
     _filterDebounceTimer?.cancel();
     _filterDebounceTimer = null;
@@ -958,15 +1249,10 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       appointments!.clear();
       appointments!.addAll(filteredItems);
 
-      // Build sort position map to encode full sort order in time adjustments
-      _buildSortPositions(filteredItems);
-
       _log.fine(
         'Filters applied: ${appointments!.length} of ${items.length} items visible',
       );
-      if (!_isDisposed) {
-        notifyListeners(CalendarDataSourceAction.reset, appointments!);
-      }
+      _notifyCalendarReset();
       _notifyChangeListeners();
       completer?.complete();
     } catch (e) {
@@ -1030,36 +1316,6 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   Map<int, String> _buildCategoryIdToTitleMap() {
     if (categoriesMap == null) return {};
     return categoriesMap!.map((id, category) => MapEntry(id, category.title));
-  }
-
-  /// Builds a map of item IDs to their position within items at the same time.
-  /// This position is used to apply seconds-based adjustments that encode the full
-  /// sort order (type --> course --> title) into the times seen by SfCalendar.
-  void _buildSortPositions(List<PlannerItemBaseModel> sortedItems) {
-    _sortPositions.clear();
-
-    // Group items by their base time (without any adjustments)
-    final itemsByBaseTime = <String, List<PlannerItemBaseModel>>{};
-
-    for (final item in sortedItems) {
-      // Use only date + hour + minute for grouping (ignore seconds/milliseconds)
-      final baseTime = DateTime(
-        item.start.year,
-        item.start.month,
-        item.start.day,
-        item.start.hour,
-        item.start.minute,
-      );
-      final key = baseTime.toIso8601String();
-      itemsByBaseTime.putIfAbsent(key, () => []).add(item);
-    }
-
-    // Assign positions within each time group
-    for (final timeGroup in itemsByBaseTime.values) {
-      for (int i = 0; i < timeGroup.length; i++) {
-        _sortPositions[timeGroup[i].id] = i;
-      }
-    }
   }
 
   bool _hasSelectedCourses() {
@@ -1152,13 +1408,8 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   List<HomeworkModel> _applySearchFilter(List<HomeworkModel> homeworks) {
     if (_searchQuery.isEmpty) return homeworks;
 
-    final query = _searchQuery.toLowerCase();
-    return homeworks.where((homework) {
-      return _matchesSearch(homework, query);
-    }).toList();
-  }
-
-  bool _matchesSearch(PlannerItemBaseModel item, String query) {
-    return item.title.toLowerCase().contains(query);
+    return homeworks
+        .where((homework) => SearchHelper.matches(homework.title, _searchQuery))
+        .toList();
   }
 }

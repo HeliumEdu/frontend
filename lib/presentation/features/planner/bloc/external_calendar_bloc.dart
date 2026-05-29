@@ -23,6 +23,10 @@ class ExternalCalendarBloc
     on<CreateExternalCalendarEvent>(_onCreateExternalCalendar);
     on<UpdateExternalCalendarEvent>(_onUpdateExternalCalendar);
     on<DeleteExternalCalendarEvent>(_onDeleteExternalCalendar);
+    on<ResetExternalCalendarsEvent>(
+      (event, emit) =>
+          emit(ExternalCalendarInitial(origin: EventOrigin.bloc)),
+    );
   }
 
   Future<void> _onFetchExternalCalendars(
@@ -46,7 +50,7 @@ class ExternalCalendarBloc
       emit(
         ExternalCalendarsError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -70,7 +74,7 @@ class ExternalCalendarBloc
       emit(
         ExternalCalendarsError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -97,7 +101,7 @@ class ExternalCalendarBloc
       emit(
         ExternalCalendarsError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -123,7 +127,7 @@ class ExternalCalendarBloc
       emit(
         ExternalCalendarsError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -145,7 +149,7 @@ class ExternalCalendarBloc
       emit(
         ExternalCalendarsError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }

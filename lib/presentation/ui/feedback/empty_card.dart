@@ -15,6 +15,7 @@ class EmptyCard extends StatelessWidget {
   final String message;
   final String title;
   final bool expanded;
+  final Widget? action;
 
   const EmptyCard({
     super.key,
@@ -22,6 +23,7 @@ class EmptyCard extends StatelessWidget {
     required this.message,
     this.title = 'Nothing to see here',
     this.expanded = true,
+    this.action,
   });
 
   @override
@@ -47,13 +49,19 @@ class EmptyCard extends StatelessWidget {
           const SizedBox(height: 16),
           Text(
             title,
+            textAlign: TextAlign.center,
             style: AppStyles.headingText(context).copyWith(color: onSurface),
           ),
           const SizedBox(height: 8),
           Text(
             message,
+            textAlign: TextAlign.center,
             style: AppStyles.standardBodyTextLight(context).copyWith(color: onSurface),
           ),
+          if (action != null) ...[
+            const SizedBox(height: 20),
+            action!,
+          ],
             ],
           ),
         ),

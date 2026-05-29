@@ -21,6 +21,7 @@ class GradeBloc extends Bloc<GradeEvent, GradeState> {
   GradeBloc({required this.gradeRepository, required this.courseRepository})
     : super(GradeInitial()) {
     on<FetchGradeScreenDataEvent>(_onFetchGrades);
+    on<ResetGradesEvent>((event, emit) => emit(GradeInitial()));
   }
 
   Future<void> _onFetchGrades(
@@ -31,8 +32,8 @@ class GradeBloc extends Bloc<GradeEvent, GradeState> {
 
     try {
       final results = await Future.wait([
-        courseRepository.getCourseGroups(),
-        gradeRepository.getGrades(),
+        courseRepository.getCourseGroups(forceRefresh: event.forceRefresh),
+        gradeRepository.getGrades(forceRefresh: event.forceRefresh),
       ]);
       final courseGroups = results[0] as List<CourseGroupModel>;
       final grades = results[1] as List<GradeCourseGroupModel>;
@@ -41,7 +42,7 @@ class GradeBloc extends Bloc<GradeEvent, GradeState> {
     } on HeliumException catch (e) {
       emit(GradesError(message: e.message));
     } catch (e) {
-      emit(GradesError(message: 'An unexpected error occurred.'));
+      emit(GradesError(message: HeliumException.unexpectedError));
     }
   }
 }

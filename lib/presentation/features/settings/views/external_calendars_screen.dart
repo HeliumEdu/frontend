@@ -26,10 +26,10 @@ import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/mobile_gesture_detector.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
-import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
+import 'package:heliumapp/utils/url_helpers.dart';
 
 class ExternalCalendarsScreen extends StatefulWidget {
   const ExternalCalendarsScreen({super.key});
@@ -64,10 +64,6 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
     super.dispose();
   }
 
-  void onAddCalendar() {
-    showExternalCalendarDialog(parentContext: context, isEdit: false);
-  }
-
   @override
   Widget build(BuildContext context) {
     return BlocListener<ExternalCalendarBloc, ExternalCalendarState>(
@@ -75,7 +71,7 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
         if (state is ExternalCalendarsFetched) {
           _populateInitialStateData(state);
         } else if (state is ExternalCalendarCreated) {
-          SnackBarHelper.show(context, 'External calendar created');
+          SnackBarHelper.show(context, 'External calendar created.');
           setState(() {
             _externalCalendars.add(state.externalCalendar);
             Sort.byTitle(_externalCalendars);
@@ -90,7 +86,7 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
             _updatingCalendarIds.remove(state.externalCalendar.id);
           });
         } else if (state is ExternalCalendarDeleted) {
-          SnackBarHelper.show(context, 'External calendar deleted');
+          SnackBarHelper.show(context, 'External calendar deleted.');
           setState(() {
             _externalCalendars.removeWhere((g) => g.id == state.id);
           });
@@ -99,11 +95,19 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.only(bottom: 12),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
             child: InfoContainer(
               text:
-                  'External calendars allow you to bring other calendars in to Helium',
+                  'External Calendars allow you to bring other calendars into Helium.',
+              trailing: HeliumIconButton(
+                icon: Icons.menu_book_outlined,
+                backgroundColor: context.colorScheme.onSurfaceVariant,
+                tooltip: 'Learn more',
+                onPressed: () => UrlHelpers.launchWebUrl(
+                  AppConstants.supportExternalCalendarsUrl,
+                ),
+              ),
             ),
           ),
           if (DialogModeProvider.isDialogMode(context))
@@ -112,9 +116,13 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  HeliumIconButton(
-                    onPressed: onAddCalendar,
-                    icon: Icons.add,
+                  Semantics(
+                    label: 'Add external calendar',
+                    button: true,
+                    child: HeliumIconButton(
+                      onPressed: onAddCalendar,
+                      icon: Icons.add,
+                    ),
                   ),
                 ],
               ),
@@ -156,6 +164,10 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
     );
   }
 
+  void onAddCalendar() {
+    showExternalCalendarDialog(parentContext: context, isEdit: false);
+  }
+
   void _populateInitialStateData(ExternalCalendarsFetched state) {
     setState(() {
       _externalCalendars = state.externalCalendars;
@@ -184,12 +196,7 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
       _updatingCalendarIds.add(externalCalendar.id);
     });
 
-    final request = ExternalCalendarRequestModel(
-      title: externalCalendar.title,
-      url: externalCalendar.url,
-      color: HeliumColors.colorToHex(externalCalendar.color),
-      shownOnCalendar: value,
-    );
+    final request = ExternalCalendarRequestModel(shownOnCalendar: value);
 
     context.read<ExternalCalendarBloc>().add(
       UpdateExternalCalendarEvent(
@@ -209,11 +216,11 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
           child: Row(
             children: [
               Container(
-                width: 12,
-                height: 12,
+                width: 12.0,
+                height: 12.0,
                 decoration: BoxDecoration(
                   color: externalCalendar.color,
-                  borderRadius: BorderRadius.circular(3),
+                  borderRadius: BorderRadius.circular(3.0),
                 ),
               ),
               const SizedBox(width: 12),
@@ -227,7 +234,7 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
                     ),
                     const SizedBox(height: 4),
                     SelectableText(
-                      externalCalendar.url,
+                      externalCalendar.url.toString(),
                       style: AppStyles.standardBodyTextLight(context).copyWith(
                         color: context.colorScheme.onSurface.withValues(
                           alpha: 0.6,
@@ -251,29 +258,37 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
               ),
               const SizedBox(width: 8),
               if (!Responsive.isMobile(context)) ...[
-                HeliumIconButton(
-                  onPressed: () => _onEdit(externalCalendar),
-                  icon: Icons.edit_outlined,
+                Semantics(
+                  label: 'Edit',
+                  button: true,
+                  child: HeliumIconButton(
+                    onPressed: () => _onEdit(externalCalendar),
+                    icon: Icons.edit_outlined,
+                  ),
                 ),
                 const SizedBox(width: 8),
               ],
-              HeliumIconButton(
-                onPressed: () {
-                  showConfirmDeleteDialog(
-                    parentContext: context,
-                    item: externalCalendar,
-                    onDelete: (ec) {
-                      context.read<ExternalCalendarBloc>().add(
-                        DeleteExternalCalendarEvent(
-                          origin: EventOrigin.screen,
-                          id: ec.id,
-                        ),
-                      );
-                    },
-                  );
-                },
-                icon: Icons.delete_outline,
-                color: context.colorScheme.error,
+              Semantics(
+                label: 'Delete',
+                button: true,
+                child: HeliumIconButton(
+                  onPressed: () {
+                    showConfirmDeleteDialog(
+                      parentContext: context,
+                      item: externalCalendar,
+                      onDelete: (ec) {
+                        context.read<ExternalCalendarBloc>().add(
+                          DeleteExternalCalendarEvent(
+                            origin: EventOrigin.screen,
+                            id: ec.id,
+                          ),
+                        );
+                      },
+                    );
+                  },
+                  icon: Icons.delete_outline,
+                  color: context.colorScheme.error,
+                ),
               ),
             ],
           ),

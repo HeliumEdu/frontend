@@ -5,8 +5,12 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/pref_service.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 
 class ThemeNotifier extends ChangeNotifier {
   static final ThemeNotifier _instance = ThemeNotifier._internal();
@@ -36,7 +40,7 @@ class ThemeNotifier extends ChangeNotifier {
   }
 
   void _loadFromPrefs() {
-    final themeIndex = _prefService.getInt('color_scheme_theme') ?? 2;
+    final themeIndex = _prefService.getInt(SettingsPrefKey.colorSchemeTheme.key) ?? 2;
     _themeMode = switch (themeIndex) {
       0 => ThemeMode.light,
       1 => ThemeMode.dark,
@@ -44,14 +48,27 @@ class ThemeNotifier extends ChangeNotifier {
     };
   }
 
-  Future<void> setThemeMode(ThemeMode mode) async {
+  Future<void> setThemeMode(ThemeMode mode, {bool logAnalytics = false}) async {
     _themeMode = mode;
     final index = switch (mode) {
       ThemeMode.light => 0,
       ThemeMode.dark => 1,
       ThemeMode.system => 2,
     };
-    await _prefService.setInt('color_scheme_theme', index);
+    await _prefService.setInt(SettingsPrefKey.colorSchemeTheme.key, index);
+    if (logAnalytics) {
+      unawaited(AnalyticsService().logEvent(
+        name: AnalyticsEvent.themeSelect,
+        parameters: {
+          'category': AnalyticsCategory.featureInteraction.value,
+          'theme': switch (mode) {
+            ThemeMode.light => 'light',
+            ThemeMode.dark => 'dark',
+            ThemeMode.system => 'system',
+          },
+        },
+      ));
+    }
     notifyListeners();
   }
 

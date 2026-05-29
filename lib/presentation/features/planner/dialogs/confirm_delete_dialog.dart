@@ -31,31 +31,16 @@ class _ConfirmDeleteWidget<T extends BaseTitledModel> extends StatefulWidget {
 class _ConfirmDeleteWidgetState<T extends BaseTitledModel> extends State<_ConfirmDeleteWidget<T>> {
   bool _isSubmitting = false;
 
-  static String _withTrailingSpace(String? additionalWarning) {
-    if (additionalWarning?.isNotEmpty ?? false) {
-      return '$additionalWarning ';
-    } else {
-      return '';
-    }
-  }
-
-  void _handleDelete() {
-    setState(() {
-      _isSubmitting = true;
-    });
-
-    Navigator.pop(context);
-    widget.onDelete(widget.item);
-  }
-
   @override
   Widget build(BuildContext context) {
+    final title = widget.item.title.trim();
+    final label = title.isEmpty ? 'this item' : '"$title"';
     return AlertDialog(
       title: Text('Confirm Delete', style: AppStyles.pageTitle(context)),
       content: SizedBox(
         width: Responsive.getDialogWidth(context),
         child: Text(
-          'Are you sure you want to delete "${widget.item.title}"? ${_withTrailingSpace(widget.additionalWarning)}This action cannot be undone.',
+          'Are you sure you want to delete $label? ${_withTrailingSpace(widget.additionalWarning)}This action cannot be undone.',
           style: AppStyles.standardBodyText(context),
         ),
       ),
@@ -85,6 +70,23 @@ class _ConfirmDeleteWidgetState<T extends BaseTitledModel> extends State<_Confir
         ),
       ],
     );
+  }
+
+  static String _withTrailingSpace(String? additionalWarning) {
+    if (additionalWarning?.isNotEmpty ?? false) {
+      return '$additionalWarning ';
+    } else {
+      return '';
+    }
+  }
+
+  void _handleDelete() {
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    Navigator.pop(context);
+    widget.onDelete(widget.item);
   }
 }
 

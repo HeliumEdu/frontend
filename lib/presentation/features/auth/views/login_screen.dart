@@ -21,6 +21,7 @@ import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/auth/controllers/credentials_form_controller.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
+import 'package:heliumapp/presentation/ui/components/helium_password_field.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/layout/responsive_center_card.dart';
 import 'package:heliumapp/utils/app_assets.dart';
@@ -32,6 +33,9 @@ import 'package:sign_in_button/sign_in_button.dart';
 final _log = Logger('presentation.views');
 
 class LoginScreen extends StatefulWidget {
+  static const String signInButtonKey = 'login_sign_in_button';
+  static const String signupLinkKey = 'login_signup_link';
+
   const LoginScreen({super.key});
 
   @override
@@ -40,19 +44,21 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
   @override
-  String get screenTitle => 'Login';
+  String get screenTitle => 'Sign In';
 
   @override
   bool get isAuthenticatedScreen => false;
 
   final CredentialsFormController _formController = CredentialsFormController();
   String? _nextRoute;
-  bool isOAuthLoading = false;
+  bool _isOAuthLoading = false;
 
   @override
   void initState() {
     super.initState();
 
+    // Defer until after initState so GoRouterState and snackbar scaffold are
+    // available; both require an attached BuildContext
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
 
@@ -61,7 +67,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
         _nextRoute = Uri.decodeComponent(next!);
         showSnackBar(
           context,
-          'Please login to continue.',
+          'Please sign in to continue.',
           type: SnackType.info,
           seconds: 4,
         );
@@ -86,19 +92,22 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
       BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
           if (state is AuthLoggedIn) {
-            final wasOAuthFlow = isOAuthLoading;
+            final wasOAuthFlow = _isOAuthLoading;
             _formController.clearForm();
 
             setState(() {
-              isOAuthLoading = false;
+              _isOAuthLoading = false;
               isSubmitting = true;
             });
 
             if (!context.mounted) return;
 
-            // Check if account setup is complete
+            // Check if account setup is complete. Default to false for OAuth
+            // (new users won't have the pref yet, and the setup screen handles
+            // the already-complete case by redirecting immediately).
             final isSetupComplete =
-                PrefService().getBool('is_setup_complete') ?? true;
+                PrefService().getBool(SettingsPrefKey.isSetupComplete.key)
+                    ?? !wasOAuthFlow;
 
             if (!isSetupComplete) {
               if (wasOAuthFlow) {
@@ -110,7 +119,9 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
               }
             } else {
               // Redirect to intended destination or default to planner
-              final destination = _nextRoute ?? AppRoute.plannerScreen;
+              final destination = _isValidNextRoute(_nextRoute)
+                  ? _nextRoute!
+                  : AppRoute.plannerScreen;
               context.replace(destination);
             }
           } else if (state is AuthAccountInactive) {
@@ -125,7 +136,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
             // Only suppress 401/403 if NOT from active login attempt (force logout already showed snackbar)
             final isForceLogoutError =
                 !isSubmitting &&
-                !isOAuthLoading &&
+                !_isOAuthLoading &&
                 (state.httpStatusCode == 401 || state.httpStatusCode == 403);
             if (isForceLogoutError) {
               _log.info(
@@ -139,32 +150,12 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
           if (state is! AuthLoading && state is! AuthLoggedIn) {
             setState(() {
               isSubmitting = false;
-              isOAuthLoading = false;
+              _isOAuthLoading = false;
             });
           }
         },
       ),
     ];
-  }
-
-  void _showInactiveAccountSnackBar(
-    BuildContext context,
-    String email,
-    String? message,
-  ) {
-    showSnackBar(
-      context,
-      message ?? 'Your account is not yet verified.',
-      type: SnackType.error,
-      seconds: 10,
-      action: SnackBarAction(
-        label: 'Resend Email',
-        textColor: context.colorScheme.onError,
-        onPressed: () {
-          context.read<AuthBloc>().add(ResendVerificationEvent(email: email));
-        },
-      ),
-    );
   }
 
   @override
@@ -182,7 +173,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
             children: [
               const SizedBox(height: 50),
 
-              Center(child: Image.asset(AppAssets.logoImagePath, height: 120)),
+              Center(child: Image.asset(AppAssets.logoImagePath, height: 90.0)),
 
               const SizedBox(height: 50),
 
@@ -199,29 +190,13 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
               ),
               const SizedBox(height: 32),
 
-              LabelAndTextFormField(
+              HeliumPasswordField(
                 key: const Key(CredentialsFormController.passwordField),
                 hintText: 'Password',
-                prefixIcon: Icons.lock,
                 controller: _formController.passwordController,
                 validator: BasicFormController.validateRequiredField,
                 onFieldSubmitted: (value) => _onSubmit(),
-                obscureText: !_formController.isPasswordVisible,
                 autofillHints: const [AutofillHints.password],
-                suffixIcon: IconButton(
-                  onPressed: () {
-                    setState(() {
-                      _formController.isPasswordVisible =
-                          !_formController.isPasswordVisible;
-                    });
-                  },
-                  icon: Icon(
-                    _formController.isPasswordVisible
-                        ? Icons.visibility
-                        : Icons.visibility_off,
-                    color: context.colorScheme.onSurface,
-                  ),
-                ),
               ),
 
               const SizedBox(height: 12),
@@ -229,15 +204,18 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  TextButton(
-                    onPressed: () {
-                      context.go(AppRoute.forgotPasswordScreen);
-                    },
-                    child: Text(
-                      'Forgot your password?',
-                      style: AppStyles.standardBodyText(
-                        context,
-                      ).copyWith(color: context.colorScheme.primary),
+                  ExcludeFocus(
+                    excluding: true,
+                    child: TextButton(
+                      onPressed: () {
+                        context.go(AppRoute.forgotPasswordScreen);
+                      },
+                      child: Text(
+                        'Forgot your password?',
+                        style: AppStyles.standardBodyText(
+                          context,
+                        ).copyWith(color: context.colorScheme.primary),
+                      ),
                     ),
                   ),
                 ],
@@ -249,11 +227,15 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
                 builder: (context, state) {
                   return Column(
                     children: [
-                      HeliumElevatedButton(
-                        buttonText: 'Sign In',
-                        isLoading: isSubmitting,
-                        enabled: !isOAuthLoading,
-                        onPressed: _onSubmit,
+                      SizedBox(
+                        width: 250.0,
+                        child: HeliumElevatedButton(
+                          key: const Key(LoginScreen.signInButtonKey),
+                          buttonText: 'Sign In',
+                          isLoading: isSubmitting,
+                          enabled: !_isOAuthLoading,
+                          onPressed: _onSubmit,
+                        ),
                       ),
                     ],
                   );
@@ -283,17 +265,17 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
               const SizedBox(height: 25),
 
               SizedBox(
-                width: 250,
-                height: 40,
+                width: 250.0,
+                height: 40.0,
                 child: IgnorePointer(
-                  ignoring: isOAuthLoading || isSubmitting,
+                  ignoring: _isOAuthLoading || isSubmitting,
                   child: Opacity(
-                    opacity: isOAuthLoading || isSubmitting ? 0.5 : 1.0,
+                    opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
                     child: SignInButton(
                       Buttons.google,
                       onPressed: () {
                         setState(() {
-                          isOAuthLoading = true;
+                          _isOAuthLoading = true;
                         });
                         context.read<AuthBloc>().add(GoogleLoginEvent());
                       },
@@ -310,14 +292,14 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
                   width: 250,
                   height: 40,
                   child: IgnorePointer(
-                    ignoring: isOAuthLoading || isSubmitting,
+                    ignoring: _isOAuthLoading || isSubmitting,
                     child: Opacity(
-                      opacity: isOAuthLoading || isSubmitting ? 0.5 : 1.0,
+                      opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
                       child: SignInButton(
                         Buttons.apple,
                         onPressed: () {
                           setState(() {
-                            isOAuthLoading = true;
+                            _isOAuthLoading = true;
                           });
                           context.read<AuthBloc>().add(AppleLoginEvent());
                         },
@@ -328,10 +310,33 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
                 ),
               ],
 
+              const SizedBox(height: 12),
+              SizedBox(
+                width: 250,
+                height: 40,
+                child: IgnorePointer(
+                  ignoring: _isOAuthLoading || isSubmitting,
+                  child: Opacity(
+                    opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
+                    child: SignInButton(
+                      Buttons.microsoft,
+                      onPressed: () {
+                        setState(() {
+                          _isOAuthLoading = true;
+                        });
+                        context.read<AuthBloc>().add(MicrosoftLoginEvent());
+                      },
+                      text: 'Sign in with Microsoft',
+                    ),
+                  ),
+                ),
+              ),
+
               const SizedBox(height: 25),
 
               Center(
                 child: TextButton(
+                  key: const Key(LoginScreen.signupLinkKey),
                   onPressed: () {
                     context.go(AppRoute.signupScreen);
                   },
@@ -364,6 +369,35 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
         ),
       ),
     );
+  }
+
+  void _showInactiveAccountSnackBar(
+    BuildContext context,
+    String email,
+    String? message,
+  ) {
+    showSnackBar(
+      context,
+      message ?? 'Your account is not yet verified.',
+      type: SnackType.error,
+      seconds: 10,
+      action: SnackBarAction(
+        label: 'Resend Email',
+        textColor: context.colorScheme.onError,
+        onPressed: () {
+          context.read<AuthBloc>().add(ResendVerificationEvent(email: email));
+        },
+      ),
+    );
+  }
+
+  bool _isValidNextRoute(String? route) {
+    if (route == null) return false;
+    final uri = Uri.tryParse(route);
+    return uri != null &&
+        uri.scheme.isEmpty &&
+        uri.host.isEmpty &&
+        uri.path.startsWith('/');
   }
 
   void _onSubmit() {

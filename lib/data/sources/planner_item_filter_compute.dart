@@ -6,6 +6,7 @@
 // For details regarding the license, please refer to the LICENSE file.
 
 import 'package:heliumapp/utils/planner_helper.dart';
+import 'package:heliumapp/utils/search_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 
 /// Lightweight representation of a calendar item for filtering/sorting in isolate.
@@ -40,7 +41,7 @@ class FilterableItem {
   });
 }
 
-/// Parameters for filtering planner items.
+/// Parameters for filtering planner items
 class FilterParams {
   final List<String> filterTypes;
   final List<String> filterCategories;
@@ -61,7 +62,7 @@ class FilterParams {
   });
 }
 
-/// Input data for the compute function.
+/// Input data for the compute function
 class FilterComputeInput {
   final List<FilterableItem> items;
   final FilterParams params;
@@ -182,8 +183,7 @@ bool _passesFilters(FilterableItem item, FilterParams params) {
 
   // Search filter (applies to all types)
   if (params.searchQuery.isNotEmpty) {
-    final query = params.searchQuery.toLowerCase();
-    if (!item.title.toLowerCase().contains(query)) {
+    if (!SearchHelper.matches(item.title, params.searchQuery)) {
       return false;
     }
   }

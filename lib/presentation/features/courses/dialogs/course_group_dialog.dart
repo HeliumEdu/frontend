@@ -15,9 +15,12 @@ import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart
 import 'package:heliumapp/presentation/features/courses/bloc/course_bloc.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_event.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_state.dart';
+import 'package:heliumapp/presentation/features/courses/dialogs/course_exceptions_dialog.dart';
 import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/features/courses/controllers/course_group_form_controller.dart';
+import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
+import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/config/app_theme.dart';
@@ -36,6 +39,7 @@ class _CourseGroupProvidedWidget extends StatefulWidget {
 class _CourseGroupWidgetState
     extends BaseDialogState<_CourseGroupProvidedWidget> {
   final CourseGroupFormController _formController = CourseGroupFormController();
+  late List<DateTime> _groupExceptions;
 
   @override
   String get dialogTitle => 'Class Group';
@@ -52,7 +56,10 @@ class _CourseGroupWidgetState
       _formController.startDate = widget.group!.startDate;
       _formController.endDate = widget.group!.endDate;
       _formController.shownOnCalendar = widget.group!.shownOnCalendar!;
+      _groupExceptions = List<DateTime>.from(widget.group!.exceptions);
     } else {
+      _formController.markChanged();
+      _groupExceptions = [];
       _formController.titleController.clear();
       _formController.startDate = DateTime.now();
       _formController.endDate = DateTime.now().add(const Duration(days: 30));
@@ -101,6 +108,7 @@ class _CourseGroupWidgetState
           autofocus: kIsWeb || !widget.isEdit,
           controller: _formController.titleController,
           validator: BasicFormController.validateRequiredField,
+          onChanged: (_) => _formController.markChanged(),
           onFieldSubmitted: (value) => handleSubmit(),
         ),
         const SizedBox(height: 14),
@@ -112,36 +120,43 @@ class _CourseGroupWidgetState
                 children: [
                   Text('From', style: AppStyles.formLabel(context)),
                   const SizedBox(height: 9),
-                  GestureDetector(
-                    onTap: () => _selectDate(context, true),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: context.colorScheme.outline
-                              .withValues(alpha: 0.2),
+                  Semantics(
+                    label: 'Pick start date',
+                    button: true,
+                    child: GestureDetector(
+                      onTap: () {
+                        Feedback.forTap(context);
+                        _selectDate(context, true);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
                         ),
-                        color: context.colorScheme.surface,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            HeliumDateTime.formatDate(
-                              _formController.startDate!,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: context.colorScheme.outline
+                                .withValues(alpha: 0.2),
+                          ),
+                          color: context.colorScheme.surface,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              HeliumDateTime.formatDate(
+                                _formController.startDate!,
+                              ),
+                              style: AppStyles.formText(context),
                             ),
-                            style: AppStyles.formText(context),
-                          ),
-                          Icon(
-                            Icons.calendar_today,
-                            color: context.colorScheme.primary,
-                            size: 18,
-                          ),
-                        ],
+                            Icon(
+                              Icons.calendar_today,
+                              color: context.colorScheme.primary,
+                              size: 18,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -155,36 +170,43 @@ class _CourseGroupWidgetState
                 children: [
                   Text('To', style: AppStyles.formLabel(context)),
                   const SizedBox(height: 9),
-                  GestureDetector(
-                    onTap: () => _selectDate(context, false),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: context.colorScheme.outline
-                              .withValues(alpha: 0.2),
+                  Semantics(
+                    label: 'Pick end date',
+                    button: true,
+                    child: GestureDetector(
+                      onTap: () {
+                        Feedback.forTap(context);
+                        _selectDate(context, false);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
                         ),
-                        color: context.colorScheme.surface,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            HeliumDateTime.formatDate(
-                              _formController.endDate!,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: context.colorScheme.outline
+                                .withValues(alpha: 0.2),
+                          ),
+                          color: context.colorScheme.surface,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              HeliumDateTime.formatDate(
+                                _formController.endDate!,
+                              ),
+                              style: AppStyles.formText(context),
                             ),
-                            style: AppStyles.formText(context),
-                          ),
-                          Icon(
-                            Icons.calendar_today,
-                            color: context.colorScheme.primary,
-                            size: 18,
-                          ),
-                        ],
+                            Icon(
+                              Icons.calendar_today,
+                              color: context.colorScheme.primary,
+                              size: 18,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -197,13 +219,14 @@ class _CourseGroupWidgetState
         Row(
           children: [
             Expanded(
-              child: CheckboxListTile(
+              child: HeliumCheckboxListTile(
                 title: Text(
                   "Hide this group's classes and assignments from the Planner",
                   style: AppStyles.formLabel(context),
                 ),
                 value: !_formController.shownOnCalendar,
                 onChanged: (value) {
+                  _formController.markChanged();
                   setState(() {
                     _formController.shownOnCalendar = !value!;
                   });
@@ -214,23 +237,43 @@ class _CourseGroupWidgetState
             ),
           ],
         ),
+        if (widget.isEdit) ...[
+          const SizedBox(height: 14),
+          HeliumElevatedButton(
+            buttonText: 'Holidays & Breaks',
+            backgroundColor: context.colorScheme.onSurfaceVariant,
+            onPressed: () async {
+              await showCourseGroupExceptionsDialog(
+                context: context,
+                exceptions: _groupExceptions,
+                onSave: (exceptions) async {
+                  await context.read<CourseBloc>().courseRepository.updateCourseGroupExceptions(
+                    widget.group!.id,
+                    exceptions,
+                  );
+                  if (context.mounted) {
+                    setState(() => _groupExceptions = exceptions);
+                  }
+                },
+                firstDate: _formController.startDate!,
+                lastDate: _formController.endDate!,
+              );
+            },
+          ),
+        ],
       ],
     );
   }
 
   @override
   void handleSubmit() {
+    if (!_formController.isChanged) {
+      cancelAction();
+      return;
+    }
     super.handleSubmit();
 
     if (_formController.formKey.currentState!.validate()) {
-      if (_formController.endDate!.isBefore(_formController.startDate!)) {
-        setState(() {
-          errorMessage = '"To" date must come after "From" date';
-          isSubmitting = false;
-        });
-        return;
-      }
-
       final request = CourseGroupRequestModel(
         title: _formController.titleController.text.trim(),
         startDate: HeliumDateTime.formatDateForApi(_formController.startDate!),
@@ -267,11 +310,20 @@ class _CourseGroupWidgetState
     );
 
     if (picked != null) {
+      _formController.markChanged();
       setState(() {
         if (isStartDate) {
           _formController.startDate = picked;
+          _formController.endDate = DateRangeEnforcer.adjustEndDate(
+            picked,
+            _formController.endDate!,
+          );
         } else {
           _formController.endDate = picked;
+          _formController.startDate = DateRangeEnforcer.adjustStartDate(
+            _formController.startDate!,
+            picked,
+          );
         }
       });
     }

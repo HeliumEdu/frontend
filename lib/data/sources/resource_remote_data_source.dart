@@ -5,7 +5,11 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
+import 'package:heliumapp/config/analytics_event.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/helium_exception.dart';
@@ -90,13 +94,13 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
           return groups;
         } else {
           throw ServerException(
-            message: 'Invalid response format',
+            message: 'Invalid response format.',
             code: '200',
           );
         }
       } else {
         throw ServerException(
-          message: 'Failed to fetch resource groups',
+          message: 'Failed to fetch resource groups.',
           code: response.statusCode.toString(),
         );
       }
@@ -104,7 +108,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -125,7 +129,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
         return ResourceGroupModel.fromJson(response.data);
       } else {
         throw ServerException(
-          message: 'Failed to fetch resource group',
+          message: 'Failed to fetch resource group.',
           code: response.statusCode.toString(),
         );
       }
@@ -133,7 +137,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -156,7 +160,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
         return group;
       } else {
         throw ServerException(
-          message: 'Failed to create resource group',
+          message: 'Failed to create resource group.',
           code: response.statusCode.toString(),
         );
       }
@@ -164,7 +168,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -187,7 +191,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
         return ResourceGroupModel.fromJson(response.data);
       } else {
         throw ServerException(
-          message: 'Failed to update resource group',
+          message: 'Failed to update resource group.',
           code: response.statusCode.toString(),
         );
       }
@@ -195,7 +199,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -213,7 +217,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
         return;
       } else {
         throw ServerException(
-          message: 'Failed to delete resource group',
+          message: 'Failed to delete resource group.',
           code: response.statusCode.toString(),
         );
       }
@@ -221,7 +225,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -266,13 +270,13 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
           return resources;
         } else {
           throw ServerException(
-            message: 'Invalid response format',
+            message: 'Invalid response format.',
             code: '200',
           );
         }
       } else {
         throw ServerException(
-          message: 'Failed to fetch resources',
+          message: 'Failed to fetch resources.',
           code: response.statusCode.toString(),
         );
       }
@@ -280,7 +284,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -302,7 +306,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
         return ResourceModel.fromJson(response.data);
       } else {
         throw ServerException(
-          message: 'Failed to fetch resource',
+          message: 'Failed to fetch resource.',
           code: response.statusCode.toString(),
         );
       }
@@ -310,7 +314,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -331,10 +335,11 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
         final resource = ResourceModel.fromJson(response.data);
         _log.info('... Resource ${resource.id} created in ResourceGroup $groupId');
         await dioClient.cacheService.invalidateAll();
+        unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.resourceCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
         return resource;
       } else {
         throw ServerException(
-          message: 'Failed to create resource',
+          message: 'Failed to create resource.',
           code: response.statusCode.toString(),
         );
       }
@@ -342,7 +347,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -365,7 +370,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
         return ResourceModel.fromJson(response.data);
       } else {
         throw ServerException(
-          message: 'Failed to update resource',
+          message: 'Failed to update resource.',
           code: response.statusCode.toString(),
         );
       }
@@ -373,7 +378,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -394,7 +399,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
         return;
       } else {
         throw ServerException(
-          message: 'Failed to delete resource',
+          message: 'Failed to delete resource.',
           code: response.statusCode.toString(),
         );
       }
@@ -402,7 +407,7 @@ class ResourceRemoteDataSourceImpl extends ResourceRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 }

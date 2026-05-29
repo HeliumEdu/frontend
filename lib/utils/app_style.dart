@@ -49,6 +49,10 @@ extension AppStyles on BuildContext {
     fontFeatures: [const FontFeature.tabularFigures()],
   );
 
+  // Used for emphasized body text (column headers, key values, status labels)
+  static TextStyle standardBodyTextEmphasis(BuildContext context) =>
+      standardBodyText(context).copyWith(fontWeight: FontWeight.w600);
+
   // Used for secondary text with a lighter weight (like prominent calendar data)
   static TextStyle standardBodyTextLight(BuildContext context) {
     final base = standardBodyText(context);
@@ -83,7 +87,7 @@ extension AppStyles on BuildContext {
     fontSize: Responsive.getFontSize(context, mobile: 12, desktop: 13),
     color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.9),
     fontFeatures: [const FontFeature.tabularFigures()],
-  );
+  ).copyWith(decorationThickness: 2.0);
 
   // Used for secondary text with a lighter weight (like on the calendar)
   static TextStyle smallSecondaryTextLight(BuildContext context) {
@@ -93,8 +97,12 @@ extension AppStyles on BuildContext {
       fontSize: base.fontSize,
       color: base.color,
       fontFeatures: base.fontFeatures,
-    );
+    ).copyWith(decorationThickness: 2.0);
   }
+
+  // Used for emphasized small secondary text (badges, highlighted counts)
+  static TextStyle smallSecondaryTextEmphasis(BuildContext context) =>
+      smallSecondaryText(context).copyWith(fontWeight: FontWeight.w600);
 
   // Used for responsive button text
   static TextStyle buttonText(BuildContext context) => poppins(
@@ -160,6 +168,26 @@ extension AppStyles on BuildContext {
   // Used for active menu items
   static TextStyle menuItemActive(BuildContext context) =>
       menuItem(context).copyWith(color: Theme.of(context).colorScheme.primary);
+
+  // Used for timeline calendar item text size
+  static TextStyle calendarItemText(BuildContext context) {
+    return poppins(
+      fontWeight: FontWeight.w400,
+      fontSize: 12,
+      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.9),
+      fontFeatures: [const FontFeature.tabularFigures()],
+    ).copyWith(decorationThickness: 2.0);
+  }
+
+  // Used for timeline calendar item details text size
+  static TextStyle calendarItemTextLight(BuildContext context) {
+    return poppins(
+      fontWeight: FontWeight.w300,
+      fontSize: 12,
+      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.9),
+      fontFeatures: [const FontFeature.tabularFigures()],
+    ).copyWith(decorationThickness: 2.0);
+  }
 
   // Used for responsive scaling of planner item prefixes on calendar (checkboxes, icons)
   static double calendarItemPrefixScale(BuildContext context) {

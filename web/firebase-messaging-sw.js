@@ -16,16 +16,54 @@ firebase.initializeApp({
 // Retrieve an instance of Firebase Messaging
 const messaging = firebase.messaging();
 
+// Handle notification taps. Routes the user to /planner?dialog=notifications.
+// This handler is required for macOS/desktop notification center taps, which
+// route through the service worker rather than the page's onclick handler.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          return client.focus().then((c) => c.navigate('/planner?dialog=notifications'));
+        }
+      }
+      return clients.openWindow('/planner?dialog=notifications');
+    })
+  );
+});
+
 // Handle background messages
 messaging.onBackgroundMessage((payload) => {
   console.log('[firebase-messaging-sw.js] Received background message:', payload);
 
-  const notificationTitle = payload.notification?.title || 'Helium Notification';
-  const notificationOptions = {
-    body: payload.notification?.body || '',
-    icon: '/icons/Icon-192.png',
-    badge: '/icons/Icon-192.png',
-  };
+  // If any tab is visible, the Dart foreground handler will show the notification.
+  // Skip here to avoid a duplicate — onBackgroundMessage and onMessage are not
+  // strictly mutually exclusive in Chrome's Firebase web SDK implementation.
+  return clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+    if (windowClients.some(client => client.visibilityState === 'visible')) return;
 
-  return self.registration.showNotification(notificationTitle, notificationOptions);
+    let notificationTitle, notificationBody, reminderId;
+    try {
+      const jsonPayload = JSON.parse(payload.data?.json_payload || '{}');
+      notificationTitle = jsonPayload.notification_title;
+      notificationBody = jsonPayload.notification_body || '';
+      reminderId = jsonPayload.id?.toString() ?? null;
+    } catch (e) {
+      console.warn('[firebase-messaging-sw.js] Failed to parse json_payload', e);
+      return;
+    }
+
+    if (!notificationTitle) return;
+
+    const notificationOptions = {
+      body: notificationBody,
+      icon: '/icons/Icon-192.png',
+      badge: '/icons/Icon-192.png',
+      tag: reminderId ?? notificationTitle,
+    };
+
+    return self.registration.showNotification(notificationTitle, notificationOptions);
+  });
 });

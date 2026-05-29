@@ -7,8 +7,12 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+import 'package:heliumapp/config/dirty_dialog_registry.dart';
+import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
+import 'package:heliumapp/presentation/ui/feedback/discard_changes_scope.dart';
 import 'package:heliumapp/presentation/ui/layout/page_header.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/flow/stepper_header.dart';
 
@@ -57,27 +61,8 @@ abstract class MultiStepContainerState<T extends MultiStepContainer>
   @override
   ScreenType get screenType => steps[_currentStep].stepScreenType;
 
-  int get currentStep => _currentStep;
-
-  bool get enableNextSteps => false;
-
   late int _currentStep;
   int _previousStep = 0;
-
-  void navigateToStep(int step) {
-    if (step < 0 || step >= steps.length) return;
-    if (!mounted) return;
-
-    setState(() {
-      _previousStep = _currentStep;
-      _currentStep = step;
-    });
-  }
-
-  void onStepRequested(int step) {
-    if (step == _currentStep) return;
-    navigateToStep(step);
-  }
 
   @override
   void initState() {
@@ -123,26 +108,87 @@ abstract class MultiStepContainerState<T extends MultiStepContainer>
     final isForward = _currentStep > _previousStep;
 
     return Expanded(
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        transitionBuilder: (child, animation) {
-          return SlideTransition(
-            position:
-                Tween<Offset>(
-                  begin: Offset(isForward ? 1.0 : -1.0, 0.0),
-                  end: Offset.zero,
-                ).animate(
-                  CurvedAnimation(parent: animation, curve: Curves.easeInOut),
-                ),
-            child: child,
-          );
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          _attemptDismiss();
         },
-        child: KeyedSubtree(
-          key: ValueKey(_currentStep),
-          child: steps[_currentStep].builder(context),
+        child: AnimatedSwitcher(
+          duration: AppConstants.uiAnimationDuration,
+          transitionBuilder: (child, animation) {
+            return SlideTransition(
+              position:
+                  Tween<Offset>(
+                    begin: Offset(isForward ? 1.0 : -1.0, 0.0),
+                    end: Offset.zero,
+                  ).animate(
+                    CurvedAnimation(parent: animation, curve: Curves.easeInOut),
+                  ),
+              child: child,
+            );
+          },
+          child: KeyedSubtree(
+            key: ValueKey(_currentStep),
+            child: steps[_currentStep].builder(context),
+          ),
         ),
       ),
     );
+  }
+
+  /// Whether the active step has unsaved changes. Subclasses override to
+  /// query the active step's form controller; default is false (no prompt).
+  bool get isDirty => false;
+
+  /// Pops without consulting [isDirty]. Use from bloc listeners after a
+  /// successful save where the form is logically clean even if isChanged
+  /// hasn't been reset.
+  ///
+  /// Uses `context.pop` so GoRouter's URL state stays in sync when the
+  /// dialog is hosted by a path-based route; for screens still pushed
+  /// imperatively via `showDialog`, this falls through to the same
+  /// navigator pop with no URL side-effect. Also releases the dirty-dialog
+  /// registry slot so the silent guard doesn't fight an intentional close.
+  @protected
+  void closeWithoutPrompt() {
+    if (!mounted) return;
+    DirtyDialogRegistry.releaseActive();
+    context.pop();
+  }
+
+  Future<void> _attemptDismiss() async {
+    if (!mounted) return;
+    if (!isDirty) {
+      closeWithoutPrompt();
+      return;
+    }
+    final shouldDiscard = await confirmDiscardChanges(context);
+    if (shouldDiscard && mounted) {
+      closeWithoutPrompt();
+    }
+  }
+
+  @override
+  Function get cancelAction => _attemptDismiss;
+
+  int get currentStep => _currentStep;
+
+  bool get enableNextSteps => false;
+
+  void navigateToStep(int step) {
+    if (step < 0 || step >= steps.length) return;
+    if (!mounted) return;
+
+    setState(() {
+      _previousStep = _currentStep;
+      _currentStep = step;
+    });
+  }
+
+  void onStepRequested(int step) {
+    if (step == _currentStep) return;
+    navigateToStep(step);
   }
 
   Widget _buildStepperHeader(BuildContext context) {

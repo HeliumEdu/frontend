@@ -5,6 +5,8 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
+
 import 'package:bloc/bloc.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/core/dio_client.dart';
@@ -19,6 +21,7 @@ import 'package:heliumapp/data/models/auth/request/forgot_password_request_model
 import 'package:heliumapp/data/models/auth/request/refresh_token_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/domain/repositories/auth_repository.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
@@ -38,6 +41,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<LoginEvent>(_onLogin);
     on<GoogleLoginEvent>(_onGoogleLogin);
     on<AppleLoginEvent>(_onAppleLogin);
+    on<MicrosoftLoginEvent>(_onMicrosoftLogin);
     on<LogoutEvent>(_onLogout);
     on<CheckAuthEvent>(_onCheckAuth);
     on<RefreshTokenEvent>(_onRefreshToken);
@@ -74,7 +78,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -101,7 +105,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         emit(AuthError(message: e.message));
       }
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -123,7 +127,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -150,7 +154,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -182,7 +186,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -204,7 +208,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -237,7 +241,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         );
       }
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -308,6 +312,19 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     );
   }
 
+  Future<void> _onMicrosoftLogin(
+    MicrosoftLoginEvent event,
+    Emitter<AuthState> emit,
+  ) async {
+    final oauthSignInService = OAuthSignInService();
+    await _onOAuthLogin(
+      'Microsoft',
+      oauthSignInService.signInWithMicrosoft,
+      authRepository.loginWithMicrosoft,
+      emit,
+    );
+  }
+
   Future<void> _onLogout(LogoutEvent event, Emitter<AuthState> emit) async {
     emit(AuthLoading());
 
@@ -322,7 +339,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -335,6 +352,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     try {
       final user = await authRepository.getUser();
       emit(AuthProfileFetched(user: user));
+      unawaited(AnalyticsService().setUserProperty(
+        name: 'uses_private_feeds',
+        value: user.settings.privateSlug != null ? 'true' : 'false',
+      ));
     } on HeliumException catch (e) {
       emit(AuthError(
         message: e.displayMessage,
@@ -343,7 +364,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -400,7 +421,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       emit(AuthTokenRefreshed());
     } on UnauthorizedException {
       await dioClient.clearStorage();
-      emit(AuthUnauthenticated(message: 'Please login to continue.'));
+      emit(AuthUnauthenticated(message: 'Please sign in to continue.'));
     } on HeliumException catch (e) {
       await dioClient.clearStorage();
       emit(AuthError(
@@ -411,8 +432,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       ));
     } catch (e) {
       await dioClient.clearStorage();
-      emit(AuthError(message: 'An unexpected error occurred.'));
-    } finally {}
+      emit(AuthError(message: HeliumException.unexpectedError));
+    }
   }
 
   Future<void> _onUpdateProfile(
@@ -435,7 +456,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -458,7 +479,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -481,7 +502,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -504,7 +525,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 
@@ -529,7 +550,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: 'An unexpected error occurred.'));
+      emit(AuthError(message: HeliumException.unexpectedError));
     }
   }
 

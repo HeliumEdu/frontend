@@ -18,6 +18,7 @@ import 'package:heliumapp/presentation/features/resources/bloc/resource_state.da
 import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/features/resources/controllers/resource_group_form_controller.dart';
+import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/utils/app_style.dart';
 
@@ -51,6 +52,7 @@ class _ResourceGroupWidgetState
       _formController.titleController.text = widget.group!.title;
       _formController.shownOnCalendar = widget.group!.shownOnCalendar!;
     } else {
+      _formController.markChanged();
       _formController.titleController.clear();
       _formController.shownOnCalendar = true;
     }
@@ -97,19 +99,21 @@ class _ResourceGroupWidgetState
           autofocus: kIsWeb || !widget.isEdit,
           controller: _formController.titleController,
           validator: BasicFormController.validateRequiredField,
+          onChanged: (_) => _formController.markChanged(),
           onFieldSubmitted: (value) => handleSubmit(),
         ),
         const SizedBox(height: 14),
         Row(
           children: [
             Expanded(
-              child: CheckboxListTile(
+              child: HeliumCheckboxListTile(
                 title: Text(
-                  "Hide this group's resources from Planner",
+                  "Hide this group's resources from the Planner",
                   style: AppStyles.formLabel(context),
                 ),
                 value: !_formController.shownOnCalendar,
                 onChanged: (value) {
+                  _formController.markChanged();
                   setState(() {
                     _formController.shownOnCalendar = !value!;
                   });
@@ -126,6 +130,10 @@ class _ResourceGroupWidgetState
 
   @override
   void handleSubmit() {
+    if (!_formController.isChanged) {
+      cancelAction();
+      return;
+    }
     super.handleSubmit();
 
     if (_formController.formKey.currentState!.validate()) {
@@ -159,16 +167,10 @@ Future<void> showResourceGroupDialog<T extends BaseModel>({
   required bool isEdit,
   ResourceGroupModel? group,
 }) {
-  final resourceBloc = parentContext.read<ResourceBloc>();
-
   return showDialog(
     context: parentContext,
     barrierDismissible: false,
-    builder: (BuildContext dialogContext) {
-      return BlocProvider<ResourceBloc>.value(
-        value: resourceBloc,
-        child: _ResourceGroupProvidedWidget(isEdit: isEdit, group: group),
-      );
-    },
+    builder: (BuildContext dialogContext) =>
+        _ResourceGroupProvidedWidget(isEdit: isEdit, group: group),
   );
 }

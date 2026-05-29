@@ -276,107 +276,6 @@ void main() {
       });
     });
 
-    group('calculateMaxPossibleGrade', () {
-      test('assumes 100% for ungraded, uses actual for graded', () {
-        // All graded
-        var categories = [
-          _createCategory(id: 1, title: 'Tests', weight: 40, grade: 85),
-          _createCategory(id: 2, title: 'Homework', weight: 30, grade: 90),
-          _createCategory(id: 3, title: 'Final', weight: 30, grade: 88),
-        ];
-
-        expect(
-          GradeHelper.calculateMaxPossibleGrade(categories),
-          closeTo(87.4, 0.01),
-        );
-
-        // Mixed graded/ungraded
-        categories = [
-          _createCategory(id: 1, title: 'Tests', weight: 50, grade: 80),
-          _createCategory(id: 2, title: 'Final', weight: 50, grade: -1),
-        ];
-
-        expect(
-          GradeHelper.calculateMaxPossibleGrade(categories),
-          closeTo(90, 0.01),
-        );
-
-        // All ungraded
-        categories = [
-          _createCategory(id: 1, title: 'Tests', weight: 50, grade: -1),
-          _createCategory(id: 2, title: 'Final', weight: 50, grade: -1),
-        ];
-
-        expect(
-          GradeHelper.calculateMaxPossibleGrade(categories),
-          closeTo(100, 0.01),
-        );
-      });
-
-      test('supports fractional category grades (0-1 scale)', () {
-        final categories = [
-          _createCategory(id: 1, title: 'Tests', weight: 40, grade: 0.85),
-          _createCategory(id: 2, title: 'Homework', weight: 30, grade: 0.9),
-          _createCategory(id: 3, title: 'Final', weight: 30, grade: -1),
-        ];
-
-        expect(
-          GradeHelper.calculateMaxPossibleGrade(categories),
-          closeTo(91, 0.01),
-        );
-      });
-    });
-
-    group('calculateMinPossibleGrade', () {
-      test('assumes 0% for ungraded, uses actual for graded', () {
-        // All graded
-        var categories = [
-          _createCategory(id: 1, title: 'Tests', weight: 40, grade: 85),
-          _createCategory(id: 2, title: 'Homework', weight: 30, grade: 90),
-          _createCategory(id: 3, title: 'Final', weight: 30, grade: 88),
-        ];
-
-        expect(
-          GradeHelper.calculateMinPossibleGrade(categories),
-          closeTo(87.4, 0.01),
-        );
-
-        // Mixed graded/ungraded
-        categories = [
-          _createCategory(id: 1, title: 'Tests', weight: 50, grade: 80),
-          _createCategory(id: 2, title: 'Final', weight: 50, grade: -1),
-        ];
-
-        expect(
-          GradeHelper.calculateMinPossibleGrade(categories),
-          closeTo(40, 0.01),
-        );
-
-        // All ungraded
-        categories = [
-          _createCategory(id: 1, title: 'Tests', weight: 50, grade: -1),
-          _createCategory(id: 2, title: 'Final', weight: 50, grade: -1),
-        ];
-
-        expect(
-          GradeHelper.calculateMinPossibleGrade(categories),
-          closeTo(0, 0.01),
-        );
-      });
-
-      test('supports fractional category grades (0-1 scale)', () {
-        final categories = [
-          _createCategory(id: 1, title: 'Tests', weight: 40, grade: 0.85),
-          _createCategory(id: 2, title: 'Homework', weight: 30, grade: 0.9),
-          _createCategory(id: 3, title: 'Final', weight: 30, grade: -1),
-        ];
-
-        expect(
-          GradeHelper.calculateMinPossibleGrade(categories),
-          closeTo(61, 0.01),
-        );
-      });
-    });
   });
 }
 
@@ -386,6 +285,8 @@ GradeCategoryModel _createCategory({
   required String title,
   required double weight,
   required double grade,
+  int numHomework = 0,
+  int numHomeworkGraded = 0,
 }) {
   return GradeCategoryModel(
     id: id,
@@ -395,8 +296,8 @@ GradeCategoryModel _createCategory({
     color: const Color(0xFF000000),
     gradeByWeight: grade >= 0 ? (weight * grade / 100) : null,
     trend: null,
-    numHomework: 0,
-    numHomeworkGraded: 0,
-    gradePoints: [],
+    numHomework: numHomework,
+    numHomeworkGraded: numHomeworkGraded,
+    homeworkSeries: [],
   );
 }

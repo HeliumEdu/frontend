@@ -16,6 +16,7 @@ final _log = Logger('core.oauth_sign_in');
 enum OAuthProvider {
   google,
   apple,
+  microsoft,
 }
 
 class OAuthSignInService {
@@ -37,8 +38,8 @@ class OAuthSignInService {
 
       await _googleSignIn.initialize(clientId: _getWebClientId());
     } else {
-      // Android Credential Manager API (used by google_sign_in v7) requires serverClientId
-      // (the web OAuth client ID) to authenticate properly; without it [16] Account reauth fails.
+      // Android Credential Manager API (used by google_sign_in) requires serverClientId
+      // (the web OAuth client ID) to authenticate properly; without it account reauth fails.
       await _googleSignIn.initialize(serverClientId: _getWebClientId());
     }
 
@@ -58,8 +59,16 @@ class OAuthSignInService {
     return _signInWithOAuth(OAuthProvider.apple);
   }
 
+  Future<String?> signInWithMicrosoft() async {
+    return _signInWithOAuth(OAuthProvider.microsoft);
+  }
+
   Future<String?> _signInWithOAuth(OAuthProvider provider) async {
-    final providerName = provider == OAuthProvider.google ? 'Google' : 'Apple';
+    final providerName = switch (provider) {
+      OAuthProvider.google => 'Google',
+      OAuthProvider.apple => 'Apple',
+      OAuthProvider.microsoft => 'Microsoft',
+    };
 
     try {
       _log.info(
@@ -72,7 +81,7 @@ class OAuthSignInService {
         // Google on mobile uses the google_sign_in package
         userCredential = await _signInWithGoogleMobile();
       } else {
-        // Apple (all platforms) and Google on web use Firebase Auth directly
+        // Apple/Microsoft (all platforms) and Google on web use Firebase Auth directly
         userCredential = await _signInWithFirebaseAuthProvider(provider);
       }
 
@@ -81,7 +90,7 @@ class OAuthSignInService {
       if (firebaseIdToken == null) {
         _log.severe('Firebase did not provide an ID token');
         throw HeliumException(
-          message: '$providerName Sign-In failed: No ID token received',
+          message: 'Sign-in with $providerName failed.',
         );
       }
 
@@ -99,7 +108,7 @@ class OAuthSignInService {
       }
       _log.warning('Firebase Auth exception: ${e.code} - ${e.message}');
       throw HeliumException(
-        message: '$providerName Sign-In failed: ${e.message ?? e.code}',
+        message: 'Sign-in with $providerName failed.',
       );
     } on GoogleSignInException catch (e) {
       _log.warning(
@@ -112,7 +121,7 @@ class OAuthSignInService {
       }
       _log.warning('Google Sign-In exception: ${e.code} - ${e.description}');
       throw HeliumException(
-        message: '$providerName Sign-In failed: ${e.description ?? e.code.name}',
+        message: 'Sign-in with $providerName failed.',
       );
     } catch (e, s) {
       _log.severe(
@@ -125,7 +134,7 @@ class OAuthSignInService {
         rethrow;
       }
 
-      throw HeliumException(message: '$providerName Sign-In failed: ${e.toString()}');
+      throw HeliumException(message: 'Sign-in with $providerName failed.');
     }
   }
 
@@ -149,7 +158,7 @@ class OAuthSignInService {
     if (googleAuth.idToken == null) {
       _log.severe('Google Sign-In did not provide an ID token');
       throw HeliumException(
-        message: 'Google Sign-In failed: No ID token received',
+        message: 'Sign-in with Google failed.',
       );
     }
 
@@ -165,18 +174,27 @@ class OAuthSignInService {
   Future<UserCredential> _signInWithFirebaseAuthProvider(
     OAuthProvider provider,
   ) async {
-    final providerName = provider == OAuthProvider.google ? 'Google' : 'Apple';
+    final providerName = switch (provider) {
+      OAuthProvider.google => 'Google',
+      OAuthProvider.apple => 'Apple',
+      OAuthProvider.microsoft => 'Microsoft',
+    };
 
-    final dynamic authProvider = provider == OAuthProvider.google
-        ? GoogleAuthProvider()
-        : AppleAuthProvider();
+    final dynamic authProvider = switch (provider) {
+      OAuthProvider.google => GoogleAuthProvider(),
+      OAuthProvider.apple => AppleAuthProvider(),
+      OAuthProvider.microsoft => MicrosoftAuthProvider(),
+    };
 
     if (provider == OAuthProvider.google) {
       authProvider.addScope('email');
       authProvider.addScope('profile');
-    } else {
+    } else if (provider == OAuthProvider.apple) {
       authProvider.addScope('email');
       authProvider.addScope('name');
+    } else {
+      authProvider.addScope('email');
+      authProvider.addScope('profile');
     }
 
     if (kIsWeb) {

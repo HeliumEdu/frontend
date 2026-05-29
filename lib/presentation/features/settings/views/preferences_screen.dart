@@ -7,7 +7,6 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
@@ -15,10 +14,11 @@ import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/ui/components/drop_down.dart';
+import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/components/searchable_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
-import 'package:heliumapp/presentation/ui/dialogs/color_picker_dialog.dart';
+import 'package:heliumapp/presentation/ui/components/color_selector.dart';
 import 'package:heliumapp/presentation/features/planner/constants/reminder_constants.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
@@ -54,6 +54,15 @@ class PreferencesScreenState extends State<PreferencesScreen> {
 
   bool _isLoading = true;
   bool _isSubmitting = false;
+  bool _isChanged = false;
+  bool _changeTrackingActive = false;
+
+  bool get isChanged => _isChanged;
+
+  void _markChanged() {
+    if (_isChanged || !_changeTrackingActive) return;
+    setState(() => _isChanged = true);
+  }
 
   Color _selectedEventColor = FallbackConstants.defaultEventsColor;
   Color _selectedResourceColor = FallbackConstants.defaultResourceColor;
@@ -84,10 +93,317 @@ class PreferencesScreenState extends State<PreferencesScreen> {
 
   @override
   void dispose() {
+    _reminderOffsetController.removeListener(_markChanged);
+    _atRiskThresholdController.removeListener(_markChanged);
+    _onTrackToleranceController.removeListener(_markChanged);
     _reminderOffsetController.dispose();
     _atRiskThresholdController.dispose();
     _onTrackToleranceController.dispose();
     super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocListener<AuthBloc, AuthState>(
+      listener: (context, state) {
+        if (state is AuthProfileError) {
+          SnackBarHelper.show(context, state.message!, type: SnackType.error);
+          setState(() => _isSubmitting = false);
+          widget.onFailed?.call();
+        } else if (state is AuthProfileFetched) {
+          setState(() => _isLoading = false);
+          _populateInitialStateData(state);
+        } else if (state is AuthProfileUpdated) {
+          if (!_isRememberFilterSelection) {
+            PrefService().setString('saved_filter_state', '');
+          }
+          setState(() => _isChanged = false);
+          widget.onCompleted?.call();
+        }
+      },
+      child: _isLoading
+          ? const Center(child: LoadingIndicator(expanded: false))
+          : SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildSectionHeader('GENERAL'),
+            SearchableDropdown(
+              label: 'Time zone',
+              initialValue: TimeZoneConstants.items.firstWhere(
+                (tz) => tz.value == _selectedTimeZone,
+                orElse: () => TimeZoneConstants.items.firstWhere(
+                  (tz) => tz.value == 'UTC',
+                ),
+              ),
+              items: TimeZoneConstants.items,
+              onChanged: (value) {
+                setState(() {
+                  _selectedTimeZone = value!.value!;
+                  _isChanged = true;
+                });
+              },
+            ),
+
+            _buildSectionHeader('PLANNER'),
+            DropDown(
+              label: 'Default view',
+              initialValue: CalendarConstants.defaultViewItems.firstWhere(
+                (dv) => dv.value == _selectedDefaultView,
+              ),
+              items: CalendarConstants.defaultViewItems,
+              onChanged: (value) {
+                setState(() {
+                  _selectedDefaultView = value!.value!;
+                  _isChanged = true;
+                });
+              },
+            ),
+            HeliumCheckboxListTile(
+              title: Text(
+                'Remember filter selections',
+                style: AppStyles.formLabel(context),
+              ),
+              value: _isRememberFilterSelection,
+              onChanged: (value) {
+                setState(() {
+                  _isRememberFilterSelection = value!;
+                  _isChanged = true;
+                });
+              },
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+            ),
+            HeliumCheckboxListTile(
+              title: Text(
+                'Drag-and-drop on touch devices',
+                style: AppStyles.formLabel(context),
+              ),
+              value: _isDragAndDropOnMobile,
+              onChanged: (value) {
+                setState(() {
+                  _isDragAndDropOnMobile = value!;
+                  _isChanged = true;
+                });
+              },
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+            ),
+            HeliumCheckboxListTile(
+              title: Text(
+                'Show tooltips',
+                style: AppStyles.formLabel(context),
+              ),
+              value: _isShowPlannerTooltips,
+              onChanged: (value) {
+                setState(() {
+                  _isShowPlannerTooltips = value!;
+                  _isChanged = true;
+                });
+              },
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+            ),
+
+            _buildSectionHeader('CALENDAR'),
+            DropDown(
+              label: 'Week starts on',
+              initialValue: CalendarConstants.dayNamesItems.firstWhere(
+                (fd) => fd.value == _selectedWeekStartsOn,
+              ),
+              items: CalendarConstants.dayNamesItems,
+              onChanged: (value) {
+                setState(() {
+                  _selectedWeekStartsOn = value!.value!;
+                  _isChanged = true;
+                });
+              },
+            ),
+            HeliumCheckboxListTile(
+              title: Text(
+                'Collapse busy days',
+                style: AppStyles.formLabel(context),
+              ),
+              value: _isCollapseBusyDays,
+              onChanged: (value) {
+                setState(() {
+                  _isCollapseBusyDays = value!;
+                  _isChanged = true;
+                });
+              },
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+            ),
+            HeliumCheckboxListTile(
+              title: Text(
+                'Show week numbers',
+                style: AppStyles.formLabel(context),
+              ),
+              value: _isShowWeekNumbers,
+              onChanged: (value) {
+                setState(() {
+                  _isShowWeekNumbers = value!;
+                  _isChanged = true;
+                });
+              },
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+            ),
+
+            _buildSectionHeader('DISPLAY'),
+            Row(
+              children: [
+                SizedBox(width: 160, child: Text('Color for Events', style: AppStyles.formLabel(context))),
+                ColorSelector(
+                  semanticLabel: 'Pick color for Events',
+                  selectedColor: _selectedEventColor,
+                  onColorSelected: (color) {
+                    setState(() {
+                      _selectedEventColor = color;
+                      _isChanged = true;
+                    });
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                SizedBox(width: 160, child: Text('Color for grades', style: AppStyles.formLabel(context))),
+                ColorSelector(
+                  semanticLabel: 'Pick color for grades',
+                  selectedColor: _selectedGradeColor,
+                  onColorSelected: (color) {
+                    setState(() {
+                      _selectedGradeColor = color;
+                      _isChanged = true;
+                    });
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                SizedBox(width: 160, child: Text('Color for Resources', style: AppStyles.formLabel(context))),
+                ColorSelector(
+                  semanticLabel: 'Pick color for Resources',
+                  selectedColor: _selectedResourceColor,
+                  onColorSelected: (color) {
+                    setState(() {
+                      _selectedResourceColor = color;
+                      _isChanged = true;
+                    });
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            HeliumCheckboxListTile(
+              title: Text(
+                'Color by assignment category',
+                style: AppStyles.formLabel(context),
+              ),
+              value: _isSelectedColorByCategory,
+              onChanged: (value) {
+                setState(() {
+                  _isSelectedColorByCategory = value!;
+                  _isChanged = true;
+                });
+              },
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+            ),
+
+            _buildSectionHeader('GRADES'),
+            Text(
+              'At-risk threshold (%)',
+              style: AppStyles.formLabel(context),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: 120,
+              child: SpinnerField(
+                controller: _atRiskThresholdController,
+                minValue: 0,
+                maxValue: 100,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'On-track tolerance (%)',
+              style: AppStyles.formLabel(context),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: 120,
+              child: SpinnerField(
+                controller: _onTrackToleranceController,
+                minValue: 0,
+                maxValue: 100,
+              ),
+            ),
+
+            _buildSectionHeader('REMINDERS'),
+            DropDown(
+              label: 'Default reminder',
+              initialValue: ReminderConstants.typeItems.firstWhere(
+                (rt) => rt.value == _selectedReminderType,
+              ),
+              items: ReminderConstants.typeItems
+                  .where(
+                    (t) =>
+                        t.value == _selectedReminderType ||
+                        (t.value != 'Text' && t.value != 'Popup'),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                // Delay state update to avoid layout exception when items list changes
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted) return;
+
+                  setState(() {
+                    _selectedReminderType = value!.value!;
+                    _isChanged = true;
+                  });
+                });
+              },
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Default "Remind before"',
+              style: AppStyles.formLabel(context),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                SizedBox(
+                  width: 120,
+                  child: SpinnerField(controller: _reminderOffsetController),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: DropDown(
+                    initialValue: ReminderConstants.offsetTypeItems.firstWhere(
+                      (rot) => rot.value == _selectedReminderOffsetType,
+                    ),
+                    items: ReminderConstants.offsetTypeItems,
+                    onChanged: (value) {
+                      setState(() {
+                        _selectedReminderOffsetType = value!.value!;
+                        _isChanged = true;
+                      });
+                    },
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
   }
 
   void onSubmit() {
@@ -160,352 +476,6 @@ class PreferencesScreenState extends State<PreferencesScreen> {
     setState(() => _isSubmitting = false);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return BlocListener<AuthBloc, AuthState>(
-      listener: (context, state) {
-        if (state is AuthProfileError) {
-          SnackBarHelper.show(context, state.message!, type: SnackType.error);
-          setState(() => _isSubmitting = false);
-          widget.onFailed?.call();
-        } else if (state is AuthProfileFetched) {
-          setState(() => _isLoading = false);
-          _populateInitialStateData(state);
-        } else if (state is AuthProfileUpdated) {
-          if (!_isRememberFilterSelection) {
-            PrefService().setString('saved_filter_state', '');
-          }
-          widget.onCompleted?.call();
-        }
-      },
-      child: _isLoading
-          ? const Center(child: LoadingIndicator(expanded: false))
-          : SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildSectionHeader('GENERAL'),
-            SearchableDropdown(
-              label: 'Time zone',
-              initialValue: TimeZoneConstants.items.firstWhere(
-                (tz) => tz.value == _selectedTimeZone,
-                orElse: () => TimeZoneConstants.items.firstWhere(
-                  (tz) => tz.value == 'Etc/UTC',
-                ),
-              ),
-              items: TimeZoneConstants.items,
-              onChanged: (value) {
-                setState(() {
-                  _selectedTimeZone = value!.value!;
-                });
-              },
-            ),
-
-            _buildSectionHeader('PLANNER'),
-            DropDown(
-              label: 'Default view',
-              initialValue: CalendarConstants.defaultViewItems.firstWhere(
-                (dv) => dv.value == _selectedDefaultView,
-              ),
-              items: CalendarConstants.defaultViewItems,
-              onChanged: (value) {
-                setState(() {
-                  _selectedDefaultView = value!.value!;
-                });
-              },
-            ),
-            CheckboxListTile(
-              title: Text(
-                'Remember filter selections',
-                style: AppStyles.formLabel(context),
-              ),
-              value: _isRememberFilterSelection,
-              onChanged: (value) {
-                setState(() {
-                  _isRememberFilterSelection = value!;
-                });
-              },
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
-            ),
-            CheckboxListTile(
-              title: Text(
-                'Drag-and-drop on touch devices',
-                style: AppStyles.formLabel(context),
-              ),
-              value: _isDragAndDropOnMobile,
-              onChanged: (value) {
-                setState(() {
-                  _isDragAndDropOnMobile = value!;
-                });
-              },
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
-            ),
-            CheckboxListTile(
-              title: Text(
-                'Show tooltips',
-                style: AppStyles.formLabel(context),
-              ),
-              value: _isShowPlannerTooltips,
-              onChanged: (value) {
-                setState(() {
-                  _isShowPlannerTooltips = value!;
-                });
-              },
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
-            ),
-
-            _buildSectionHeader('CALENDAR'),
-            DropDown(
-              label: 'Week starts on',
-              initialValue: CalendarConstants.dayNamesItems.firstWhere(
-                (fd) => fd.value == _selectedWeekStartsOn,
-              ),
-              items: CalendarConstants.dayNamesItems,
-              onChanged: (value) {
-                setState(() {
-                  _selectedWeekStartsOn = value!.value!;
-                });
-              },
-            ),
-            CheckboxListTile(
-              title: Text(
-                'Collapse busy days',
-                style: AppStyles.formLabel(context),
-              ),
-              value: _isCollapseBusyDays,
-              onChanged: (value) {
-                setState(() {
-                  _isCollapseBusyDays = value!;
-                });
-              },
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
-            ),
-            CheckboxListTile(
-              title: Text(
-                'Show week numbers',
-                style: AppStyles.formLabel(context),
-              ),
-              value: _isShowWeekNumbers,
-              onChanged: (value) {
-                setState(() {
-                  _isShowWeekNumbers = value!;
-                });
-              },
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
-            ),
-
-            _buildSectionHeader('DISPLAY'),
-            Row(
-              children: [
-                SizedBox(width: 160, child: Text('Color for Events', style: AppStyles.formLabel(context))),
-                MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    onTap: () {
-                      Feedback.forTap(context);
-                      showColorPickerDialog(
-                        parentContext: context,
-                        initialColor: _selectedEventColor,
-                        onSelected: (color) {
-                          setState(() {
-                            _selectedEventColor = color;
-                          });
-                        },
-                      );
-                    },
-                    child: Container(
-                      width: 33,
-                      height: 33,
-                      decoration: BoxDecoration(
-                        color: _selectedEventColor,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: context.colorScheme.outline.withValues(
-                            alpha: 0.2,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                SizedBox(width: 160, child: Text('Color for grades', style: AppStyles.formLabel(context))),
-                MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    onTap: () => showColorPickerDialog(
-                      parentContext: context,
-                      initialColor: _selectedGradeColor,
-                      onSelected: (color) {
-                        setState(() {
-                          _selectedGradeColor = color;
-                        });
-                      },
-                    ),
-                    child: Container(
-                      width: 33,
-                      height: 33,
-                      decoration: BoxDecoration(
-                        color: _selectedGradeColor,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: context.colorScheme.outline.withValues(
-                            alpha: 0.2,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                SizedBox(width: 160, child: Text('Color for resources', style: AppStyles.formLabel(context))),
-                MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    onTap: () => showColorPickerDialog(
-                      parentContext: context,
-                      initialColor: _selectedResourceColor,
-                      onSelected: (color) {
-                        setState(() {
-                          _selectedResourceColor = color;
-                        });
-                      },
-                    ),
-                    child: Container(
-                      width: 33,
-                      height: 33,
-                      decoration: BoxDecoration(
-                        color: _selectedResourceColor,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: context.colorScheme.outline.withValues(
-                            alpha: 0.2,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            CheckboxListTile(
-              title: Text(
-                'Color by assignment category',
-                style: AppStyles.formLabel(context),
-              ),
-              value: _isSelectedColorByCategory,
-              onChanged: (value) {
-                setState(() {
-                  _isSelectedColorByCategory = value!;
-                });
-              },
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
-            ),
-
-            _buildSectionHeader('GRADES'),
-            Text(
-              'At-risk threshold (%)',
-              style: AppStyles.formLabel(context),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: 120,
-              child: SpinnerField(
-                controller: _atRiskThresholdController,
-                minValue: 0,
-                maxValue: 100,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'On-track tolerance (%)',
-              style: AppStyles.formLabel(context),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: 120,
-              child: SpinnerField(
-                controller: _onTrackToleranceController,
-                minValue: 0,
-                maxValue: 100,
-              ),
-            ),
-
-            _buildSectionHeader('REMINDERS'),
-            DropDown(
-              label: 'Default reminder',
-              initialValue: ReminderConstants.typeItems.firstWhere(
-                (rt) => rt.value == _selectedReminderType,
-              ),
-              items: ReminderConstants.typeItems
-                  .where(
-                    (t) =>
-                        t.value == _selectedReminderType ||
-                        (t.value != 'Text' && t.value != 'Popup'),
-                  )
-                  .toList(),
-              onChanged: (value) {
-                // Delay state update to avoid layout exception when items list changes
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (!mounted) return;
-
-                  setState(() {
-                    _selectedReminderType = value!.value!;
-                  });
-                });
-              },
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'Default "Remind before"',
-              style: AppStyles.formLabel(context),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                SizedBox(
-                  width: 120,
-                  child: SpinnerField(controller: _reminderOffsetController),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DropDown(
-                    initialValue: ReminderConstants.offsetTypeItems.firstWhere(
-                      (rot) => rot.value == _selectedReminderOffsetType,
-                    ),
-                    items: ReminderConstants.offsetTypeItems,
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedReminderOffsetType = value!.value!;
-                      });
-                    },
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 12),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildSectionHeader(String title) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
@@ -558,5 +528,12 @@ class PreferencesScreenState extends State<PreferencesScreen> {
             state.user.settings.atRiskThreshold.toString();
       }
     });
+
+    if (!_changeTrackingActive) {
+      _changeTrackingActive = true;
+      _reminderOffsetController.addListener(_markChanged);
+      _atRiskThresholdController.addListener(_markChanged);
+      _onTrackToleranceController.addListener(_markChanged);
+    }
   }
 }

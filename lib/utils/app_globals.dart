@@ -14,17 +14,29 @@ import 'package:heliumapp/utils/planner_helper.dart';
 class AppConstants {
   static const appName = 'Helium';
 
+  static const _heliumBaseUrl = 'https://www.heliumedu.com';
+
   static const iosUrl = 'https://apps.apple.com/app/app-name/id6758323154';
   static const androidUrl = 'https://play.google.com/store/apps/details?id=com.heliumedu.heliumapp';
   static const patreonUrl = 'https://www.patreon.com/alexdlaird/membership';
+  static const githubUrl = 'https://github.com/HeliumEdu';
+  static const termsUrl = '$_heliumBaseUrl/terms';
+  static const privacyUrl = '$_heliumBaseUrl/privacy';
+  static const supportPortalUrl = '$_heliumBaseUrl/support';
+  static const supportWhereToStartUrl = '$_heliumBaseUrl/support/getting-started/where-to-start-with-helium';
+  static const supportExternalCalendarsUrl = '$_heliumBaseUrl/support/sync-and-integration/how-to-sync-google-apple-or-other-calendars-into-helium-using-external-calendars';
+  static const supportFeedsUrl = '$_heliumBaseUrl/support/sync-and-integration/how-to-sync-helium-out-to-google-apple-or-other-calendars-using-feeds';
+  static const supportImportExportUrl = '$_heliumBaseUrl/support/import-export-and-backup/using-exports-to-backup-data-move-between-accounts';
 
   static const assignmentIcon = Icons.assignment_outlined;
   static const eventIcon = Icons.event_outlined;
   static const courseScheduleIcon = Icons.school;
   static const externalCalendarIcon = Icons.hub;
 
+  static const uiAnimationDuration = Duration(milliseconds: 300);
+
   static const authContainerSize = 120.0;
-  static const minHeightForTrailingNav = 575.0;
+  static const minHeightForTrailingNav = 620.0;
   static const leftPanelDialogWidth = 500.0;
   static const notificationsDialogWidth = 420.0;
   static const centeredDialogWidth = 550.0;
@@ -33,14 +45,14 @@ class AppConstants {
 class FallbackConstants {
   static const fallbackColor = seedColor;
 
-  static const defaultViewIndex = 2; // Day view
-  static const defaultWeekStartsOn = 0; // Sunday
-  static const defaultTimeZone = 'Etc/UTC';
-  static const defaultReminderType = 3; // Push
-  static const defaultReminderOffset = 30; // 30 minutes
-  static const defaultReminderOffsetType = 0; // Minutes
+  static const defaultViewIndex = 2;
+  static const defaultWeekStartsOn = 0;
+  static const defaultTimeZone = 'UTC';
+  static const defaultReminderType = 3;
+  static const defaultReminderOffset = 30;
+  static const defaultReminderOffsetType = 0;
   static const defaultColorByCategory = false;
-  static const defaultColorSchemeTheme = 2; // System
+  static const defaultColorSchemeTheme = 2;
   static const defaultWhatsNewVersionSeen = 0;
   static const defaultShowGettingStarted = false;
   static const defaultEventsColor = Color(0xffe74674);
@@ -56,7 +68,7 @@ class FallbackConstants {
   static const defaultShowWeekNumbers = true;
 }
 
-/// Colors for planner item types (Events, Homework, Class Schedules, External Calendars).
+/// Colors for planner item types (Events, Homework, Class Schedules, External Calendars)
 class PlannerTypeColors {
   static const homework = Color(0xffcfa25e);
   static const classSchedules = Color(0xff5658d7);

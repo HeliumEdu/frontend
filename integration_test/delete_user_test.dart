@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/presentation/features/settings/views/settings_screen.dart';
+import 'package:heliumapp/presentation/ui/components/settings_button.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:logging/logging.dart';
 
@@ -71,7 +72,7 @@ void main() {
 
       // Open settings (wait for button to be visible after navigation shell loads)
       _log.info('Waiting for settings button ...');
-      final settingsButton = find.byIcon(Icons.settings_outlined);
+      final settingsButton = find.byKey(const Key(SettingsButton.buttonKey));
       final settingsFound = await waitForWidget(
         tester,
         settingsButton,
@@ -135,26 +136,27 @@ void main() {
       await tester.tap(deleteButton);
 
       _log.info(
-        'Waiting for redirect to login (timeout: ${config.apiTimeout.inSeconds}s) ...',
+        'Waiting for redirect to signin (timeout: ${config.apiTimeout.inSeconds}s) ...',
       );
-      final loginScreenFound = await waitForRoute(
+      final signinScreenFound = await waitForRoute(
         tester,
-        AppRoute.loginScreen,
-        browserTitle: 'Login',
+        AppRoute.signinScreen,
+        browserTitle: 'Sign In',
         timeout: config.apiTimeout,
       );
       expect(
-        loginScreenFound,
+        signinScreenFound,
         isTrue,
-        reason: 'Should be redirected to login after account deletion',
+        reason: 'Should be redirected to signin after account deletion',
       );
 
-      // Verify account is actually deleted via API (with polling)
       _log.info('Verifying account deletion via API ...');
+      apiHelper.invalidateAccessToken();
       var accountDeleted = false;
       const maxAttempts = 36; // 3 minutes with 5-second intervals
       for (var i = 0; i < maxAttempts && !accountDeleted; i++) {
         await Future.delayed(const Duration(seconds: 5));
+        apiHelper.invalidateAccessToken();
         accountDeleted = !(await apiHelper.userExists(testEmail));
         if (!accountDeleted) {
           _log.info('Account still exists, waiting... (${i + 1}/$maxAttempts)');

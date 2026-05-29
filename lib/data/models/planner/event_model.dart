@@ -8,14 +8,16 @@
 import 'package:flutter/material.dart';
 import 'package:heliumapp/data/models/id_or_entity.dart';
 import 'package:heliumapp/data/models/planner/attachment_model.dart';
-import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
+import 'package:heliumapp/data/models/planner/event_base_model.dart';
+import 'package:heliumapp/data/models/planner/note_model.dart';
 import 'package:heliumapp/data/models/planner/reminder_model.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/conversion_helpers.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
 
-class EventModel extends PlannerItemBaseModel {
+class EventModel extends EventBaseModel {
   final String? ownerId;
+  final List<IdOrEntity<NoteModel>> notes;
 
   EventModel({
     required super.id,
@@ -30,7 +32,10 @@ class EventModel extends PlannerItemBaseModel {
     required super.attachments,
     required super.reminders,
     required super.color,
+    super.recurrenceRule,
+    super.exceptionDates,
     this.ownerId,
+    required this.notes,
   }) : super(plannerItemType: PlannerItemType.event);
 
   factory EventModel.fromJson(Map<String, dynamic> json) {
@@ -42,7 +47,7 @@ class EventModel extends PlannerItemBaseModel {
       start: DateTime.parse(json['start']),
       end: DateTime.parse(json['end']),
       priority: json['priority'],
-      url: json['url'],
+      url: toUri(json['url']),
       comments: json['comments'],
       attachments: json['attachments'] != null
           ? idOrEntityListFrom(json['attachments'], AttachmentModel.fromJson)
@@ -51,9 +56,16 @@ class EventModel extends PlannerItemBaseModel {
           ? idOrEntityListFrom(json['reminders'], ReminderModel.fromJson)
           : [],
       ownerId: json['owner_id'],
+      notes: json['notes'] != null
+          ? idOrEntityListFrom(json['notes'], NoteModel.fromJson)
+          : [],
       color: json['color'] != null
           ? HeliumColors.hexToColor(json['color'])
           : null,
+      recurrenceRule: json['recurrence_rule'] as String?,
+      exceptionDates: EventBaseModel.parseExceptionDatesJson(
+        json['exception_dates'],
+      ),
     );
   }
 
@@ -62,10 +74,15 @@ class EventModel extends PlannerItemBaseModel {
     final Map<String, dynamic> data = super.toJson();
 
     data['ownerId'] = ownerId;
+    data['notes'] = notes;
     data['color'] = color != null ? HeliumColors.colorToHex(color!) : null;
 
     return data;
   }
+
+  @override
+  EventModel copyAtOccurrence(DateTime start, DateTime end) =>
+      copyWith(start: start, end: end);
 
   EventModel copyWith({
     int? id,
@@ -75,12 +92,15 @@ class EventModel extends PlannerItemBaseModel {
     DateTime? start,
     DateTime? end,
     int? priority,
-    String? url,
+    Uri? url,
     String? comments,
     List<IdOrEntity<AttachmentModel>>? attachments,
     List<IdOrEntity<ReminderModel>>? reminders,
     Color? color,
     String? ownerId,
+    List<IdOrEntity<NoteModel>>? notes,
+    String? recurrenceRule,
+    List<DateTime>? exceptionDates,
   }) {
     return EventModel(
       id: id ?? this.id,
@@ -96,6 +116,9 @@ class EventModel extends PlannerItemBaseModel {
       reminders: reminders ?? this.reminders,
       color: color ?? this.color,
       ownerId: ownerId ?? this.ownerId,
+      notes: notes ?? this.notes,
+      recurrenceRule: recurrenceRule ?? this.recurrenceRule,
+      exceptionDates: exceptionDates ?? this.exceptionDates,
     );
   }
 }

@@ -8,13 +8,18 @@
 import 'package:heliumapp/core/api_error_parser.dart';
 
 class HeliumException implements Exception {
+  static const unexpectedError = 'An unexpected error occurred.';
+
   final String message;
   final String? code;
   final int? httpStatusCode;
   final dynamic details;
 
-  /// Parsed error containing field-specific errors and a clean display message.
+  /// Parsed error containing field-specific errors and a clean display message
   final ParsedApiError? parsedError;
+
+  /// The original exception this one wraps, if any.
+  final Object? cause;
 
   HeliumException({
     required this.message,
@@ -22,16 +27,17 @@ class HeliumException implements Exception {
     this.httpStatusCode,
     this.details,
     this.parsedError,
+    this.cause,
   });
 
   /// Returns the user-friendly display message (without field prefixes).
   /// Falls back to [message] if no parsed error is available.
   String get displayMessage => parsedError?.displayMessage ?? message;
 
-  /// Returns the error message for a specific field, or null if none.
+  /// Returns the error message for a specific field, or null if none
   String? getFieldError(String fieldName) => parsedError?.getFieldError(fieldName);
 
-  /// Whether this exception has field-specific errors.
+  /// Whether this exception has field-specific errors
   bool get hasFieldErrors => parsedError?.hasFieldErrors ?? false;
 
   @override
@@ -45,6 +51,7 @@ class NetworkException extends HeliumException {
     super.httpStatusCode,
     super.details,
     super.parsedError,
+    super.cause,
   });
 }
 
@@ -55,6 +62,7 @@ class ServerException extends HeliumException {
     super.httpStatusCode,
     super.details,
     super.parsedError,
+    super.cause,
   });
 }
 
@@ -65,6 +73,7 @@ class ValidationException extends HeliumException {
     super.httpStatusCode,
     super.details,
     super.parsedError,
+    super.cause,
   });
 }
 
@@ -75,6 +84,7 @@ class NotFoundException extends HeliumException {
     super.httpStatusCode = 404,
     super.details,
     super.parsedError,
+    super.cause,
   });
 }
 
@@ -85,5 +95,6 @@ class UnauthorizedException extends HeliumException {
     super.httpStatusCode,
     super.details,
     super.parsedError,
+    super.cause,
   });
 }

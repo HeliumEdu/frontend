@@ -12,6 +12,10 @@ import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 
 class SpinnerField extends StatelessWidget {
+  static const _fieldBorderRadius = 8.0;
+  static const _contentPaddingHorizontal = 12.0;
+  static const _contentPaddingVertical = 15.0;
+
   final String? label;
   final TextEditingController controller;
   final double minValue;
@@ -20,6 +24,7 @@ class SpinnerField extends StatelessWidget {
   final bool allowDecimal;
   final ValueChanged<String>? onChanged;
   final String? Function(String?)? validator;
+  final double? maxSpinnerWidth;
 
   const SpinnerField({
     super.key,
@@ -31,6 +36,7 @@ class SpinnerField extends StatelessWidget {
     this.allowDecimal = false,
     this.onChanged,
     this.validator,
+    this.maxSpinnerWidth,
   });
 
   @override
@@ -40,101 +46,137 @@ class SpinnerField extends StatelessWidget {
       children: [
         if (label != null) Text(label!, style: AppStyles.formLabel(context)),
         if (label != null) const SizedBox(height: 9),
-        Row(
-          children: [
-            Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: context.colorScheme.surface,
-                  border: Border.all(
-                    color: context.colorScheme.outline.withValues(alpha: 0.2),
+        _buildSpinnerRow(context),
+      ],
+    );
+  }
+
+  Widget _buildSpinnerRow(BuildContext context) {
+    final row = Row(
+      children: [
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              color: context.colorScheme.surface,
+              border: Border.all(
+                color: context.colorScheme.outline.withValues(alpha: 0.2),
+              ),
+              borderRadius: BorderRadius.circular(_fieldBorderRadius),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(_fieldBorderRadius),
+              child: Focus(
+                onKeyEvent: (_, event) {
+                  if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                    return KeyEventResult.ignored;
+                  }
+                  if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                    _increment();
+                    return KeyEventResult.handled;
+                  }
+                  if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                    _decrement();
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: TextFormField(
+                  controller: controller,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
                   ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: TextFormField(
-                    controller: controller,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                  inputFormatters: allowDecimal
+                      ? [
+                          FilteringTextInputFormatter.allow(
+                            RegExp(r'^\d*\.?\d*'),
+                          ),
+                        ]
+                      : [FilteringTextInputFormatter.digitsOnly],
+                  style: AppStyles.formText(context),
+                  validator: validator,
+                  onChanged: (value) {
+                    if (value.isEmpty) {
+                      controller.text = _formatValue(minValue);
+                    }
+                    onChanged?.call(value);
+                  },
+                  decoration: InputDecoration(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: _contentPaddingHorizontal,
+                      vertical: _contentPaddingVertical,
                     ),
-                    inputFormatters: allowDecimal
-                        ? [
-                            FilteringTextInputFormatter.allow(
-                              RegExp(r'^\d*\.?\d*'),
-                            ),
-                          ]
-                        : [FilteringTextInputFormatter.digitsOnly],
-                    style: AppStyles.formText(context),
-                    validator: validator,
-                    onChanged: (value) {
-                      if (value.isEmpty) {
-                        controller.text = _formatValue(minValue);
-                      }
-                      onChanged?.call(value);
-                    },
-                    decoration: InputDecoration(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 15,
-                      ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      errorBorder: InputBorder.none,
-                      focusedErrorBorder: InputBorder.none,
-                      errorStyle: AppStyles.formErrorStyle(context),
-                      errorMaxLines: 3,
-                    ),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
+                    errorStyle: AppStyles.formErrorStyle(context),
+                    errorMaxLines: 3,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 4),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  onPressed: () => _increment(),
-                  icon: const Icon(Icons.arrow_drop_up),
-                  iconSize: Responsive.getIconSize(
-                    context,
-                    mobile: 24,
-                    tablet: 26,
-                    desktop: 28,
-                  ),
-                  color: context.colorScheme.primary,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  visualDensity: VisualDensity.compact,
-                  style: IconButton.styleFrom(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              label: 'Increase value',
+              button: true,
+              child: IconButton(
+                onPressed: () => _increment(),
+                icon: const Icon(Icons.arrow_drop_up),
+                iconSize: Responsive.getIconSize(
+                  context,
+                  mobile: 24,
+                  tablet: 26,
+                  desktop: 28,
                 ),
-                IconButton(
-                  onPressed: () => _decrement(),
-                  icon: const Icon(Icons.arrow_drop_down),
-                  iconSize: Responsive.getIconSize(
-                    context,
-                    mobile: 24,
-                    tablet: 26,
-                    desktop: 28,
-                  ),
-                  color: context.colorScheme.primary,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  visualDensity: VisualDensity.compact,
-                  style: IconButton.styleFrom(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
+                color: context.colorScheme.primary,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                visualDensity: VisualDensity.compact,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-              ],
+              ),
+            ),
+            Semantics(
+              label: 'Decrease value',
+              button: true,
+              child: IconButton(
+                onPressed: () => _decrement(),
+                icon: const Icon(Icons.arrow_drop_down),
+                iconSize: Responsive.getIconSize(
+                  context,
+                  mobile: 24,
+                  tablet: 26,
+                  desktop: 28,
+                ),
+                color: context.colorScheme.primary,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                visualDensity: VisualDensity.compact,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
             ),
           ],
         ),
       ],
     );
+
+    if (maxSpinnerWidth != null) {
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxSpinnerWidth!),
+        child: row,
+      );
+    }
+    return row;
   }
 
   void _increment() {
@@ -157,7 +199,7 @@ class SpinnerField extends StatelessWidget {
 
   String _formatValue(double value) {
     if (allowDecimal) {
-      return value.toString().replaceAll(RegExp(r'([.]*0+)(?!.*\d)'), '');
+      return value.toString().replaceAll(RegExp(r'\.0+$'), '');
     } else {
       return value.toInt().toString();
     }

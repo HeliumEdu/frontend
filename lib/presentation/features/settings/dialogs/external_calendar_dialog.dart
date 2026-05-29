@@ -20,7 +20,7 @@ import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
-import 'package:heliumapp/presentation/ui/dialogs/color_picker_dialog.dart';
+import 'package:heliumapp/presentation/ui/components/color_selector.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 
@@ -46,10 +46,6 @@ class _ExternalCalendarWidgetState
   @override
   String get dialogTitle => 'External Calendar';
 
-  static const String _defaultTitle = 'U.S. Holidays';
-  static const String _defaultUrl =
-      'https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics';
-
   @override
   BasicFormController get formController => _formController;
 
@@ -59,13 +55,12 @@ class _ExternalCalendarWidgetState
 
     if (widget.isEdit) {
       _formController.titleController.text = widget.externalCalendar!.title;
-      _formController.urlController.text = widget.externalCalendar!.url;
+      _formController.urlController.text = widget.externalCalendar!.url.toString();
       _formController.selectedColor = widget.externalCalendar!.color;
       _formController.shownOnCalendar =
           widget.externalCalendar!.shownOnCalendar!;
     } else {
-      _formController.titleController.text = _defaultTitle;
-      _formController.urlController.text = _defaultUrl;
+      _formController.markChanged();
       _formController.selectedColor = HeliumColors.getRandomColor();
       _formController.shownOnCalendar = true;
     }
@@ -112,53 +107,30 @@ class _ExternalCalendarWidgetState
           autofocus: kIsWeb || !widget.isEdit,
           controller: _formController.titleController,
           validator: BasicFormController.validateRequiredField,
+          onChanged: (_) => _formController.markChanged(),
           onFieldSubmitted: (value) => handleSubmit(),
         ),
         const SizedBox(height: 14),
         LabelAndTextFormField(
-          label: 'URL',
+          label: 'URL (iCal)',
           controller: _formController.urlController,
           validator: BasicFormController.validateRequiredUrl,
           keyboardType: TextInputType.url,
+          onChanged: (_) => _formController.markChanged(),
         ),
         const SizedBox(height: 14),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Text('Color', style: AppStyles.formLabel(context)),
-                const SizedBox(width: 12),
-                MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    onTap: () {
-                      Feedback.forTap(context);
-                      showColorPickerDialog(
-                        parentContext: context,
-                        initialColor: _formController.selectedColor,
-                        onSelected: (color) {
-                          setState(() {
-                            _formController.selectedColor = color;
-                          });
-                        },
-                      );
-                    },
-                    child: Container(
-                      width: 33,
-                      height: 33,
-                      decoration: BoxDecoration(
-                        color: _formController.selectedColor,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: context.colorScheme.outline
-                              .withValues(alpha: 0.2),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            ColorSelector(
+              label: 'Color',
+              selectedColor: _formController.selectedColor,
+              onColorSelected: (color) {
+                _formController.markChanged();
+                setState(() {
+                  _formController.selectedColor = color;
+                });
+              },
             ),
             Row(
               children: [
@@ -168,6 +140,7 @@ class _ExternalCalendarWidgetState
                   value: _formController.shownOnCalendar,
                   activeTrackColor: context.colorScheme.primary,
                   onChanged: (value) {
+                    _formController.markChanged();
                     Feedback.forTap(context);
                     setState(() {
                       _formController.shownOnCalendar = value;
@@ -184,6 +157,10 @@ class _ExternalCalendarWidgetState
 
   @override
   void handleSubmit() {
+    if (!_formController.isChanged) {
+      cancelAction();
+      return;
+    }
     super.handleSubmit();
 
     // Clean URL field before validation

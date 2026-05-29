@@ -16,6 +16,10 @@ class CourseScheduleEventModel extends PlannerItemBaseModel {
   final String ownerId;
   final String? recurrenceRule;
 
+  /// Exception dates are computed client-side by merging course and
+  /// course-group exceptions. They are never present in API JSON.
+  final List<DateTime> exceptionDates;
+
   CourseScheduleEventModel({
     required super.id,
     required super.title,
@@ -31,6 +35,7 @@ class CourseScheduleEventModel extends PlannerItemBaseModel {
     required super.color,
     required this.ownerId,
     this.recurrenceRule,
+    required this.exceptionDates,
   }) : super(plannerItemType: PlannerItemType.courseSchedule);
 
   factory CourseScheduleEventModel.fromJson(Map<String, dynamic> json) {
@@ -42,7 +47,7 @@ class CourseScheduleEventModel extends PlannerItemBaseModel {
       start: DateTime.parse(json['start']),
       end: DateTime.parse(json['end']),
       priority: json['priority'],
-      url: json['url'],
+      url: toUri(json['url']),
       comments: json['comments'],
       attachments: json['attachments'] != null
           ? idOrEntityListFrom(json['attachments'], AttachmentModel.fromJson)
@@ -53,6 +58,7 @@ class CourseScheduleEventModel extends PlannerItemBaseModel {
       ownerId: json['owner_id'],
       color: HeliumColors.hexToColor(json['color']),
       recurrenceRule: json['recurrence_rule'],
+      exceptionDates: const [],
     );
   }
 

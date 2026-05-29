@@ -33,7 +33,7 @@ import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart' show SnackBarHelper;
 import 'package:heliumapp/utils/sort_helpers.dart';
 
-/// Course categories widget for the third step of course add/edit flow.
+/// Course categories widget for the third step of course add/edit flow
 class CourseCategories extends StatelessWidget {
   final DioClient _dioClient = DioClient();
   final int courseGroupId;
@@ -129,7 +129,7 @@ class _CourseCategoriesContentState extends State<_CourseCategoriesContent> {
             isLoading = false;
           });
         } else if (state is CategoryCreated) {
-          SnackBarHelper.show(context, 'Category saved');
+          SnackBarHelper.show(context, 'Category saved.');
           setState(() {
             _categories.add(state.category);
             Sort.byTitle(_categories);
@@ -145,7 +145,7 @@ class _CourseCategoriesContentState extends State<_CourseCategoriesContent> {
             Sort.byTitle(_categories);
           });
         } else if (state is CategoryDeleted) {
-          SnackBarHelper.show(context, 'Category deleted');
+          SnackBarHelper.show(context, 'Category deleted.');
           setState(() {
             _categories.removeWhere((c) => c.id == state.id);
           });
@@ -166,16 +166,20 @@ class _CourseCategoriesContentState extends State<_CourseCategoriesContent> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text('Categories', style: AppStyles.featureText(context)),
-            HeliumIconButton(
-              onPressed: () {
-                showCategoryDialog(
-                  parentContext: context,
-                  courseGroupId: widget.courseGroupId,
-                  courseId: widget.courseId,
-                  isEdit: false,
-                );
-              },
-              icon: Icons.add,
+            Semantics(
+              label: 'Add category',
+              button: true,
+              child: HeliumIconButton(
+                onPressed: () {
+                  showCategoryDialog(
+                    parentContext: context,
+                    courseGroupId: widget.courseGroupId,
+                    courseId: widget.courseId,
+                    isEdit: false,
+                  );
+                },
+                icon: Icons.add,
+              ),
             ),
           ],
         ),
@@ -197,6 +201,7 @@ class _CourseCategoriesContentState extends State<_CourseCategoriesContent> {
                       FetchCategoriesEvent(
                         origin: EventOrigin.screen,
                         courseId: widget.courseId,
+                        forceRefresh: true,
                       ),
                     );
                   },
@@ -294,34 +299,42 @@ class _CourseCategoriesContentState extends State<_CourseCategoriesContent> {
               ),
               const SizedBox(width: 8),
               if (PlannerHelper.shouldShowEditButton(context)) ...[
-                HeliumIconButton(
-                  onPressed: () => _onEdit(category),
-                  icon: Icons.edit_outlined,
+                Semantics(
+                  label: 'Edit',
+                  button: true,
+                  child: HeliumIconButton(
+                    onPressed: () => _onEdit(category),
+                    icon: Icons.edit_outlined,
+                  ),
                 ),
                 const SizedBox(width: 8),
               ],
-              HeliumIconButton(
-                onPressed: () {
-                  showConfirmDeleteDialog(
-                    parentContext: context,
-                    item: category,
-                    additionalWarning:
-                        'Any assignments associated with this category will be moved to "Uncategorized".',
-                    onDelete: (c) {
-                      context.read<CategoryBloc>().add(
-                        DeleteCategoryEvent(
-                          origin: EventOrigin.screen,
-                          courseGroupId: widget.courseGroupId,
-                          courseId: widget.courseId,
-                          categoryId: c.id,
-                          isLastCategory: _categories.length == 1,
-                        ),
-                      );
-                    },
-                  );
-                },
-                icon: Icons.delete_outline,
-                color: context.colorScheme.error,
+              Semantics(
+                label: 'Delete',
+                button: true,
+                child: HeliumIconButton(
+                  onPressed: () {
+                    showConfirmDeleteDialog(
+                      parentContext: context,
+                      item: category,
+                      additionalWarning:
+                          'Any assignments associated with this category will be moved to "Uncategorized".',
+                      onDelete: (c) {
+                        context.read<CategoryBloc>().add(
+                          DeleteCategoryEvent(
+                            origin: EventOrigin.screen,
+                            courseGroupId: widget.courseGroupId,
+                            courseId: widget.courseId,
+                            categoryId: c.id,
+                            isLastCategory: _categories.length == 1,
+                          ),
+                        );
+                      },
+                    );
+                  },
+                  icon: Icons.delete_outline,
+                  color: context.colorScheme.error,
+                ),
               ),
             ],
           ),

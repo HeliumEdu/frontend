@@ -6,7 +6,6 @@
 // For details regarding the license, please refer to the LICENSE file.
 
 import 'package:heliumapp/data/models/base_model.dart';
-import 'package:syncfusion_flutter_datagrid/datagrid.dart';
 import 'package:heliumapp/data/models/planner/course_schedule_event_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
@@ -25,40 +24,36 @@ class Sort {
     PlannerItemType.external: 3,
   };
 
-  /// Calculates seconds to subtract from start time to encode sort order for timed events.
-  /// SfCalendar truncates sub-second precision, so seconds are the finest usable unit.
-  /// Higher priority items (lower priority value) get more seconds subtracted,
-  /// making them appear earlier. One second per type level keeps the total adjustment
-  /// imperceptibly small (max ~103 seconds) so calendar slot positions are not affected.
-  static int getTimedEventStartTimeAdjustmentSeconds(
-    int priority,
-    int position,
-  ) {
-    // Type priority: Use 1 second per level (3, 2, 1, 0)
-    // This ensures homework < course schedule < event < external
-    final baseSeconds = 3 - priority;
+  /// Calculates seconds to subtract from start time to encode sort order for
+  /// timed events. Higher priority items (lower priority value) get more seconds
+  /// subtracted, making them appear earlier. Max adjustment is 103 seconds so
+  /// calendar slot positions are not visibly affected.
+  ///
+  /// Priority and position use non-overlapping ranges (26 per priority level)
+  /// to prevent collisions between types.
+  /// Ranges: homework 78-103, courseSchedule 52-77, event 26-51, external 0-25.
+  static const int _positionsPerPriority = 26;
 
-    // Position: Add 1 second per position slot (position 0 gets most)
-    // This allows up to 100 items at same time to maintain alphabetical order
-    final positionSeconds = 100 - position;
-
-    return baseSeconds + positionSeconds;
+  static int getTimedEventStartTimeAdjustmentSeconds(int priority, int position) {
+    final safePosition = position.clamp(0, _positionsPerPriority - 1);
+    return (3 - priority) * _positionsPerPriority +
+        (_positionsPerPriority - 1 - safePosition);
   }
 
-  /// Calculates the Duration to subtract from end time for timed events.
-  /// Uses the same 1-second-per-level scale as the start time adjustment.
   static Duration getTimedEventEndTimeAdjustment(int priority, int position) {
-    return Duration(seconds: getTimedEventStartTimeAdjustmentSeconds(priority, position));
+    return Duration(
+      seconds: getTimedEventStartTimeAdjustmentSeconds(priority, position),
+    );
   }
 
-  /// Compares dates only (ignoring time components).
+  /// Compares dates only (ignoring time components)
   static int compareDatesOnly(DateTime a, DateTime b) {
     final aDate = DateTime(a.year, a.month, a.day);
     final bDate = DateTime(b.year, b.month, b.day);
     return aDate.compareTo(bDate);
   }
 
-  /// Checks if two dates are the same (ignoring time components).
+  /// Checks if two dates are the same (ignoring time components)
   static bool isSameDate(DateTime a, DateTime b) {
     return a.year == b.year && a.month == b.month && a.day == b.day;
   }
@@ -82,24 +77,8 @@ class Sort {
     final aPriority = typeSortPriority[aType] ?? 0;
     final bPriority = typeSortPriority[bType] ?? 0;
 
-    // Apply priority-based time adjustments for sorting (timed events only)
-    final aSecondsToSubtract = aAllDay ? 0 : 3 - aPriority;
-    final bSecondsToSubtract = bAllDay ? 0 : 3 - bPriority;
-    final aStartAdjusted = aStart.subtract(
-      Duration(seconds: aSecondsToSubtract),
-    );
-    final bStartAdjusted = bStart.subtract(
-      Duration(seconds: bSecondsToSubtract),
-    );
-    final aEndAdjusted = aEnd.subtract(
-      Duration(minutes: aAllDay ? 0 : 3 - aPriority),
-    );
-    final bEndAdjusted = bEnd.subtract(
-      Duration(minutes: bAllDay ? 0 : 3 - bPriority),
-    );
-
     // 1. Sort by start date
-    final startDateCompare = compareDatesOnly(aStartAdjusted, bStartAdjusted);
+    final startDateCompare = compareDatesOnly(aStart, bStart);
     if (startDateCompare != 0) return startDateCompare;
 
     // 2. All-day events always shown before timed events
@@ -109,15 +88,15 @@ class Sort {
 
     // 3. For timed events with different end dates: sort by duration ascending (shorter first)
     if (!aAllDay && !bAllDay) {
-      final sameEndDate = isSameDate(aEndAdjusted, bEndAdjusted);
+      final sameEndDate = isSameDate(aEnd, bEnd);
       if (!sameEndDate) {
-        final aDuration = aEndAdjusted.difference(aStartAdjusted).inMinutes;
-        final bDuration = bEndAdjusted.difference(bStartAdjusted).inMinutes;
+        final aDuration = aEnd.difference(aStart).inMinutes;
+        final bDuration = bEnd.difference(bStart).inMinutes;
         final durationCompare = aDuration.compareTo(bDuration); // Ascending
         if (durationCompare != 0) return durationCompare;
       }
       // Sort by start time
-      final startTimeCompare = aStartAdjusted.compareTo(bStartAdjusted);
+      final startTimeCompare = aStart.compareTo(bStart);
       if (startTimeCompare != 0) return startTimeCompare;
     }
 
@@ -151,7 +130,7 @@ class Sort {
   }
 
   static void byStartOfRange(List<ReminderModel> list, timeZone) {
-    list.sort((a, b) => b.startOfRange.compareTo(a.startOfRange));
+    list.sort((a, b) => b.startOfRange!.compareTo(a.startOfRange!));
   }
 
   static void byStartThenTitle(List<PlannerItemBaseModel> list) {
@@ -228,62 +207,3 @@ class Sort {
   }
 }
 
-/// Mixin that provides standard sorting behavior for SfDataGrid data sources.
-///
-/// This mixin implements case-insensitive sorting using the cell values stored
-/// in DataGridRow. Cell values should be stored as sortable types (lowercase
-/// strings for case-insensitive text sorting, numeric values for grades, etc.).
-///
-/// Usage:
-/// ```dart
-/// class MyDataSource extends DataGridSource with SortableDataGridSource {
-///   void _rebuildRows() {
-///     _rows = ...;
-///     sortDataGridRows(_rows); // Apply current sort after rebuilding
-///   }
-/// }
-/// ```
-mixin SortableDataGridSource on DataGridSource {
-  /// Sorts the given rows based on the current [sortedColumns] state.
-  ///
-  /// Call this after rebuilding rows to maintain sort order, and from
-  /// [performSorting] to handle user-initiated sorts.
-  ///
-  /// Empty strings are always sorted to the end, regardless of sort direction.
-  void sortDataGridRows(List<DataGridRow> rows) {
-    if (sortedColumns.isEmpty) return;
-
-    final sortColumn = sortedColumns.first;
-    final ascending =
-        sortColumn.sortDirection == DataGridSortDirection.ascending;
-
-    rows.sort((a, b) {
-      final cellA = a.getCells().firstWhere(
-            (c) => c.columnName == sortColumn.name,
-            orElse: () => const DataGridCell<String>(columnName: '', value: ''),
-          );
-      final cellB = b.getCells().firstWhere(
-            (c) => c.columnName == sortColumn.name,
-            orElse: () => const DataGridCell<String>(columnName: '', value: ''),
-          );
-
-      final valueA = cellA.value;
-      final valueB = cellB.value;
-
-      // For string values, put empty strings at the end regardless of sort direction
-      if (valueA is String && valueB is String) {
-        final aEmpty = valueA.isEmpty;
-        final bEmpty = valueB.isEmpty;
-        if (aEmpty && !bEmpty) return 1; // a goes to end
-        if (!aEmpty && bEmpty) return -1; // b goes to end
-      }
-
-      int comparison = 0;
-      if (valueA is Comparable && valueB is Comparable) {
-        comparison = valueA.compareTo(valueB);
-      }
-
-      return ascending ? comparison : -comparison;
-    });
-  }
-}

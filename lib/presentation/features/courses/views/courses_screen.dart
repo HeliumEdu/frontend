@@ -5,24 +5,19 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
-import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/data/models/base_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/course_schedule_model.dart';
-import 'package:heliumapp/data/repositories/category_repository_impl.dart';
-import 'package:heliumapp/data/repositories/course_repository_impl.dart';
-import 'package:heliumapp/data/repositories/course_schedule_event_repository_impl.dart';
-import 'package:heliumapp/data/sources/category_remote_data_source.dart';
-import 'package:heliumapp/data/sources/course_remote_data_source.dart';
-import 'package:heliumapp/data/sources/course_schedule_builder_source.dart';
-import 'package:heliumapp/data/sources/course_schedule_remote_data_source.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
@@ -38,52 +33,26 @@ import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
 import 'package:heliumapp/presentation/ui/feedback/empty_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/components/group_dropdown.dart';
+import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/mobile_gesture_detector.dart';
 import 'package:heliumapp/presentation/ui/components/pill_badge.dart';
 import 'package:heliumapp/presentation/ui/layout/responsive_card_grid.dart';
+import 'package:heliumapp/utils/app_globals.dart';
+import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
+import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:heliumapp/utils/url_helpers.dart';
 
 class CoursesScreen extends StatelessWidget {
-  final DioClient _dioClient = DioClient();
-
-  CoursesScreen({super.key});
-
-  StatefulWidget buildScreen() => const _CoursesProvidedScreen();
+  const CoursesScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MultiBlocProvider(
-      providers: [
-        BlocProvider(
-          create: (context) => CourseBloc(
-            courseRepository: CourseRepositoryImpl(
-              remoteDataSource: CourseRemoteDataSourceImpl(
-                dioClient: _dioClient,
-              ),
-            ),
-            courseScheduleRepository: CourseScheduleRepositoryImpl(
-              remoteDataSource: CourseScheduleRemoteDataSourceImpl(
-                dioClient: _dioClient,
-              ),
-              builderSource: CourseScheduleBuilderSource(),
-            ),
-            categoryRepository: CategoryRepositoryImpl(
-              remoteDataSource: CategoryRemoteDataSourceImpl(
-                dioClient: _dioClient,
-              ),
-            ),
-          ),
-        ),
-      ],
-      child: buildScreen(),
-    );
-  }
+  Widget build(BuildContext context) => const _CoursesProvidedScreen();
 }
 
 class _CoursesProvidedScreen extends StatefulWidget {
@@ -96,7 +65,7 @@ class _CoursesProvidedScreen extends StatefulWidget {
 class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
     with DeepLinkMixin {
   @override
-  String get screenTitle => 'Classes';
+  bool get enablePrint => true;
 
   @override
   String get routePath => AppRoute.coursesScreen;
@@ -104,17 +73,13 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
   @override
   VoidCallback get actionButtonCallback => () {
     if (_selectedGroupId != null) {
-      openWithGuard(
-        '${DeepLinkParam.id}:new',
-        () => showCourseAdd(
-          context,
-          courseGroupId: _selectedGroupId!,
-          isEdit: false,
-          isNew: true,
-        ),
+      showCourseAdd(
+        context,
+        courseGroupId: _selectedGroupId!,
+        isNew: true,
       );
     } else {
-      showSnackBar(context, 'Create a group first', type: SnackType.info);
+      showSnackBar(context, 'Create a group first.', type: SnackType.info);
     }
   };
 
@@ -155,7 +120,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
           if (state is CoursesScreenDataFetched) {
             _populateInitialStateData(state);
           } else if (state is CourseGroupCreated) {
-            showSnackBar(context, 'Class group created');
+            showSnackBar(context, 'Class group created.');
 
             setState(() {
               _courseGroups.add(state.courseGroup);
@@ -174,7 +139,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
               Sort.byStartDate(_courseGroups);
             });
           } else if (state is CourseGroupDeleted) {
-            showSnackBar(context, 'Class group deleted');
+            showSnackBar(context, 'Class group deleted.');
 
             setState(() {
               _courseGroups.removeWhere((g) => g.id == state.id);
@@ -194,6 +159,11 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
               _coursesMap[_selectedGroupId]!.add(state.course);
               Sort.byTitle(_coursesMap[_selectedGroupId]!);
             });
+            final totalCourses = _coursesMap.values.fold<int>(0, (sum, c) => sum + c.length);
+            unawaited(AnalyticsService().setUserProperty(
+              name: 'course_load_bucket',
+              value: _courseLoadBucket(totalCourses),
+            ));
           } else if (state is CourseUpdated) {
             if (_selectedGroupId == null) return;
 
@@ -207,7 +177,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
           } else if (state is CourseDeleted) {
             if (_selectedGroupId == null) return;
 
-            showSnackBar(context, 'Class deleted');
+            showSnackBar(context, 'Class deleted.');
 
             setState(() {
               _coursesMap[_selectedGroupId]!.removeWhere(
@@ -215,6 +185,11 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
               );
               Sort.byTitle(_coursesMap[_selectedGroupId]!);
             });
+            final totalCourses = _coursesMap.values.fold<int>(0, (sum, c) => sum + c.length);
+            unawaited(AnalyticsService().setUserProperty(
+              name: 'course_load_bucket',
+              value: _courseLoadBucket(totalCourses),
+            ));
           } else if (state is CourseScheduleUpdated) {
             if (_selectedGroupId == null) return;
 
@@ -234,40 +209,44 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
 
   @override
   Widget buildHeaderArea(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: GroupDropdown(
-        groups: _courseGroups,
-        initialSelection: _courseGroups.firstWhereOrNull(
-          (g) => g.id == _selectedGroupId,
-        ),
-        onChanged: (value) {
-          // The "+" button has a null value
-          if (value == null) return;
-          if (value.id == _selectedGroupId) return;
-
-          setState(() {
-            _selectedGroupId = value.id;
-          });
-        },
-        onCreate: () {
-          showCourseGroupDialog(parentContext: context, isEdit: false);
-        },
-        onEdit: (group) {
-          showCourseGroupDialog(
-            parentContext: context,
-            isEdit: true,
-            group: group,
-          );
-        },
-        onDelete: (g) => {
-          context.read<CourseBloc>().add(
-            DeleteCourseGroupEvent(
-              origin: EventOrigin.screen,
-              courseGroupId: (g as BaseModel).id,
-            ),
+    return ValueListenableBuilder<bool>(
+      valueListenable: PrintableArea.capturing,
+      builder: (context, isCapturing, _) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: GroupDropdown(
+          groups: _courseGroups,
+          initialSelection: _courseGroups.firstWhereOrNull(
+            (g) => g.id == _selectedGroupId,
           ),
-        },
+          isReadOnly: isCapturing,
+          onChanged: (value) {
+            // The "+" button has a null value
+            if (value == null) return;
+            if (value.id == _selectedGroupId) return;
+
+            setState(() {
+              _selectedGroupId = value.id;
+            });
+          },
+          onCreate: () {
+            showCourseGroupDialog(parentContext: context, isEdit: false);
+          },
+          onEdit: (group) {
+            showCourseGroupDialog(
+              parentContext: context,
+              isEdit: true,
+              group: group,
+            );
+          },
+          onDelete: (g) => {
+            context.read<CourseBloc>().add(
+              DeleteCourseGroupEvent(
+                origin: EventOrigin.screen,
+                courseGroupId: (g as BaseModel).id,
+              ),
+            ),
+          },
+        ),
       ),
     );
   }
@@ -277,7 +256,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
     return BlocBuilder<CourseBloc, CourseState>(
       builder: (context, state) {
         if (state is CoursesLoading && state.origin == EventOrigin.screen) {
-          return const LoadingIndicator();
+          return const Center(child: LoadingIndicator(expanded: false));
         }
 
         if (state is CoursesError && state.origin == EventOrigin.screen) {
@@ -286,26 +265,42 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
             source: 'courses_screen',
             onReload: () {
               context.read<CourseBloc>().add(
-                FetchCoursesScreenDataEvent(origin: EventOrigin.screen),
+                FetchCoursesScreenDataEvent(origin: EventOrigin.screen, forceRefresh: true),
               );
             },
           );
         }
 
         if (_courseGroups.isEmpty) {
-          return const EmptyCard(
+          return EmptyCard(
             icon: Icons.school,
             title: "You haven't added any groups yet",
-            message: 'Click "+ Group" to get started',
+            message: 'Click "+ Add Group" to get started',
+            expanded: false,
+            action: HeliumElevatedButton(
+              buttonText: 'Where to Start',
+              icon: Icons.menu_book_outlined,
+              backgroundColor: context.colorScheme.onSurfaceVariant,
+              fullWidth: false,
+              onPressed: () => UrlHelpers.launchWebUrl(AppConstants.supportWhereToStartUrl),
+            ),
           );
         }
 
         if (_selectedGroupId == null ||
             (_coursesMap[_selectedGroupId]?.isEmpty ?? true)) {
-          return const EmptyCard(
+          return EmptyCard(
             icon: Icons.school,
             title: "You haven't added any classes yet",
             message: 'Click "+" to get started',
+            expanded: false,
+            action: HeliumElevatedButton(
+              buttonText: 'Where to Start',
+              icon: Icons.menu_book_outlined,
+              backgroundColor: context.colorScheme.onSurfaceVariant,
+              fullWidth: false,
+              onPressed: () => UrlHelpers.launchWebUrl(AppConstants.supportWhereToStartUrl),
+            ),
           );
         }
 
@@ -319,10 +314,26 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
       return const SizedBox.shrink();
     }
 
-    return Expanded(
-      child: ResponsiveCardGrid<CourseModel>(
+    return ValueListenableBuilder<bool>(
+      valueListenable: PrintableArea.capturing,
+      builder: (context, isCapturing, _) => ResponsiveCardGrid<CourseModel>(
+        maxCardWidth: Responsive.isDesktop(context) ? 430 : 390,
+        shrinkWrap: isCapturing,
+        printPageBreakAfterRow: true,
         items: _coursesMap[_selectedGroupId]!,
-        itemBuilder: (context, course) => _buildCoursesCard(context, course),
+        itemBuilder: (context, course) {
+          try {
+            return _buildCourseCard(context, course);
+          } catch (e, st) {
+            ErrorHelpers.logAndReport(
+              'Failed to render course card ${course.id}',
+              e,
+              st,
+              hints: {'course_id': course.id},
+            );
+            return const SizedBox.shrink();
+          }
+        },
       ),
     );
   }
@@ -349,51 +360,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
     openFromQueryParams();
   }
 
-  @override
-  bool handleRouteEntityParams(Map<String, String> queryParams) {
-    final idParam = queryParams[DeepLinkParam.id];
-    if (idParam == null) return false;
-
-    final parsed = DeepLinkParam.parseId(idParam);
-    final tabValue = int.tryParse(queryParams[DeepLinkParam.tab] ?? '') ?? 1;
-    final initialStep = (tabValue - 1).clamp(0, 3);
-
-    if (parsed.isNew) {
-      if (_selectedGroupId == null) return false;
-      return openFromDeepLink('${DeepLinkParam.id}:new', () {
-        return showCourseAdd(
-          context,
-          courseGroupId: _selectedGroupId!,
-          isEdit: false,
-          isNew: true,
-          initialStep: initialStep,
-        );
-      });
-    }
-
-    if (parsed.id != null) {
-      CourseModel? course;
-      for (final courses in _coursesMap.values) {
-        course = courses.firstWhereOrNull((c) => c.id == parsed.id);
-        if (course != null) break;
-      }
-      if (course == null) return false;
-      return openFromDeepLink('${DeepLinkParam.id}:${parsed.id}', () {
-        return showCourseAdd(
-          context,
-          courseGroupId: course!.courseGroup,
-          courseId: course.id,
-          isEdit: true,
-          isNew: false,
-          initialStep: initialStep,
-        );
-      });
-    }
-
-    return false;
-  }
-
-  Widget _buildCoursesCard(BuildContext context, CourseModel course) {
+  Widget _buildCourseCard(BuildContext context, CourseModel course) {
     return MobileGestureDetector(
       onTap: () => _onEdit(course),
       child: Card(
@@ -413,56 +380,62 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
                   ),
                   const SizedBox(width: 8),
                   if (course.teacherEmail.isNotEmpty) ...[
-                    HeliumIconButton(
-                      onPressed: () {
-                        launchUrl(Uri.parse('mailto:${course.teacherEmail}'));
-                      },
-                      icon: Icons.email_outlined,
-                      tooltip: 'Email teacher',
-                      color: context.semanticColors.info,
+                    PrintHidden(
+                      child: HeliumIconButton(
+                        onPressed: () {
+                          UrlHelpers.launchMailUrl(course.teacherEmail);
+                        },
+                        icon: Icons.email_outlined,
+                        tooltip: 'Email teacher',
+                        color: context.semanticColors.info,
+                      ),
                     ),
                     const SizedBox(width: 8),
                   ],
-                  if (course.website.isNotEmpty) ...[
-                    HeliumIconButton(
-                      onPressed: () {
-                        launchUrl(
-                          Uri.parse(course.website),
-                        );
-                      },
-                      icon: Icons.launch_outlined,
-                      tooltip: 'Launch class website',
-                      color: context.semanticColors.success,
+                  if (course.website != null) ...[
+                    PrintHidden(
+                      child: HeliumIconButton(
+                        onPressed: () {
+                          UrlHelpers.launchWebUrl(course.website.toString());
+                        },
+                        icon: Icons.launch_outlined,
+                        tooltip: 'Launch class website',
+                        color: context.semanticColors.success,
+                      ),
                     ),
                     const SizedBox(width: 8),
                   ],
                   if (!Responsive.isMobile(context)) ...[
-                    HeliumIconButton(
-                      onPressed: () => _onEdit(course),
-                      icon: Icons.edit_outlined,
+                    PrintHidden(
+                      child: HeliumIconButton(
+                        onPressed: () => _onEdit(course),
+                        icon: Icons.edit_outlined,
+                      ),
                     ),
                     const SizedBox(width: 8),
                   ],
-                  HeliumIconButton(
-                    onPressed: () {
-                      showConfirmDeleteDialog(
-                        parentContext: context,
-                        item: course,
-                        additionalWarning:
-                            'Any assignments associated with this class, including attachments and other data, will also be deleted.',
-                        onDelete: (c) {
-                          context.read<CourseBloc>().add(
-                            DeleteCourseEvent(
-                              origin: EventOrigin.screen,
-                              courseGroupId: c.courseGroup,
-                              courseId: c.id,
-                            ),
-                          );
-                        },
-                      );
-                    },
-                    icon: Icons.delete_outline,
-                    color: context.colorScheme.error,
+                  PrintHidden(
+                    child: HeliumIconButton(
+                      onPressed: () {
+                        showConfirmDeleteDialog(
+                          parentContext: context,
+                          item: course,
+                          additionalWarning:
+                              'Any assignments associated with this class, including attachments and other data, will also be deleted.',
+                          onDelete: (c) {
+                            context.read<CourseBloc>().add(
+                              DeleteCourseEvent(
+                                origin: EventOrigin.screen,
+                                courseGroupId: c.courseGroup,
+                                courseId: c.id,
+                              ),
+                            );
+                          },
+                        );
+                      },
+                      icon: Icons.delete_outline,
+                      color: context.colorScheme.error,
+                    ),
                   ),
                 ],
               ),
@@ -662,15 +635,18 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
   }
 
   void _onEdit(CourseModel course) {
-    openWithGuard(
-      '${DeepLinkParam.id}:${course.id}',
-      () => showCourseAdd(
-        context,
-        courseGroupId: course.courseGroup,
-        courseId: course.id,
-        isEdit: true,
-        isNew: false,
-      ),
+    showCourseAdd(
+      context,
+      courseGroupId: course.courseGroup,
+      courseId: course.id,
+      isNew: false,
     );
+  }
+
+  String _courseLoadBucket(int count) {
+    if (count <= 1) return '1';
+    if (count <= 3) return '2_3';
+    if (count <= 5) return '4_5';
+    return '6_plus';
   }
 }

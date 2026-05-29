@@ -30,7 +30,11 @@ class SentryService {
     return _instance._shouldFilter(event);
   }
 
+  bool get isEnabled => !kDebugMode && !kProfileMode;
+
   Future<void> init() async {
+    if (!isEnabled) return;
+
     // Skip Sentry entirely on Google Play pre-launch test farm devices.
     // Native crashes bypass Dart-level filters (sent via captureEnvelope),
     // so we must prevent initialization at the source.
@@ -73,7 +77,7 @@ class SentryService {
 
       // Belt-and-suspenders for auth errors with non-null values. In
       // sentry_flutter, ignoreErrors is a Dart-side filter that runs on the
-      // deserialized SentryEvent — same as beforeSend. For onerror events where
+      // deserialized SentryEvent; same as beforeSend. For onerror events where
       // exception.value is null after deserialization, neither filter can match;
       // those cases are prevented at the source (see _authRedirect in
       // app_router.dart).
@@ -83,6 +87,9 @@ class SentryService {
         '(?i)bad response.*(401|403)',
         '(?i)goexception.*(401|403)',
         '(?i)flutterCanvasKit.*is not a constructor',
+        '(?i)messaging/unsupported-browser',
+        '(?i)watchdogtermination',
+        '(?i)database deleted by request of the user',
       ];
 
       options.ignoreTransactions = [
@@ -170,6 +177,17 @@ class SentryService {
 
   /// Check SentryException type and value
   bool _shouldFilterSentryException(SentryException exception) {
+    if (_shouldFilterByStackFrames(exception)) {
+      return true;
+    }
+
+    // Native signal crashes (SIGABRT, SIGSEGV, etc.) with no app code in the
+    // stacktrace are OS/driver-level kills we can't act on (OOM, GPU driver,
+    // ANR). Filter them to reduce noise from low-end devices.
+    if (_isBarNativeSignalCrash(exception)) {
+      return true;
+    }
+
     final type = exception.type?.toLowerCase() ?? '';
     final value = exception.value?.toLowerCase() ?? '';
     final combined = '$type $value';
@@ -177,6 +195,12 @@ class SentryService {
     // CanvasKit failures are Flutter runtime issues we can't fix
     if (value.contains('fluttercanvaskit') &&
         value.contains('is not a constructor')) {
+      return true;
+    }
+
+    // Firebase Messaging on browsers missing IndexedDB / Push APIs (private
+    // mode, older browsers) — user-side capability gap, not actionable.
+    if (value.contains('messaging/unsupported-browser')) {
       return true;
     }
 
@@ -222,6 +246,40 @@ class SentryService {
     }
 
     return false;
+  }
+
+  /// Filter exceptions originating entirely within known third-party packages
+  bool _shouldFilterByStackFrames(SentryException exception) {
+    final frames = exception.stackTrace?.frames ?? [];
+    return frames.any((f) =>
+        (f.absPath ?? f.module ?? '').toLowerCase().contains('syncfusion_flutter'));
+  }
+
+  /// Native signal crashes (e.g. SIGABRT, SIGSEGV) with only system-level
+  /// frames and no app code are not actionable.
+  bool _isBarNativeSignalCrash(SentryException exception) {
+    final type = exception.type?.toUpperCase() ?? '';
+    if (!type.startsWith('SIG')) {
+      return false;
+    }
+
+    final frames = exception.stackTrace?.frames ?? [];
+    if (frames.isEmpty) {
+      return true;
+    }
+
+    return frames.every((f) {
+      final path = (f.absPath ?? f.module ?? f.fileName ?? '').toLowerCase();
+      return path.isEmpty ||
+          path == '<unknown>' ||
+          path.startsWith('libc.') ||
+          path.startsWith('libc++') ||
+          path.startsWith('libsystem_') ||
+          path.startsWith('/system/') ||
+          path.startsWith('/apex/') ||
+          path.startsWith('/usr/lib/') ||
+          path.startsWith('/system/library/');
+    });
   }
 
   /// Text-based filtering as a fallback

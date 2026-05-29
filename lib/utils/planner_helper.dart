@@ -5,9 +5,7 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/data/models/notification/notification_model.dart';
 import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
@@ -17,10 +15,10 @@ import 'package:heliumapp/data/models/planner/course_schedule_event_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
 import 'package:heliumapp/data/models/planner/reminder_model.dart';
+import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:logging/logging.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:syncfusion_flutter_calendar/calendar.dart';
 
 final _log = Logger('utils');
@@ -53,6 +51,10 @@ enum PlannerFilterStatus {
 class PlannerHelper {
   static final List<int> weekStartsOnRemap = [7, 1, 2, 3, 4, 5, 6];
 
+  /// Layout width of the completion checkbox on a planner calendar item.
+  /// Kept in sync with the [SizedBox] in `_buildCheckboxWidget`.
+  static const double checkboxWidth = 17;
+
   static void _logMissingEntity(
     int reminderId,
     String entityType,
@@ -60,56 +62,49 @@ class PlannerHelper {
   ) {
     final msg =
         'Reminder $reminderId has $entityType ID $entityId but entity is null';
-    _log.severe(msg);
-    Sentry.captureException(
+    ErrorHelpers.logAndReport(
+      msg,
       Exception(msg),
-      stackTrace: StackTrace.current,
-      hint: Hint.withMap({
+      StackTrace.current,
+      hints: {
         'reminder_id': reminderId,
         '${entityType.toLowerCase()}_id': entityId,
-      }),
+      },
     );
   }
 
-  static NotificationModel mapPayloadToNotification(
-    RemoteMessage message,
-    dynamic payload,
-  ) {
+  static NotificationModel mapPayloadToNotification(dynamic payload) {
     final reminder = ReminderModel.fromJson(payload);
 
     final DateTime startDt;
     if (reminder.homework != null) {
       if (reminder.homework!.entity == null) {
         _logMissingEntity(reminder.id, 'homework', reminder.homework!.id);
-        startDt = reminder.startOfRange;
+        startDt = reminder.startOfRange ?? DateTime.now();
       } else {
         startDt = reminder.homework!.entity!.start;
       }
     } else if (reminder.event != null) {
       if (reminder.event!.entity == null) {
         _logMissingEntity(reminder.id, 'event', reminder.event!.id);
-        startDt = reminder.startOfRange;
+        startDt = reminder.startOfRange ?? DateTime.now();
       } else {
         startDt = reminder.event!.entity!.start;
       }
+    } else if (reminder.course != null) {
+      startDt = reminder.startOfRange ?? DateTime.now();
     } else {
-      if (!kDebugMode) {
-        throw ArgumentError.notNull(
-          'Both homework and event are null on Reminder ${reminder.id}, which is not allowed',
-        );
-      } else {
-        _log.warning(
-          'Both homework and event are null on Reminder ${reminder.id}, using now as "start"',
-        );
-        startDt = DateTime.now();
-      }
+      _log.warning(
+        'Reminder ${reminder.id} has no linked entity, using now as "start"',
+      );
+      startDt = DateTime.now();
     }
     final String start = startDt.toIso8601String();
 
     return NotificationModel(
       id: reminder.id,
-      title: message.notification!.title!,
-      body: message.notification!.body!,
+      title: payload['notification_title'] as String,
+      body: payload['notification_body'] as String,
       reminder: reminder,
       timestamp: start,
       isRead: false,
@@ -162,7 +157,7 @@ class PlannerHelper {
       case 4:
         return PlannerView.agenda;
       default:
-        throw HeliumException(message: '$view is not a valid API view');
+        throw HeliumException(message: '$view is not a valid API view.');
     }
   }
 
@@ -198,21 +193,24 @@ class PlannerHelper {
   }
 
   static bool shouldShowCheckbox(
-    BuildContext context,
     PlannerItemBaseModel plannerItem,
-    PlannerView view,
+    double appointmentWidth,
   ) {
     if (plannerItem is! HomeworkModel) {
       return false;
     }
 
-    if (Responsive.isMobile(context)) {
-      if (view == PlannerView.week || view == PlannerView.day) {
-        return false;
-      }
+    if (!_hasRoomForCheckbox(appointmentWidth)) {
+      return false;
     }
 
     return true;
+  }
+
+  /// True when an appointment is wide enough to render the checkbox and still
+  /// leave at least an equal-sized tap zone for opening the item.
+  static bool _hasRoomForCheckbox(double appointmentWidth) {
+    return appointmentWidth >= checkboxWidth * 2;
   }
 
   static bool shouldShowSchoolIcon(
@@ -342,29 +340,28 @@ class PlannerHelper {
     });
   }
 
+  /// Returns the widest `from/to` window spanned by the visible (non-hidden)
+  /// groups in [courseGroups], or `null` when none are visible.
+  static ({DateTime from, DateTime to})? courseGroupDateWindow(
+    List<CourseGroupModel> courseGroups,
+  ) {
+    final visible = courseGroups
+        .where((g) => g.shownOnCalendar != false)
+        .toList();
+    if (visible.isEmpty) return null;
+    return (
+      from: visible
+          .map((g) => g.startDate)
+          .reduce((a, b) => a.isBefore(b) ? a : b),
+      to: visible
+          .map((g) => g.endDate)
+          .reduce((a, b) => a.isAfter(b) ? a : b),
+    );
+  }
+
   /// Rounds [minute] to the nearest 30-minute boundary (0 or 30).
   /// Used when snapping drag-and-drop and resize times on the calendar.
-  /// A result of 60 is valid — DateTime/TZDateTime constructors overflow it
+  /// A result of 60 is valid; DateTime/TZDateTime constructors overflow it
   /// to minute 0 of the next hour.
   static int roundMinute(int minute) => ((minute + 15) ~/ 30) * 30;
-
-  /// Generates a cloned title by incrementing a trailing number or appending
-  /// " 1" if no trailing number exists.
-  ///
-  /// Examples:
-  /// - "My Assignment" --> "My Assignment 1"
-  /// - "My Assignment 1" --> "My Assignment 2"
-  /// - "My Assignment 10" --> "My Assignment 11"
-  static String generateClonedTitle(String originalTitle) {
-    final trailingNumberPattern = RegExp(r'^(.*?)(\d+)$');
-    final match = trailingNumberPattern.firstMatch(originalTitle);
-
-    if (match != null) {
-      final prefix = match.group(1)!;
-      final number = int.parse(match.group(2)!);
-      return '$prefix${number + 1}';
-    } else {
-      return '$originalTitle 1';
-    }
-  }
 }

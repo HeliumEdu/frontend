@@ -6,9 +6,23 @@
 // For details regarding the license, please refer to the LICENSE file.
 
 import 'package:flutter/material.dart';
+import 'package:heliumapp/utils/app_globals.dart';
 
 class BasicFormController {
   final GlobalKey<FormState> formKey = GlobalKey<FormState>();
+
+  bool isChanged = false;
+
+  /// True only when an actual user input fired markChanged. Distinct from
+  /// [isChanged], which is also set during init (so save flows know to
+  /// commit fresh entities). Use [isUserDirty] to drive UX like the
+  /// unsaved-changes prompt that should fire only on real user edits.
+  bool isUserDirty = false;
+
+  void markChanged({bool userInitiated = true}) {
+    isChanged = true;
+    if (userInitiated) isUserDirty = true;
+  }
 
   /// Map of field names to their GlobalKeys for scroll-to-error functionality.
   /// Fields are registered in order, so iteration preserves form field order.
@@ -40,7 +54,7 @@ class BasicFormController {
         if (context != null) {
           Scrollable.ensureVisible(
             context,
-            duration: const Duration(milliseconds: 300),
+            duration: AppConstants.uiAnimationDuration,
             curve: Curves.easeInOut,
             alignment: 0.1,
           );

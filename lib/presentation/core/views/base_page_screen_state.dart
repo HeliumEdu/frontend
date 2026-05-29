@@ -7,10 +7,14 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_event.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/presentation/navigation/shell/navigation_shell_title_stub.dart'
     if (dart.library.js_interop) 'package:heliumapp/presentation/navigation/shell/navigation_shell_title_web.dart'
@@ -22,7 +26,6 @@ import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:logging/logging.dart';
-import 'package:meta/meta.dart';
 
 export 'package:heliumapp/utils/snack_bar_helpers.dart' show SnackType;
 
@@ -62,83 +65,6 @@ class DialogModeProvider extends InheritedWidget {
         height != oldWidget.height ||
         isFullScreen != oldWidget.isFullScreen;
   }
-}
-
-/// Shows any widget using [BasePageScreenState] as a dialog.
-///
-/// Returns a [Future] that completes when dismissed — chain
-/// `.then((_) => clearRouteQueryParams(basePath))` to clear URL params.
-Future<void> showScreenAsDialog(
-  BuildContext context, {
-  required Widget child,
-  double width = 500,
-  double? height,
-  AlignmentGeometry alignment = Alignment.center,
-  EdgeInsets insetPadding = const EdgeInsets.all(16),
-  bool? barrierDismissible,
-}) {
-  final dialogMessengerKey = GlobalKey<ScaffoldMessengerState>();
-  final initialLocation = router.routerDelegate.currentConfiguration.uri
-      .toString();
-
-  final isFullScreen = insetPadding == EdgeInsets.zero;
-
-  return showDialog(
-    context: context,
-    useSafeArea: !isFullScreen,
-    barrierDismissible:
-        barrierDismissible ?? !Responsive.isTouchDevice(context),
-    barrierColor: isFullScreen ? Colors.transparent : Colors.black54,
-    builder: (dialogContext) {
-      final mediaQuery = MediaQuery.of(dialogContext);
-      final screenWidth = mediaQuery.size.width;
-      final screenHeight = mediaQuery.size.height;
-      final keyboardHeight = mediaQuery.viewInsets.bottom;
-      // For full-screen dialogs, subtract keyboard height so content remains visible
-      final effectiveHeight = height ??
-          (isFullScreen ? screenHeight - keyboardHeight : screenHeight - 32);
-      // Use screen width when infinity is passed (full-screen mobile dialogs)
-      final effectiveWidth = width.isFinite ? width : screenWidth;
-
-      final Widget dialogContent = DialogModeProvider(
-        width: effectiveWidth,
-        height: effectiveHeight,
-        isFullScreen: isFullScreen,
-        scaffoldMessengerKey: dialogMessengerKey,
-        child: child,
-      );
-
-      return _DialogRouteListener(
-        initialLocation: initialLocation,
-        child: Dialog(
-          alignment: alignment,
-          insetPadding: insetPadding,
-          backgroundColor: isFullScreen
-              ? Theme.of(dialogContext).colorScheme.surface
-              : null,
-          elevation: isFullScreen ? 0 : null,
-          shape: isFullScreen
-              ? const RoundedRectangleBorder(borderRadius: BorderRadius.zero)
-              : null,
-          child: SizedBox(
-            width: effectiveWidth,
-            height: effectiveHeight,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(isFullScreen ? 0 : 16),
-              // ScaffoldMessenger to ensure SnackBar is shown properly in dialogs
-              child: ScaffoldMessenger(
-                key: dialogMessengerKey,
-                child: Scaffold(
-                  backgroundColor: Colors.transparent,
-                  body: dialogContent,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-  );
 }
 
 /// Listens to router changes and closes the dialog when browser navigation
@@ -202,7 +128,7 @@ class _DialogRouteListenerState extends State<_DialogRouteListener> {
     }
 
     // Close when query params are cleared (e.g., browser back from ?id=123 to /)
-    // but not on param updates within the dialog (e.g., id=new → id=123)
+    // but not on param updates within the dialog (e.g., id=new  -->  id=123)
     if (_initialUri.queryParameters.isNotEmpty &&
         currentUri.queryParameters.isEmpty &&
         mounted) {
@@ -235,8 +161,11 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
 
   bool get isAuthenticatedScreen => true;
 
-  @mustBeOverridden
-  String get screenTitle;
+  bool get enablePrint => false;
+
+  bool get enablePrintFlexColumn => false;
+
+  String get screenTitle => '';
 
   IconData? get icon => null;
 
@@ -247,6 +176,8 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
     Navigator.of(context).pop();
   };
 
+  IconData get cancelIcon => Icons.close;
+
   Function? get saveAction => null;
 
   VoidCallback? get actionButtonCallback => null;
@@ -254,6 +185,11 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
   bool get showActionButton => false;
 
   List<BlocProvider>? get inheritableProviders => null;
+
+  /// Optional buttons to render in the page header next to the cancel/back
+  /// button. Override to add entity-level actions like Delete or
+  /// Clone. Default is no additional buttons.
+  List<Widget> get additionalHeaderButtons => const [];
 
   EdgeInsets get scaffoldInsets => const EdgeInsets.only(
     left: 12,
@@ -265,7 +201,12 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
   UserSettingsModel? userSettings;
   bool settingsLoaded = false;
   bool settingsError = false;
-  bool isLoading = false;
+  // Default true so authenticated screens never flash unloaded content
+  // between mount and the first BLoC fetch completing. Subclasses flip this
+  // to false from their own BLoC listeners when their data is ready, since
+  // user-settings loading and screen-data loading are independent and the
+  // latter is what gates UI readiness.
+  bool isLoading = true;
   bool isSubmitting = false;
 
   @override
@@ -275,11 +216,9 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
     super.initState();
 
     if (isAuthenticatedScreen) {
-      setState(() {
-        isLoading = true;
-      });
-
       loadSettings();
+    } else {
+      isLoading = false;
     }
   }
 
@@ -291,6 +230,9 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
 
     final notifier = InheritableProvidersScope.of(context);
     if (notifier != null) {
+      // Defer provider registration because didChangeDependencies runs during
+      // the build pipeline; mutating inherited state synchronously here would
+      // cause descendant widgets to rebuild mid-frame
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
 
@@ -302,6 +244,14 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
     if (!NavigationShellProvider.of(context)) {
       ModalRoute.of(context);
     }
+  }
+
+  void _reloadSettings() {
+    setState(() {
+      settingsError = false;
+      isLoading = true;
+    });
+    loadSettings();
   }
 
   @mustCallSuper
@@ -362,37 +312,52 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
     final bool hasNavigationShell = NavigationShellProvider.of(context);
     final bool isDialogMode = DialogModeProvider.isDialogMode(context);
 
+    final Widget unauthenticatedColumn = Column(
+      children: [
+        if (settingsError)
+          ErrorCard(
+            message: 'An unknown error occurred',
+            source: 'settings',
+            onReload: _reloadSettings,
+          )
+        else if (isLoading)
+          const LoadingIndicator()
+        else
+          ..._buildContent(context),
+      ],
+    );
+
     final Widget content = Padding(
       padding: scaffoldInsets,
-      child: Column(
-        children: [
-          if (settingsError)
-            ErrorCard(
-              message: 'An unknown error occurred',
-              source: 'settings',
-              onReload: () {
-                setState(() {
-                  settingsError = false;
-                  isLoading = true;
-                });
-                loadSettings().whenComplete(() {
-                  if (mounted) {
-                    setState(() {
-                      isLoading = false;
-                    });
-                  }
-                });
+      child: isAuthenticatedScreen
+          ? BlocBuilder<InfoBloc, InfoState>(
+              builder: (context, infoState) {
+                final infoReady = infoState is InfoLoaded;
+                final infoFailed = infoState is InfoLoadFailed;
+                return Column(
+                  children: [
+                    if (settingsError)
+                      ErrorCard(
+                        message: 'An unknown error occurred',
+                        source: 'settings',
+                        onReload: _reloadSettings,
+                      )
+                    else if (infoFailed)
+                      ErrorCard(
+                        message: 'An unknown error occurred',
+                        source: '/info/',
+                        onReload: () =>
+                            context.read<InfoBloc>().add(LoadInfoEvent()),
+                      )
+                    else if (isLoading || !settingsLoaded || !infoReady)
+                      const LoadingIndicator()
+                    else
+                      ..._buildContent(context),
+                  ],
+                );
               },
             )
-          else if (isLoading || (isAuthenticatedScreen && !settingsLoaded))
-            const LoadingIndicator()
-          else ...[
-            buildHeaderArea(context),
-
-            buildMainArea(context),
-          ],
-        ],
-      ),
+          : unauthenticatedColumn,
     );
 
     if (isDialogMode) {
@@ -456,7 +421,9 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
       isLoading: isSubmitting,
       cancelAction: cancelAction,
       saveAction: saveAction,
+      cancelIcon: cancelIcon,
       inheritableProviders: inheritableProviders,
+      additionalButtons: additionalHeaderButtons,
     );
   }
 
@@ -467,31 +434,35 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
   Widget buildMainArea(BuildContext context);
 
   Widget buildFloatingActionButton() {
-    return Container(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: context.colorScheme.primary.withValues(alpha: 0.4),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: FloatingActionButton.small(
-        heroTag: null,
-        shape: const CircleBorder(),
-        onPressed: actionButtonCallback!,
-        backgroundColor: context.colorScheme.primary,
-        elevation: 0,
-        child: Icon(
-          Icons.add,
-          color: context.colorScheme.onPrimary,
-          size: Responsive.getIconSize(
-            context,
-            mobile: 20,
-            tablet: 22,
-            desktop: 24,
+    return Semantics(
+      label: 'Add',
+      button: true,
+      child: Container(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: context.colorScheme.primary.withValues(alpha: 0.4),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: FloatingActionButton.small(
+          heroTag: null,
+          shape: const CircleBorder(),
+          onPressed: actionButtonCallback!,
+          backgroundColor: context.colorScheme.primary,
+          elevation: 0,
+          child: Icon(
+            Icons.add,
+            color: context.colorScheme.onPrimary,
+            size: Responsive.getIconSize(
+              context,
+              mobile: 20,
+              tablet: 22,
+              desktop: 24,
+            ),
           ),
         ),
       ),
@@ -517,4 +488,100 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
       useRootMessenger: useRootMessenger,
     );
   }
+
+  List<Widget> _buildContent(BuildContext context) {
+    if (!enablePrint) {
+      return [buildHeaderArea(context), buildMainArea(context)];
+    }
+    final printTitle = screenTitle.isNotEmpty
+        ? screenTitle
+        : (NavigationShellProvider.currentLabel(context) ?? '');
+    return [
+      Expanded(
+        child: PrintableArea(
+          title: printTitle,
+          flexColumn: enablePrintFlexColumn,
+          header: buildHeaderArea,
+          body: buildMainArea,
+        ),
+      ),
+    ];
+  }
+}
+
+/// Shows any widget using [BasePageScreenState] as a dialog.
+///
+/// Returns a [Future] that completes when dismissed; chain
+/// `.then((_) => clearRouteQueryParams(basePath))` to clear URL params.
+Future<void> showScreenAsDialog(
+    BuildContext context, {
+      required Widget child,
+      double width = 500,
+      double? height,
+      AlignmentGeometry alignment = Alignment.center,
+      EdgeInsets insetPadding = const EdgeInsets.all(16),
+      bool? barrierDismissible,
+    }) {
+  final dialogMessengerKey = GlobalKey<ScaffoldMessengerState>();
+  final initialLocation = router.routerDelegate.currentConfiguration.uri
+      .toString();
+
+  final isFullScreen = insetPadding == EdgeInsets.zero;
+
+  return showDialog(
+    context: context,
+    useSafeArea: !isFullScreen,
+    barrierDismissible:
+    barrierDismissible ?? !Responsive.isTouchDevice(context),
+    barrierColor: isFullScreen ? Colors.transparent : Colors.black54,
+    builder: (dialogContext) {
+      final mediaQuery = MediaQuery.of(dialogContext);
+      final screenWidth = mediaQuery.size.width;
+      final screenHeight = mediaQuery.size.height;
+      final keyboardHeight = mediaQuery.viewInsets.bottom;
+      // For full-screen dialogs, subtract keyboard height so content remains visible
+      final effectiveHeight = height ??
+          (isFullScreen ? screenHeight - keyboardHeight : screenHeight - 32);
+      // Use screen width when infinity is passed (full-screen mobile dialogs)
+      final effectiveWidth = width.isFinite ? width : screenWidth;
+
+      final Widget dialogContent = DialogModeProvider(
+        width: effectiveWidth,
+        height: effectiveHeight,
+        isFullScreen: isFullScreen,
+        scaffoldMessengerKey: dialogMessengerKey,
+        child: child,
+      );
+
+      return _DialogRouteListener(
+        initialLocation: initialLocation,
+        child: Dialog(
+          alignment: alignment,
+          insetPadding: insetPadding,
+          backgroundColor: isFullScreen
+              ? Theme.of(dialogContext).colorScheme.surface
+              : null,
+          elevation: isFullScreen ? 0 : null,
+          shape: isFullScreen
+              ? const RoundedRectangleBorder(borderRadius: BorderRadius.zero)
+              : null,
+          child: SizedBox(
+            width: effectiveWidth,
+            height: effectiveHeight,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(isFullScreen ? 0 : 16),
+              // ScaffoldMessenger to ensure SnackBar is shown properly in dialogs
+              child: ScaffoldMessenger(
+                key: dialogMessengerKey,
+                child: Scaffold(
+                  backgroundColor: Colors.transparent,
+                  body: dialogContent,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }

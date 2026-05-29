@@ -5,7 +5,11 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
+import 'package:heliumapp/config/analytics_event.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/helium_exception.dart';
@@ -20,10 +24,12 @@ abstract class ReminderRemoteDataSource extends BaseDataSource {
   Future<List<ReminderModel>> getReminders({
     int? homeworkId,
     int? eventId,
+    int? courseId,
     bool? sent,
     bool? dismissed,
     int? type,
     DateTime? startOfRange,
+    bool forceRefresh = false,
   });
 
   Future<ReminderModel> createReminder(ReminderRequestModel request);
@@ -42,22 +48,27 @@ class ReminderRemoteDataSourceImpl extends ReminderRemoteDataSource {
   Future<List<ReminderModel>> getReminders({
     int? homeworkId,
     int? eventId,
+    int? courseId,
     bool? sent,
     bool? dismissed,
     int? type,
     DateTime? startOfRange,
+    bool forceRefresh = false,
   }) async {
     try {
       final parentInfo = eventId != null
           ? 'Event $eventId'
           : homeworkId != null
               ? 'Homework $homeworkId'
-              : 'all';
+              : courseId != null
+                  ? 'Course $courseId'
+                  : 'all';
       _log.info('Fetching Reminders for $parentInfo ...');
 
       final Map<String, dynamic> queryParameters = {};
       if (homeworkId != null) queryParameters['homework'] = homeworkId;
       if (eventId != null) queryParameters['event'] = eventId;
+      if (courseId != null) queryParameters['course'] = courseId;
       if (sent != null) queryParameters['sent'] = sent;
       if (dismissed != null) queryParameters['dismissed'] = dismissed;
       if (type != null) queryParameters['type'] = type;
@@ -69,6 +80,7 @@ class ReminderRemoteDataSourceImpl extends ReminderRemoteDataSource {
       final response = await dioClient.dio.get(
         ApiUrl.plannerRemindersListUrl,
         queryParameters: queryParameters,
+        options: forceRefresh ? dioClient.cacheService.forceRefreshOptions() : null,
       );
 
       if (response.statusCode == 200) {
@@ -79,14 +91,14 @@ class ReminderRemoteDataSourceImpl extends ReminderRemoteDataSource {
         return reminders;
       } else {
         throw ServerException(
-          message: 'Failed to fetch reminders: ${response.statusCode}',
+          message: 'Failed to fetch reminders: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -103,17 +115,19 @@ class ReminderRemoteDataSourceImpl extends ReminderRemoteDataSource {
         final reminder = ReminderModel.fromJson(response.data);
         _log.info('... Reminder ${reminder.id} created');
         await dioClient.cacheService.invalidateAll();
+        unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.reminderCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
+        unawaited(AnalyticsService().setUserProperty(name: 'uses_reminders', value: 'true'));
         return reminder;
       } else {
         throw ServerException(
-          message: 'Failed to create reminder: ${response.statusCode}',
+          message: 'Failed to create reminder: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -124,7 +138,7 @@ class ReminderRemoteDataSourceImpl extends ReminderRemoteDataSource {
   ) async {
     try {
       _log.info('Updating Reminder $id ...');
-      final response = await dioClient.dio.put(
+      final response = await dioClient.dio.patch(
         ApiUrl.plannerRemindersDetailsUrl(id),
         data: request.toJson(),
       );
@@ -135,14 +149,14 @@ class ReminderRemoteDataSourceImpl extends ReminderRemoteDataSource {
         return ReminderModel.fromJson(response.data);
       } else {
         throw ServerException(
-          message: 'Failed to update reminder: ${response.statusCode}',
+          message: 'Failed to update reminder: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -159,14 +173,14 @@ class ReminderRemoteDataSourceImpl extends ReminderRemoteDataSource {
         await dioClient.cacheService.invalidateAll();
       } else {
         throw ServerException(
-          message: 'Failed to delete reminder: ${response.statusCode}',
+          message: 'Failed to delete reminder: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 }

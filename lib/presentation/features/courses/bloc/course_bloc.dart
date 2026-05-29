@@ -11,6 +11,7 @@ import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/data/models/planner/request/category_request_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
+import 'package:heliumapp/data/models/planner/course_schedule_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_schedule_request_model.dart';
 import 'package:heliumapp/domain/repositories/category_repository.dart';
 import 'package:heliumapp/domain/repositories/course_repository.dart';
@@ -42,6 +43,9 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
     on<UpdateCourseEvent>(_onUpdateCourse);
     on<DeleteCourseEvent>(_onDeleteCourse);
     on<UpdateCourseScheduleEvent>(_onUpdateCourseSchedule);
+    on<ResetCoursesEvent>(
+      (event, emit) => emit(CourseInitial(origin: EventOrigin.bloc)),
+    );
   }
 
   Future<void> _onFetchCoursesScreenDataEvent(
@@ -51,8 +55,8 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
     emit(CoursesLoading(origin: event.origin));
     try {
       final results = await Future.wait([
-        courseRepository.getCourseGroups(),
-        courseRepository.getCourses(),
+        courseRepository.getCourseGroups(forceRefresh: event.forceRefresh),
+        courseRepository.getCourses(forceRefresh: event.forceRefresh),
       ]);
       final courseGroups = results[0] as List<CourseGroupModel>;
       final courses = results[1] as List<CourseModel>;
@@ -69,7 +73,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -103,7 +107,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -126,7 +130,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -143,6 +147,13 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
         event.courseGroupId,
         event.courseId,
       );
+      if (course.schedules.isEmpty) {
+        final schedule = await _createEmptyCourseSchedule(
+          event.courseGroupId,
+          course.id,
+        );
+        course.schedules.add(schedule);
+      }
       emit(CourseFetched(origin: event.origin, course: course));
     } on HeliumException catch (e) {
       emit(CoursesError(origin: event.origin, message: e.message));
@@ -150,7 +161,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -167,15 +178,64 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
           .getCourseScheduleForCourse(event.courseGroupId, event.courseId);
       emit(CourseScheduleFetched(origin: event.origin, schedule: schedule));
     } on HeliumException catch (e) {
-      emit(CoursesError(origin: event.origin, message: e.message));
+      if (e is NotFoundException || e.cause is NotFoundException) {
+        try {
+          final schedule = await _createEmptyCourseSchedule(
+            event.courseGroupId,
+            event.courseId,
+          );
+          emit(CourseScheduleFetched(origin: event.origin, schedule: schedule));
+        } on HeliumException catch (e2) {
+          emit(CoursesError(origin: event.origin, message: e2.message));
+        } catch (_) {
+          emit(
+            CoursesError(
+              origin: event.origin,
+              message: HeliumException.unexpectedError,
+            ),
+          );
+        }
+      } else {
+        emit(CoursesError(origin: event.origin, message: e.message));
+      }
     } catch (e) {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
+  }
+
+  Future<CourseScheduleModel> _createEmptyCourseSchedule(
+    int courseGroupId,
+    int courseId,
+  ) {
+    const defaultStart = TimeOfDay(hour: 12, minute: 0);
+    const defaultEnd = TimeOfDay(hour: 12, minute: 50);
+    final request = CourseScheduleRequestModel(
+      daysOfWeek: '0000000',
+      sunStartTime: defaultStart,
+      sunEndTime: defaultEnd,
+      monStartTime: defaultStart,
+      monEndTime: defaultEnd,
+      tueStartTime: defaultStart,
+      tueEndTime: defaultEnd,
+      wedStartTime: defaultStart,
+      wedEndTime: defaultEnd,
+      thuStartTime: defaultStart,
+      thuEndTime: defaultEnd,
+      friStartTime: defaultStart,
+      friEndTime: defaultEnd,
+      satStartTime: defaultStart,
+      satEndTime: defaultEnd,
+    );
+    return courseScheduleRepository.createCourseSchedule(
+      courseGroupId,
+      courseId,
+      request,
+    );
   }
 
   Future<void> _onFetchAllCourseScheduleEvents(
@@ -197,7 +257,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -220,7 +280,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -244,7 +304,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -265,7 +325,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -283,30 +343,9 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
         event.request,
       );
 
-      const defaultStart = TimeOfDay(hour: 12, minute: 0);
-      const defaultEnd = TimeOfDay(hour: 12, minute: 50);
-      final createEmptyCourseScheduleRequest = CourseScheduleRequestModel(
-        daysOfWeek: '0000000',
-        sunStartTime: defaultStart,
-        sunEndTime: defaultEnd,
-        monStartTime: defaultStart,
-        monEndTime: defaultEnd,
-        tueStartTime: defaultStart,
-        tueEndTime: defaultEnd,
-        wedStartTime: defaultStart,
-        wedEndTime: defaultEnd,
-        thuStartTime: defaultStart,
-        thuEndTime: defaultEnd,
-        friStartTime: defaultStart,
-        friEndTime: defaultEnd,
-        satStartTime: defaultStart,
-        satEndTime: defaultEnd,
-      );
-
-      final schedule = await courseScheduleRepository.createCourseSchedule(
+      final schedule = await _createEmptyCourseSchedule(
         course.courseGroup,
         course.id,
-        createEmptyCourseScheduleRequest,
       );
       course.schedules.add(schedule);
 
@@ -396,7 +435,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -427,7 +466,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -448,7 +487,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -480,7 +519,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }

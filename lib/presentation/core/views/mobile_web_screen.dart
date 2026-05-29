@@ -5,11 +5,15 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/pref_service.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/ui/layout/responsive_center_card.dart';
 import 'package:heliumapp/utils/app_globals.dart';
@@ -48,7 +52,7 @@ class _MobileWebScreenState extends BasePageScreenState<MobileWebScreen> {
   @override
   Widget buildMainArea(BuildContext context) {
     return ResponsiveCenterCard(
-      maxWidth: 350,
+      maxWidth: 350.0,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -64,7 +68,7 @@ class _MobileWebScreenState extends BasePageScreenState<MobileWebScreen> {
               Icon(
                 Icons.arrow_forward_rounded,
                 color: context.colorScheme.primary.withValues(alpha: 0.8),
-                size: 18,
+                size: 18.0,
               ),
               const SizedBox(width: 8),
               Icon(Icons.download_rounded, color: context.colorScheme.primary),
@@ -109,9 +113,9 @@ class _MobileWebScreenState extends BasePageScreenState<MobileWebScreen> {
             const SizedBox(height: 8),
             const Center(
               child: SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
+                width: 18.0,
+                height: 18.0,
+                child: CircularProgressIndicator(strokeWidth: 2.0),
               ),
             ),
           ],
@@ -151,7 +155,7 @@ class _MobileWebScreenState extends BasePageScreenState<MobileWebScreen> {
     required VoidCallback onPressed,
   }) {
     return SizedBox(
-      height: 40,
+      height: 40.0,
       child: IgnorePointer(
         ignoring: _isOpeningStore,
         child: Opacity(
@@ -172,14 +176,14 @@ class _MobileWebScreenState extends BasePageScreenState<MobileWebScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          padding: const EdgeInsets.all(7),
+          padding: const EdgeInsets.all(7.0),
           decoration: BoxDecoration(
             color: context.colorScheme.primary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(8.0),
           ),
-          child: Icon(icon, color: context.colorScheme.primary, size: 18),
+          child: Icon(icon, color: context.colorScheme.primary, size: 18.0),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 10.0),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,7 +216,7 @@ class _MobileWebScreenState extends BasePageScreenState<MobileWebScreen> {
     if (!opened && mounted) {
       showSnackBar(
         context,
-        'Unable to open the app store link.',
+        'Failed to open the app store link.',
         type: SnackType.error,
       );
     }
@@ -223,6 +227,7 @@ class _MobileWebScreenState extends BasePageScreenState<MobileWebScreen> {
   }
 
   Future<void> _continueOnWeb() async {
+    unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.mobileWebContinue, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
     await PrefService().setBool('mobile_web_continue', true);
     if (!mounted) return;
 

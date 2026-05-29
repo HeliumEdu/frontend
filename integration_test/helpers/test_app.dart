@@ -8,27 +8,28 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:heliumapp/config/app_providers.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/log_formatter.dart';
 import 'package:heliumapp/core/log_service.dart';
-import 'package:heliumapp/data/repositories/auth_repository_impl.dart';
-import 'package:heliumapp/data/sources/auth_remote_data_source.dart';
+import 'package:heliumapp/data/models/planner/course_group_model.dart';
+import 'package:heliumapp/data/models/planner/resource_group_model.dart';
 import 'package:heliumapp/helium_app.dart';
-import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
+import 'package:heliumapp/presentation/core/dialogs/getting_started_dialog.dart';
+import 'package:heliumapp/presentation/core/dialogs/whats_new_dialog.dart';
 import 'package:heliumapp/presentation/features/auth/controllers/credentials_form_controller.dart';
-import 'package:heliumapp/presentation/features/planner/bloc/external_calendar_bloc.dart';
-import 'package:heliumapp/presentation/features/planner/bloc/planneritem_bloc.dart';
-import 'package:heliumapp/presentation/features/shared/bloc/core/provider_helpers.dart';
+import 'package:heliumapp/presentation/features/auth/views/login_screen.dart';
+import 'package:heliumapp/presentation/features/planner/views/planner_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
+import 'package:timezone/timezone.dart' as tzlib;
 import 'package:web/web.dart' as web;
 
 import 'test_config.dart';
@@ -259,30 +260,7 @@ Future<void> initializeTestApp(WidgetTester tester) async {
   // Clear any stored auth state between tests
   await DioClient().clearStorage();
 
-  final dioClient = DioClient();
-  final providerHelpers = ProviderHelpers();
-
-  await tester.pumpWidget(
-    MultiBlocProvider(
-      providers: [
-        BlocProvider(
-          create: (context) => AuthBloc(
-            authRepository: AuthRepositoryImpl(
-              remoteDataSource: AuthRemoteDataSourceImpl(dioClient: dioClient),
-            ),
-            dioClient: dioClient,
-          ),
-        ),
-        BlocProvider<ExternalCalendarBloc>(
-          create: providerHelpers.createExternalCalendarBloc(),
-        ),
-        BlocProvider<PlannerItemBloc>(
-          create: providerHelpers.createPlannerItemBloc(),
-        ),
-      ],
-      child: const HeliumApp(),
-    ),
-  );
+  await tester.pumpWidget(const AppProviders(child: HeliumApp()));
 
   // Wait for the app to settle
   await tester.pumpAndSettle();
@@ -385,12 +363,19 @@ Future<bool> waitForRoute(
   return false;
 }
 
+final _zeroWidthPattern = RegExp('[\u200B\u200C\u200D\uFEFF]');
+
+extension _StringSanitization on String {
+  String stripZeroWidthChars() => replaceAll(_zeroWidthPattern, '');
+}
+
 /// Finder for RichText widgets containing the given text.
 /// Use this for calendar items which render as RichText with inline icons.
 Finder findRichTextContaining(String text) {
   return find.byWidgetPredicate(
     (widget) =>
-        widget is RichText && widget.text.toPlainText().contains(text),
+        widget is RichText &&
+        widget.text.toPlainText().stripZeroWidthChars().contains(text),
     description: 'RichText containing "$text"',
   );
 }
@@ -485,7 +470,8 @@ Future<void> ensureOnLoginScreen(WidgetTester tester) async {
 
   // Check if we're already on login screen using field keys
   final emailFieldFinder = find.byKey(const Key(CredentialsFormController.emailField));
-  if (find.text('Sign In').evaluate().isNotEmpty &&
+  final signInButton = find.byKey(const Key(LoginScreen.signInButtonKey));
+  if (signInButton.evaluate().isNotEmpty &&
       emailFieldFinder.evaluate().isNotEmpty) {
     return;
   }
@@ -494,7 +480,7 @@ Future<void> ensureOnLoginScreen(WidgetTester tester) async {
   _log.info('Waiting for redirect to login screen ...');
   final found = await waitForWidget(
     tester,
-    find.text('Sign In'),
+    signInButton,
     timeout: const Duration(seconds: 10),
   );
 
@@ -521,7 +507,7 @@ Future<bool> dismissGettingStartedDialog(
   }
 
   _log.info('Dismissing Getting Started dialog ...');
-  await tester.tap(find.text("I'll explore first"));
+  await tester.tap(find.byKey(const Key(gettingStartedDismissButtonKey)));
   await tester.pumpAndSettle();
 
   // Wait for dialog to fully close before proceeding
@@ -554,7 +540,7 @@ Future<bool> dismissWhatsNewDialog(
   }
 
   _log.info('Dismissing What\'s New dialog ...');
-  await tester.tap(find.text('Dive In!'));
+  await tester.tap(find.byKey(const Key(whatsNewDismissButtonKey)));
   await tester.pumpAndSettle();
 
   // Wait for dialog to fully close before proceeding
@@ -596,16 +582,28 @@ Future<bool> loginAndNavigateToPlanner(
     password,
   );
 
-  _log.info('Submitting login ...');
-  await tester.tap(find.text('Sign In'));
+  // Retry once: post-signup /auth/token/ throttling can swallow the first
+  // submit on CI; the form retains the entered credentials across the error.
+  final signInButton = find.byKey(const Key(LoginScreen.signInButtonKey));
+  bool reachedPlanner = false;
+  for (var attempt = 1; attempt <= 2 && !reachedPlanner; attempt++) {
+    if (attempt > 1) {
+      _log.info('First login attempt did not reach planner; retrying ...');
+      await Future.delayed(const Duration(seconds: 5));
+      if (signInButton.evaluate().isEmpty) {
+        break;
+      }
+    }
+    _log.info('Submitting login (attempt $attempt) ...');
+    await tester.tap(signInButton);
 
-  // Wait for planner route
-  final reachedPlanner = await waitForRoute(
-    tester,
-    AppRoute.plannerScreen,
-    browserTitle: 'Planner',
-    timeout: TestConfig().apiTimeout,
-  );
+    reachedPlanner = await waitForRoute(
+      tester,
+      AppRoute.plannerScreen,
+      browserTitle: 'Planner',
+      timeout: TestConfig().apiTimeout,
+    );
+  }
 
   if (!reachedPlanner) {
     _log.warning('Failed to reach planner after login');
@@ -632,6 +630,42 @@ Future<bool> loginAndNavigateToPlanner(
   _log.info('Successfully navigated to planner');
 
   return true;
+}
+
+/// Navigates the month-view calendar to the current month in [timezoneName],
+/// correcting for any offset between the CI device's UTC clock and the user's
+/// configured timezone.
+///
+/// The example schedule is anchored relative to the user's configured timezone,
+/// so on CI (which runs UTC) the calendar may open on a different month than
+/// where items land. Navigating here mirrors what a real user's device would
+/// show when their device and account timezone agree.
+Future<void> navigateCalendarToUserTimezone(
+  WidgetTester tester,
+  String timezoneName,
+) async {
+  final userLocation = tzlib.getLocation(timezoneName);
+  final nowInUserTz = tzlib.TZDateTime.now(userLocation);
+  final deviceNow = DateTime.now();
+
+  final monthDiff = (nowInUserTz.year * 12 + nowInUserTz.month) -
+      (deviceNow.year * 12 + deviceNow.month);
+
+  if (monthDiff < 0) {
+    for (var i = 0; i < -monthDiff; i++) {
+      await tester.tap(
+        find.byKey(const Key(PlannerScreen.calendarPrevButtonKey)),
+      );
+      await tester.pumpAndSettle();
+    }
+  } else if (monthDiff > 0) {
+    for (var i = 0; i < monthDiff; i++) {
+      await tester.tap(
+        find.byKey(const Key(PlannerScreen.calendarNextButtonKey)),
+      );
+      await tester.pumpAndSettle();
+    }
+  }
 }
 
 /// Get the current browser document title.
@@ -737,9 +771,9 @@ void expectOnPlannerScreen({bool isMobile = false}) {
   expectBrowserTitle('Planner');
 }
 
-/// Assert we're on the Classes screen.
-/// Verifies: FAB is shown, 3 course cards with expected titles (titles end with emojis).
-void expectOnClassesScreen() {
+/// Assert we're on the Classes screen and verify the group dropdown lists
+/// the expected number of course groups.
+Future<void> expectOnClassesScreen(WidgetTester tester) async {
   expect(
     find.byType(FloatingActionButton),
     findsOneWidget,
@@ -776,11 +810,20 @@ void expectOnClassesScreen() {
     reason: 'Classes: Title or menu button not found',
   );
   expectBrowserTitle('Classes');
+
+  await expectGroupDropdownGroups(
+    tester,
+    expectedGroupTitles: const ['Fall Semester'],
+    // The editable Classes dropdown adds a "+ Add Group" create row.
+    extraItems: 1,
+    screen: 'Classes',
+  );
 }
 
-/// Assert we're on the Resources screen.
-/// Verifies: FAB is shown, 1 resource card with expected title.
-void expectOnResourcesScreen() {
+/// Assert we're on the Resources screen and verify the full group/material
+/// structure. Resources are organized by [GroupDropdown]; only one group's
+/// resources are visible at a time, so this helper cycles through groups.
+Future<void> expectOnResourcesScreen(WidgetTester tester) async {
   expect(
     find.byType(FloatingActionButton),
     findsOneWidget,
@@ -789,12 +832,12 @@ void expectOnResourcesScreen() {
   expect(
     find.byType(Card),
     findsOneWidget,
-    reason: 'Resources: Should show 1 resource card',
+    reason: 'Resources: initially-selected group should show 1 resource card',
   );
   expect(
     find.text('Digital Tools'),
     findsOneWidget,
-    reason: 'Resources: Digital Tools group should be shown',
+    reason: 'Resources: Digital Tools group should be selected initially',
   );
   expect(
     find.text('Google Workspace (Docs, Drive)'),
@@ -807,12 +850,48 @@ void expectOnResourcesScreen() {
     reason: 'Resources: Title or menu button not found',
   );
   expectBrowserTitle('Resources');
+
+  final dropdown = find.byType(DropdownButton<ResourceGroupModel>);
+  expect(
+    dropdown,
+    findsOneWidget,
+    reason: 'Resources: group dropdown should be present',
+  );
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+  // Open dropdown shows each group twice (selectedItemBuilder behind the
+  // overlay + the overlay item itself), so guard with findsWidgets.
+  for (final groupTitle in ['Digital Tools', 'Supplies', 'Textbooks']) {
+    expect(
+      find.text(groupTitle),
+      findsWidgets,
+      reason: 'Resources: dropdown should list "$groupTitle" group',
+    );
+  }
+
+  await tester.tap(find.text('Supplies').last);
+  await tester.pumpAndSettle();
+  expect(
+    find.byType(Card),
+    findsOneWidget,
+    reason: 'Resources: Supplies group should show 1 resource card',
+  );
+
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Textbooks').last);
+  await tester.pumpAndSettle();
+  expect(
+    find.byType(Card),
+    findsNWidgets(3),
+    reason: 'Resources: Textbooks group should show 3 resource cards',
+  );
 }
 
 /// Assert we're on the Grades screen.
 /// Verifies: "Grade Trend" text shown, FAB NOT shown, 4 summary widgets at top,
 /// "28" below "Pending Impact", 3 course grade cards.
-void expectOnGradesScreen() {
+Future<void> expectOnGradesScreen(WidgetTester tester) async {
   expect(
     find.byType(FloatingActionButton),
     findsNothing,
@@ -897,6 +976,53 @@ void expectOnGradesScreen() {
     reason: 'Grades: Title or menu button not found',
   );
   expectBrowserTitle('Grades');
+
+  await expectGroupDropdownGroups(
+    tester,
+    expectedGroupTitles: const ['Fall Semester'],
+    // Read-only dropdown — no "+ Add Group" create row.
+    extraItems: 0,
+    screen: 'Grades',
+  );
+}
+
+/// Open the page's [GroupDropdown<CourseGroupModel>], assert it lists each
+/// of [expectedGroupTitles], and verify the total dropdown item count
+/// equals `expectedGroupTitles.length + extraItems` ([extraItems] is `1`
+/// for editable dropdowns that append a "+ Add Group" create row, `0` otherwise).
+Future<void> expectGroupDropdownGroups(
+  WidgetTester tester, {
+  required List<String> expectedGroupTitles,
+  required int extraItems,
+  required String screen,
+}) async {
+  final dropdown = find.byType(DropdownButton<CourseGroupModel>);
+  expect(
+    dropdown,
+    findsOneWidget,
+    reason: '$screen: course group dropdown should be present',
+  );
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+
+  expect(
+    find.byType(DropdownMenuItem<CourseGroupModel>),
+    findsNWidgets(expectedGroupTitles.length + extraItems),
+    reason:
+        '$screen: dropdown should list ${expectedGroupTitles.length} '
+        'group(s)${extraItems > 0 ? ' plus a create row' : ''}',
+  );
+  for (final title in expectedGroupTitles) {
+    expect(
+      find.text(title),
+      findsWidgets,
+      reason: '$screen: dropdown should list "$title" group',
+    );
+  }
+
+  // Close the menu so subsequent assertions aren't run against the overlay.
+  await tester.tapAt(const Offset(10, 10));
+  await tester.pumpAndSettle();
 }
 
 /// Assert we're on the Settings screen/dialog.
@@ -971,5 +1097,5 @@ void expectOnLoginScreen() {
     findsOneWidget,
     reason: 'Login: Password field should be shown',
   );
-  expectBrowserTitle('Login');
+  expectBrowserTitle('Sign In');
 }

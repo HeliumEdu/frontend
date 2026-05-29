@@ -5,7 +5,6 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_theme.dart';
@@ -15,7 +14,8 @@ import 'package:heliumapp/presentation/features/planner/bloc/attachment_bloc.dar
 import 'package:heliumapp/presentation/features/planner/bloc/attachment_event.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/attachment_state.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
-import 'package:heliumapp/presentation/features/shared/bloc/core/provider_helpers.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/flow/multi_step_container.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
@@ -25,48 +25,33 @@ import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
-import 'package:heliumapp/utils/snack_bar_helpers.dart' show SnackBarHelper, SnackType;
+import 'package:heliumapp/utils/snack_bar_helpers.dart'
+    show SnackBarHelper, SnackType;
 import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:heliumapp/utils/storage_helpers.dart';
-import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 
-final _log = Logger('presentation.widgets');
-
 abstract class BaseAttachments extends StatelessWidget {
-  final ProviderHelpers _providerHelpers = ProviderHelpers();
   final int entityId;
   final bool isEdit;
   final UserSettingsModel? userSettings;
 
-  BaseAttachments({
+  /// Optional key forwarded to the inner [BaseAttachmentsContent] so a parent
+  /// can query the live [BaseAttachmentsState] (e.g. for `hasUnsavedFiles`).
+  final GlobalKey<BaseAttachmentsState>? contentKey;
+
+  const BaseAttachments({
     super.key,
     required this.entityId,
     required this.isEdit,
     this.userSettings,
+    this.contentKey,
   });
 
   BaseAttachmentsContent buildContent();
 
   @override
-  Widget build(BuildContext context) {
-    AttachmentBloc? existingBloc;
-    try {
-      final found = context.read<AttachmentBloc>();
-      existingBloc = found.isClosed ? null : found;
-    } catch (_) {
-      _log.info('AttachmentBloc not passed, will create a new one');
-    }
-
-    return MultiBlocProvider(
-      providers: [
-        existingBloc != null
-            ? BlocProvider<AttachmentBloc>.value(value: existingBloc)
-            : BlocProvider(create: _providerHelpers.createAttachmentBloc()),
-      ],
-      child: buildContent(),
-    );
-  }
+  Widget build(BuildContext context) => buildContent();
 }
 
 abstract class BaseAttachmentsContent extends StatefulWidget {
@@ -85,18 +70,25 @@ abstract class BaseAttachmentsContent extends StatefulWidget {
   BaseAttachmentsState createState();
 }
 
-abstract class BaseAttachmentsState<T extends BaseAttachmentsContent>
-    extends State<T> {
+abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
+  final int maxConcurrentUploads = 4;
+
   List<AttachmentFile> filesToUpload = [];
   List<AttachmentModel> attachments = [];
   bool isLoading = true;
   bool isSubmitting = false;
 
   @mustBeOverridden
-  FetchAttachmentsEvent createFetchAttachmentsEvent();
+  FetchAttachmentsEvent createFetchAttachmentsEvent({
+    bool forceRefresh = false,
+  });
 
   @mustBeOverridden
   CreateAttachmentEvent createCreateAttachmentsEvent();
+
+  /// True when the user has staged files for upload but not yet uploaded.
+  /// Used by multi-step parents to drive the unsaved-changes prompt.
+  bool get hasUnsavedFiles => filesToUpload.isNotEmpty;
 
   @override
   void initState() {
@@ -120,7 +112,7 @@ abstract class BaseAttachmentsState<T extends BaseAttachmentsContent>
     return BlocListener<AttachmentBloc, AttachmentState>(
       listener: (context, state) {
         if (state is AttachmentsError) {
-          SnackBarHelper.show(context, state.message!, type: SnackType.error);
+          SnackBarHelper.show(context, state.message!, type: SnackType.error, seconds: 4);
         } else if (state is AttachmentsFetched) {
           setState(() {
             attachments = state.attachments;
@@ -130,20 +122,17 @@ abstract class BaseAttachmentsState<T extends BaseAttachmentsContent>
         } else if (state is AttachmentsCreated) {
           SnackBarHelper.show(
             context,
-            '${state.attachments.length} ${state.attachments.length.plural('attachment')} uploaded',
+            '${state.attachments.length} ${state.attachments.length.plural('attachment')} uploaded.',
           );
 
-          final uploadedTitles =
-              state.attachments.map((a) => a.title).toSet();
+          final uploadedTitles = state.attachments.map((a) => a.title).toSet();
           setState(() {
-            filesToUpload.removeWhere(
-              (f) => uploadedTitles.contains(f.title),
-            );
+            filesToUpload.removeWhere((f) => uploadedTitles.contains(f.title));
             attachments.addAll(state.attachments);
             Sort.byTitle(attachments);
           });
         } else if (state is AttachmentDeleted) {
-          SnackBarHelper.show(context, 'Attachment deleted');
+          SnackBarHelper.show(context, 'Attachment deleted.');
 
           setState(() {
             attachments.removeWhere((a) => a.id == state.id);
@@ -159,131 +148,120 @@ abstract class BaseAttachmentsState<T extends BaseAttachmentsContent>
       child: isLoading || widget.userSettings == null
           ? const Center(child: LoadingIndicator(expanded: false))
           : Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Attachments', style: AppStyles.featureText(context)),
-        const SizedBox(height: 12),
-        Expanded(
-          child: BlocBuilder<AttachmentBloc, AttachmentState>(
-            builder: (context, state) {
-              if (state is AttachmentsLoading) {
-                return const Center(child: LoadingIndicator(expanded: false));
-              }
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Attachments', style: AppStyles.featureText(context)),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: BlocBuilder<AttachmentBloc, AttachmentState>(
+                    builder: (context, state) {
+                      if (state is AttachmentsLoading) {
+                        return const Center(
+                          child: LoadingIndicator(expanded: false),
+                        );
+                      }
 
-              if (state is AttachmentsError) {
-                return ErrorCard(
-                  message: state.message!,
-                  source: 'attachments_widget',
-                  onReload: () {
-                    context.read<AttachmentBloc>().add(
-                      createFetchAttachmentsEvent(),
-                    );
-                  },
-                  expanded: false,
-                );
-              }
+                      if (state is AttachmentsError) {
+                        return ErrorCard(
+                          message: state.message!,
+                          source: 'attachments_widget',
+                          onReload: () {
+                            context.read<AttachmentBloc>().add(
+                              createFetchAttachmentsEvent(forceRefresh: true),
+                            );
+                          },
+                          expanded: false,
+                        );
+                      }
 
-              if (attachments.isEmpty) {
-                return const EmptyCard(
-                  icon: Icons.attachment_outlined,
-                  message: 'Click "Choose Files" to add attachments',
-                  expanded: false,
-                );
-              }
+                      if (attachments.isEmpty) {
+                        return const EmptyCard(
+                          icon: Icons.attachment_outlined,
+                          message: 'Click "Choose Files" to add attachments',
+                          expanded: false,
+                        );
+                      }
 
-              return _buildAttachmentsList();
-            },
-          ),
-        ),
-        HeliumElevatedButton(
-          onPressed: _openFileChooserDialog,
-          icon: Icons.cloud_upload_outlined,
-          buttonText: 'Choose Files',
-        ),
-        const SizedBox(height: 12),
-        if (filesToUpload.isNotEmpty)
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.4,
+                      return _buildAttachmentsList();
+                    },
+                  ),
+                ),
+                HeliumElevatedButton(
+                  onPressed: _openFileChooserDialog,
+                  icon: Icons.cloud_upload_outlined,
+                  buttonText: 'Choose Files',
+                ),
+                const SizedBox(height: 12),
+                if (filesToUpload.isNotEmpty)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.of(context).size.height * 0.4,
+                    ),
+                    child: _buildFilesToUploadList(),
+                  ),
+                const SizedBox(height: 12),
+                HeliumElevatedButton(
+                  buttonText: 'Upload',
+                  isLoading: isSubmitting,
+                  enabled: filesToUpload.isNotEmpty && !isSubmitting,
+                  onPressed: _saveAttachments,
+                ),
+                const SizedBox(height: 12),
+              ],
             ),
-            child: _buildFilesToUploadList(),
-          ),
-        const SizedBox(height: 12),
-        HeliumElevatedButton(
-          buttonText: 'Upload',
-          isLoading: isSubmitting,
-          enabled: filesToUpload.isNotEmpty && !isSubmitting,
-          onPressed: _saveAttachments,
-        ),
-        const SizedBox(height: 12),
-      ],
-      ),
     );
   }
 
   Future<void> _openFileChooserDialog() async {
-    try {
-      final FilePickerResult? result = await FilePicker.platform.pickFiles(
-        type: FileType.any,
-        allowMultiple: true,
-        withData: true,
+    // BasePageScreenState gates render on InfoLoaded, so this read is safe.
+    final info = (context.read<InfoBloc>().state as InfoLoaded).info;
+    final result = await HeliumStorage.pickFiles(
+      maxUploadSize: info.maxUploadSize,
+      allowMultiple: true,
+    );
+
+    if (!mounted) return;
+
+    if (result.cancelled) {
+      SnackBarHelper.show(
+        context,
+        'Nothing selected for upload.',
+        type: SnackType.info,
       );
-
-      if (result != null) {
-        final newFiles = <AttachmentFile>[];
-
-        for (var platFile in result.files) {
-          if (platFile.bytes == null) {
-            if (mounted) {
-              SnackBarHelper.show(
-                context,
-                'An error occurred while reading the file: ${platFile.name}',
-                type: SnackType.error,
-              );
-            }
-            continue;
-          }
-
-          final fileSize = platFile.bytes!.length;
-
-          if (fileSize > 10 * 1024 * 1024) {
-            if (mounted) {
-              SnackBarHelper.show(
-                context,
-                'File size cannot exceed 10mb limit',
-                type: SnackType.error,
-              );
-            }
-            continue;
-          }
-
-          newFiles.add(
-            AttachmentFile(bytes: platFile.bytes!, title: platFile.name),
-          );
-        }
-
-        if (newFiles.isEmpty && mounted) {
-          SnackBarHelper.show(context, 'Nothing selected for upload');
-        }
-
-        setState(() {
-          filesToUpload = newFiles;
-        });
-      } else if (mounted) {
-        SnackBarHelper.show(context, 'Nothing selected for upload');
-      }
-    } catch (e) {
-      if (!mounted) return;
-      SnackBarHelper.show(context, 'Error picking file: $e', type: SnackType.error);
+      return;
     }
+
+    for (final error in result.errors) {
+      if (mounted) {
+        SnackBarHelper.show(context, error.userMessage, type: SnackType.error, seconds: 4);
+      }
+    }
+
+    if (result.files.isEmpty) {
+      if (result.errors.isEmpty && mounted) {
+        SnackBarHelper.show(
+          context,
+          'Nothing selected for upload.',
+          type: SnackType.info,
+        );
+      }
+      return;
+    }
+
+    setState(() {
+      filesToUpload = result.files
+          .map((f) => AttachmentFile(bytes: f.bytes, title: f.name))
+          .toList();
+    });
   }
 
   Future<void> _saveAttachments() async {
-    if (filesToUpload.length > 4) {
+    if (filesToUpload.length > maxConcurrentUploads) {
       SnackBarHelper.show(
         context,
-        'You can only upload a max of 4 files at a time',
+        "You can't upload more than $maxConcurrentUploads files at a time.",
         type: SnackType.error,
+        seconds: 4
       );
       return;
     }
@@ -342,26 +320,32 @@ abstract class BaseAttachmentsState<T extends BaseAttachmentsContent>
                 ],
               ),
             ),
-            IconButton(
-              onPressed: () {
-                if (index < filesToUpload.length) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (!mounted) return;
+            Semantics(
+              label: 'Remove from upload',
+              button: true,
+              child: IconButton(
+                onPressed: () {
+                  if (index < filesToUpload.length) {
+                    // Defer setState so any in-progress frame caused by the tap
+                    // gesture completes before the list is mutated and rebuilt
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (!mounted) return;
 
-                    setState(() {
-                      filesToUpload.removeAt(index);
+                      setState(() {
+                        filesToUpload.removeAt(index);
+                      });
                     });
-                  });
-                }
-              },
-              icon: Icon(
-                Icons.close,
-                color: context.colorScheme.error,
-                size: Responsive.getIconSize(
-                  context,
-                  mobile: 20,
-                  tablet: 22,
-                  desktop: 24,
+                  }
+                },
+                icon: Icon(
+                  Icons.close,
+                  color: context.colorScheme.error,
+                  size: Responsive.getIconSize(
+                    context,
+                    mobile: 20,
+                    tablet: 22,
+                    desktop: 24,
+                  ),
                 ),
               ),
             ),
@@ -407,31 +391,39 @@ abstract class BaseAttachmentsState<T extends BaseAttachmentsContent>
                 maxLines: 1,
               ),
             ),
-            HeliumIconButton(
-              onPressed: () => _downloadAttachment(attachment),
-              icon: Icons.download_outlined,
-              color: context.semanticColors.success,
+            Semantics(
+              label: 'Download',
+              button: true,
+              child: HeliumIconButton(
+                onPressed: () => _downloadAttachment(attachment),
+                icon: Icons.download_outlined,
+                color: context.semanticColors.success,
+              ),
             ),
             const SizedBox(width: 8),
-            HeliumIconButton(
-              onPressed: () {
-                showConfirmDeleteDialog(
-                  parentContext: context,
-                  item: attachment,
-                  onDelete: (a) {
-                    context.read<AttachmentBloc>().add(
-                      DeleteAttachmentEvent(
-                        id: a.id,
-                        courseId: a.course,
-                        eventId: a.event,
-                        homeworkId: a.homework,
-                      ),
-                    );
-                  },
-                );
-              },
-              icon: Icons.delete_outline,
-              color: context.colorScheme.error,
+            Semantics(
+              label: 'Delete',
+              button: true,
+              child: HeliumIconButton(
+                onPressed: () {
+                  showConfirmDeleteDialog(
+                    parentContext: context,
+                    item: attachment,
+                    onDelete: (a) {
+                      context.read<AttachmentBloc>().add(
+                        DeleteAttachmentEvent(
+                          id: a.id,
+                          courseId: a.course,
+                          eventId: a.event,
+                          homeworkId: a.homework,
+                        ),
+                      );
+                    },
+                  );
+                },
+                icon: Icons.delete_outline,
+                color: context.colorScheme.error,
+              ),
             ),
           ],
         ),
@@ -455,11 +447,11 @@ abstract class BaseAttachmentsState<T extends BaseAttachmentsContent>
       isLoading = false;
     });
     if (success) {
-      SnackBarHelper.show(context, '"${attachment.title}" downloaded');
+      SnackBarHelper.show(context, '"${attachment.title}" downloaded.');
     } else {
       SnackBarHelper.show(
         context,
-        'Failed to download "${attachment.title}"',
+        'Failed to download "${attachment.title}".',
         type: SnackType.error,
       );
     }

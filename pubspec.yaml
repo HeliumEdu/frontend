@@ -1,9 +1,9 @@
 name: heliumapp
-description: "Helium is a smart student planner that lets organizes your classes, assignments, and grades into one color-coordinated calendar for academic success."
+description: "A free, color-coded online student planner for classes, homework, grades, and notes — the academic calendar built for the way you actually study."
 
 publish_to: 'none'
 
-version: 3.4.8+189
+version: 3.5.31+287
 
 environment:
   sdk: ^3.11.0
@@ -16,11 +16,11 @@ dependencies:
     sdk: flutter
   web: 1.1.1
   logging: 1.3.0
-  sentry_flutter: 9.16.0
-  sentry_dio: 9.16.0
+  sentry_flutter: 9.19.0
+  sentry_dio: 9.19.0
   meta: 1.17.0
   collection: 1.19.1
-  google_fonts: 8.0.2
+  google_fonts: 8.1.0
   dio: 5.9.2
   pretty_dio_logger: 1.4.0
   dio_cache_interceptor: 4.0.6
@@ -32,31 +32,37 @@ dependencies:
   package_info_plus: 9.0.1
   path_provider: 2.1.5
   permission_handler: 12.0.1
-  firebase_core: 4.6.0
-  firebase_analytics: 12.2.0
-  firebase_messaging: 16.1.3
-  firebase_auth: 6.3.0
+  firebase_core: 4.7.0
+  firebase_analytics: 12.3.0
+  firebase_messaging: 16.2.0
+  firebase_auth: 6.4.0
   google_sign_in: 7.2.0
   sign_in_button: 4.1.0
   timezone: 0.11.0
   flutter_timezone: 5.0.2
   intl: 0.20.2
   flutter_local_notifications: 21.0.0
-  syncfusion_flutter_core: 33.1.45
-  syncfusion_flutter_calendar: 33.1.45
-  syncfusion_flutter_charts: 33.1.45
-  syncfusion_flutter_gauges: 33.1.45
-  syncfusion_flutter_datagrid: 33.1.45
-  syncfusion_localizations: 33.1.45
+  syncfusion_flutter_core: 33.2.4
+  syncfusion_flutter_calendar: 33.2.4
+  syncfusion_flutter_charts: 33.2.4
+  syncfusion_flutter_gauges: 33.2.4
+  syncfusion_flutter_datagrid: 33.2.4
+  syncfusion_localizations: 33.2.4
   flutter_quill: 11.5.0
+  flutter_quill_to_pdf: ^2.3.9
+  pdf: ^3.12.0
+  printing: ^5.14.3
+  uuid: ^4.5.3
   flutter_html: 3.0.0
   flutter_colorpicker: 1.1.0
   file_picker: 10.3.10
+  in_app_review: 2.0.11
   url_launcher: 6.3.2
   share_plus: 12.0.2
-  go_router: 17.1.0
+  go_router: 17.2.3
   dio_smart_retry: 7.0.1
   html: 0.15.6
+  diacritic: 0.1.6
 
 dev_dependencies:
   flutter_test:
@@ -72,6 +78,7 @@ dev_dependencies:
   firebase_core_platform_interface: 6.0.3
   bloc_test: 10.0.0
   mocktail: 1.0.4
+  plugin_platform_interface: 2.1.8
   cider: 0.2.10
   minio: 3.5.8
   http: 1.6.0

@@ -23,10 +23,12 @@ import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/external_calendar_event_model.dart';
 import 'package:heliumapp/data/models/planner/external_calendar_model.dart';
 import 'package:heliumapp/data/models/planner/grade_course_group_model.dart';
+import 'package:heliumapp/data/models/planner/homework_series_item_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
 import 'package:heliumapp/data/models/planner/reminder_model.dart';
 import 'package:heliumapp/data/models/planner/resource_group_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
+import 'package:heliumapp/utils/conversion_helpers.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/standalone.dart' as tz;
 
@@ -158,6 +160,7 @@ class MockModels {
       startDate: startDate ?? DateTime.parse('2025-08-25'),
       endDate: endDate ?? DateTime.parse('2025-12-15'),
       shownOnCalendar: shownOnCalendar,
+      exceptions: const [],
       averageGrade: averageGrade,
       numDays: numDays,
       numDaysCompleted: numDaysCompleted,
@@ -214,7 +217,7 @@ class MockModels {
     String room = 'Room 101',
     double credits = 3.0,
     Color color = const Color(0xFF4CAF50),
-    String website = 'https://example.com/course',
+    String? website = 'https://example.com/course',
     bool isOnline = false,
     int courseGroup = 1,
     String teacherName = 'Dr. Smith',
@@ -230,13 +233,14 @@ class MockModels {
       room: room,
       credits: credits,
       color: color,
-      website: website,
+      website: toUri(website),
       isOnline: isOnline,
       courseGroup: courseGroup,
       teacherName: teacherName,
       teacherEmail: teacherEmail,
       currentGrade: currentGrade,
       schedules: schedules ?? [createCourseSchedule(course: id)],
+      exceptions: const [],
     );
   }
 
@@ -294,7 +298,7 @@ class MockModels {
     int id = 1,
     String title = 'Fall 2025',
     double overallGrade = 88.5,
-    List<List<dynamic>>? gradePoints,
+    List<HomeworkSeriesItemModel>? homeworkSeries,
     int numHomework = 20,
     int numHomeworkCompleted = 15,
     int numHomeworkGraded = 12,
@@ -303,7 +307,7 @@ class MockModels {
       id: id,
       title: title,
       overallGrade: overallGrade,
-      gradePoints: gradePoints ?? [],
+      homeworkSeries: homeworkSeries ?? [],
       courses: [],
       numHomework: numHomework,
       numHomeworkCompleted: numHomeworkCompleted,
@@ -343,7 +347,7 @@ class MockModels {
     int status = 0,
     int condition = 0,
     String? details,
-    String website = 'https://example.com/material',
+    String? website = 'https://example.com/material',
     String? price,
     int resourceGroup = 1,
     List<int>? courses,
@@ -354,10 +358,11 @@ class MockModels {
       status: status,
       condition: condition,
       details: details,
-      website: website,
+      website: toUri(website),
       price: price,
       resourceGroup: resourceGroup,
       courses: courses ?? [],
+      notes: [],
     );
   }
 
@@ -516,10 +521,11 @@ class MockModels {
       start: start ?? DateTime.parse('2025-01-15T10:00:00Z'),
       end: end ?? DateTime.parse('2025-01-15T11:00:00Z'),
       priority: priority,
-      url: url,
+      url: toUri(url),
       comments: comments,
       attachments: [],
       reminders: [],
+      notes: [],
       color: color,
     );
   }
@@ -560,6 +566,7 @@ class MockModels {
       comments: comments,
       attachments: [],
       reminders: [],
+      notes: [],
       completed: completed,
       currentGrade: currentGrade,
       course: IdOrEntity<CourseModel>(id: courseId),
@@ -589,7 +596,7 @@ class MockModels {
     return ExternalCalendarModel(
       id: id,
       title: title,
-      url: url,
+      url: Uri.parse(url),
       color: color,
       shownOnCalendar: shownOnCalendar,
     );
@@ -629,7 +636,7 @@ class MockModels {
       start: start ?? DateTime.parse('2025-01-15T10:00:00Z'),
       end: end ?? DateTime.parse('2025-01-15T11:00:00Z'),
       priority: priority,
-      url: url,
+      url: toUri(url),
       comments: comments,
       attachments: [],
       reminders: [],

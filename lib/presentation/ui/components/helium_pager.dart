@@ -7,6 +7,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/data/models/drop_down_item.dart';
 import 'package:heliumapp/presentation/ui/components/drop_down.dart';
 import 'package:heliumapp/utils/app_style.dart';
@@ -23,6 +24,7 @@ class HeliumPager extends StatelessWidget {
   final int itemsPerPage;
   final List<int> itemsPerPageOptions;
   final void Function(int)? onItemsPerPageChanged;
+  final Widget? trailingAction;
 
   const HeliumPager({
     super.key,
@@ -36,6 +38,7 @@ class HeliumPager extends StatelessWidget {
     required this.itemsPerPage,
     required this.itemsPerPageOptions,
     this.onItemsPerPageChanged,
+    this.trailingAction,
   });
 
   @override
@@ -61,12 +64,13 @@ class HeliumPager extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               _buildItemsCountText(context),
-              if (!isShowingAll && totalPages > 1) _buildPagination(context),
+              if (!isShowingAll && totalPages > 1)
+                PrintHidden(child: _buildPagination(context)),
             ],
           ),
           const SizedBox(height: 4),
           if (onItemsPerPageChanged != null)
-            _buildItemsPerPageDropdown(context),
+            PrintHidden(child: _buildItemsPerPageDropdown(context)),
         ],
       ),
     );
@@ -87,28 +91,36 @@ class HeliumPager extends StatelessWidget {
 
     return Row(
       children: [
-        IconButton(
-          onPressed: currentPage > 1 ? () => onPageChanged(1) : null,
-          icon: const Icon(Icons.first_page),
-          iconSize: 20,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(),
-          style: IconButton.styleFrom(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-        ),
-        if (!isMobile) ...[
-          const SizedBox(width: 8),
-          IconButton(
-            onPressed: currentPage > 1
-                ? () => onPageChanged(currentPage - 1)
-                : null,
-            icon: const Icon(Icons.chevron_left),
+        Semantics(
+          label: 'First page',
+          button: true,
+          child: IconButton(
+            onPressed: currentPage > 1 ? () => onPageChanged(1) : null,
+            icon: const Icon(Icons.first_page),
             iconSize: 20,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             style: IconButton.styleFrom(
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+        ),
+        if (!isMobile) ...[
+          const SizedBox(width: 8),
+          Semantics(
+            label: 'Previous page',
+            button: true,
+            child: IconButton(
+              onPressed: currentPage > 1
+                  ? () => onPageChanged(currentPage - 1)
+                  : null,
+              icon: const Icon(Icons.chevron_left),
+              iconSize: 20,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
           ),
         ],
@@ -116,30 +128,38 @@ class HeliumPager extends StatelessWidget {
         ..._buildPageNumbers(context, isMobile),
         const SizedBox(width: 8),
         if (!isMobile) ...[
-          IconButton(
+          Semantics(
+            label: 'Next page',
+            button: true,
+            child: IconButton(
+              onPressed: currentPage < totalPages
+                  ? () => onPageChanged(currentPage + 1)
+                  : null,
+              icon: const Icon(Icons.chevron_right),
+              iconSize: 20,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        Semantics(
+          label: 'Last page',
+          button: true,
+          child: IconButton(
             onPressed: currentPage < totalPages
-                ? () => onPageChanged(currentPage + 1)
+                ? () => onPageChanged(totalPages)
                 : null,
-            icon: const Icon(Icons.chevron_right),
+            icon: const Icon(Icons.last_page),
             iconSize: 20,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             style: IconButton.styleFrom(
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-          ),
-          const SizedBox(width: 8),
-        ],
-        IconButton(
-          onPressed: currentPage < totalPages
-              ? () => onPageChanged(totalPages)
-              : null,
-          icon: const Icon(Icons.last_page),
-          iconSize: 20,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(),
-          style: IconButton.styleFrom(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
         ),
       ],
@@ -272,6 +292,10 @@ class HeliumPager extends StatelessWidget {
             },
           ),
         ),
+        if (trailingAction != null) ...[
+          const SizedBox(width: 16),
+          trailingAction!,
+        ],
       ],
     );
   }

@@ -5,25 +5,32 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
-import 'dart:typed_data';
+import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
+import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/feedback/info_container.dart';
+import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:heliumapp/utils/storage_helpers.dart';
+import 'package:heliumapp/utils/url_helpers.dart';
 import 'package:logging/logging.dart';
 
 final _log = Logger('presentation.settings');
@@ -52,9 +59,19 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: InfoContainer(text: 'Backup and restore your Helium data'),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: InfoContainer(
+              text: 'Backup, restore, or import data from an automated tool or shared schedule.',
+              trailing: HeliumIconButton(
+                icon: Icons.menu_book_outlined,
+                backgroundColor: context.colorScheme.onSurfaceVariant,
+                tooltip: 'Learn more',
+                onPressed: () => UrlHelpers.launchWebUrl(
+                  AppConstants.supportImportExportUrl,
+                ),
+              ),
+            ),
           ),
           _buildImportSection(context),
           const SizedBox(height: 24),
@@ -78,7 +95,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
         Text('Import', style: AppStyles.featureText(context)),
         const SizedBox(height: 8),
         Text(
-          'Import a Helium backup from a JSON file',
+          'Import a Helium file',
           style: AppStyles.standardBodyTextLight(context),
         ),
         const SizedBox(height: 16),
@@ -87,12 +104,12 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
             Expanded(
               child: Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
+                  horizontal: 12.0,
+                  vertical: 12.0,
                 ),
                 decoration: BoxDecoration(
                   color: context.colorScheme.surfaceContainer,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(10.0),
                   border: Border.all(
                     color: context.colorScheme.outline.withValues(alpha: 0.2),
                   ),
@@ -131,12 +148,11 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
               ),
             ),
             const SizedBox(width: 12),
-            IntrinsicWidth(
-              child: HeliumElevatedButton(
-                onPressed: _openFileChooser,
-                buttonText: 'Choose',
-                icon: Icons.folder_open_outlined,
-              ),
+            HeliumElevatedButton(
+              onPressed: _openFileChooser,
+              buttonText: 'Choose',
+              icon: Icons.folder_open_outlined,
+              fullWidth: false,
             ),
           ],
         ),
@@ -159,7 +175,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
         Text('Export', style: AppStyles.featureText(context)),
         const SizedBox(height: 8),
         Text(
-          'Export all data (excluding attachments) to a JSON file',
+          'Export your data to a Helium file (no attachments)',
           style: AppStyles.standardBodyTextLight(context),
         ),
         const SizedBox(height: 16),
@@ -197,54 +213,27 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
   }
 
   Future<void> _openFileChooser() async {
-    try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['json'],
-        allowMultiple: false,
-        withData: true,
-      );
+    // BasePageScreenState gates render on InfoLoaded, so this read is safe.
+    final info = (context.read<InfoBloc>().state as InfoLoaded).info;
+    final result = await HeliumStorage.pickFiles(
+      maxUploadSize: info.maxUploadSize,
+      allowMultiple: false,
+      allowedExtension: info.importFileTypes.first,
+    );
 
-      if (result != null && result.files.isNotEmpty) {
-        final file = result.files.first;
+    if (!mounted) return;
 
-        if (file.bytes == null) {
-          if (mounted) {
-            SnackBarHelper.show(
-              context,
-              'An error occurred while reading the file',
-              type: SnackType.error,
-            );
-          }
-          return;
-        }
-
-        if (file.size > 10 * 1024 * 1024) {
-          if (mounted) {
-            SnackBarHelper.show(
-              context,
-              'File size cannot exceed 10MB',
-              type: SnackType.error,
-            );
-          }
-          return;
-        }
-
-        setState(() {
-          _selectedFileName = file.name;
-          _selectedFileBytes = file.bytes;
-        });
-      }
-    } catch (e) {
-      _log.severe('Error picking file', e);
-      if (mounted) {
-        SnackBarHelper.show(
-          context,
-          'Error selecting file',
-          type: SnackType.error,
-        );
-      }
+    for (final error in result.errors) {
+      SnackBarHelper.show(context, error.userMessage, type: SnackType.error);
     }
+
+    if (result.cancelled || result.files.isEmpty) return;
+
+    final file = result.files.first;
+    setState(() {
+      _selectedFileName = file.name;
+      _selectedFileBytes = file.bytes;
+    });
   }
 
   Future<void> _importData() async {
@@ -277,21 +266,22 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
 
         if (mounted) {
           context.read<AuthBloc>().add(RefreshScheduleDataEvent());
+          unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.importComplete, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
           SnackBarHelper.show(
             context,
-            'Imported: $counts',
+            'Imported: $counts.',
             seconds: counts == 'nothing' ? 2 : 7,
             useRootMessenger: true,
           );
           widget.onNavigateRequested?.call(AppRoute.coursesScreen);
         }
       } else {
-        SnackBarHelper.show(context, 'Import failed', type: SnackType.error);
+        SnackBarHelper.show(context, 'Import failed.', type: SnackType.error);
       }
     } on DioException catch (e) {
-      _log.severe('Import failed', e);
+      _log.severe('Import failed.', e);
       if (mounted) {
-        final message = _extractErrorMessage(e) ?? 'Import failed';
+        final message = _extractErrorMessage(e) ?? 'Import failed.';
         SnackBarHelper.show(context, message, type: SnackType.error);
       }
     } finally {
@@ -364,6 +354,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       if (!mounted) return;
 
       if (response.statusCode == 200 && response.data != null) {
+        unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.exportTrigger, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
         final contentDisposition = response.headers.value(
           'content-disposition',
         );
@@ -382,22 +373,22 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
 
         if (mounted) {
           if (success) {
-            SnackBarHelper.show(context, '"$filename" downloaded');
+            SnackBarHelper.show(context, '"$filename" downloaded.');
           } else {
             SnackBarHelper.show(
               context,
-              'File not exported',
+              'Nothing exported.',
               type: SnackType.error,
             );
           }
         }
       } else {
-        SnackBarHelper.show(context, 'Export failed', type: SnackType.error);
+        SnackBarHelper.show(context, 'Export failed.', type: SnackType.error);
       }
     } on DioException catch (e) {
-      _log.severe('Export failed', e);
+      _log.severe('Export failed.', e);
       if (mounted) {
-        SnackBarHelper.show(context, 'Export failed', type: SnackType.error);
+        SnackBarHelper.show(context, 'Export failed.', type: SnackType.error);
       }
     } finally {
       if (mounted) {
@@ -423,11 +414,13 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       if (response.statusCode == 204) {
         await _dioClient.cacheService.invalidateAll();
         if (mounted) {
+          unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.exampleScheduleImport, parameters: {'category': AnalyticsCategory.onboarding.value}));
+          unawaited(AnalyticsService().setUserProperty(name: 'onboarding_complete', value: 'false'));
           context.read<AuthBloc>().add(FetchProfileEvent());
           context.read<AuthBloc>().add(RefreshScheduleDataEvent());
           SnackBarHelper.show(
             context,
-            'Example schedule imported',
+            'Example schedule re-imported.',
             useRootMessenger: true,
           );
           widget.onNavigateRequested?.call(AppRoute.coursesScreen);
@@ -435,7 +428,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       } else {
         SnackBarHelper.show(
           context,
-          'Failed to import example schedule',
+          'Failed to import example schedule.',
           type: SnackType.error,
         );
       }
@@ -444,7 +437,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       if (mounted) {
         SnackBarHelper.show(
           context,
-          'Failed to import example schedule',
+          'Failed to import example schedule.',
           type: SnackType.error,
         );
       }

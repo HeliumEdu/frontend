@@ -22,7 +22,6 @@ import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/time_zone_constants.dart';
 import 'package:logging/logging.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
 
 final _log = Logger('presentation.views');
 
@@ -41,7 +40,7 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
 
   Timer? _pollTimer;
   bool _isPolling = false;
-  int _consecutiveStatusFailures = 0;
+  final Stopwatch _setupStopwatch = Stopwatch();
 
   @override
   void initState() {
@@ -70,7 +69,7 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
       showCard: false,
       child: Column(
         children: [
-          Image.asset(AppAssets.logoImagePath, height: 120),
+          Image.asset(AppAssets.logoImagePath, height: 90.0),
 
           const SizedBox(height: 50),
 
@@ -82,7 +81,7 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
             'Getting things ready ...',
             style: AppStyles.standardBodyText(
               context,
-            ).copyWith(fontSize: 18, fontWeight: FontWeight.w500),
+            ).copyWith(fontSize: 18.0, fontWeight: FontWeight.w500),
             textAlign: TextAlign.center,
           ),
         ],
@@ -92,9 +91,10 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
 
   void _startPolling() {
     _log.info('Starting setup status polling');
+    _setupStopwatch.start();
     _checkSetupStatus();
 
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) {
+    _pollTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) {
         _pollTimer?.cancel();
         return;
@@ -104,6 +104,9 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
   }
 
   Future<void> _initializeSetupFlow() async {
+    await DioClient().clearSettings();
+    await DioClient().cacheService.clearAll();
+
     try {
       if (widget.autoDetectTimeZone) {
         await _updateDetectedTimeZone();
@@ -125,7 +128,7 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
     try {
       final tz = (await FlutterTimezone.getLocalTimezone()).identifier;
       final detectedTimeZone =
-          TimeZoneConstants.all.contains(tz) ? tz : 'Etc/UTC';
+          TimeZoneConstants.all.contains(tz) ? tz : 'UTC';
 
       await DioClient().updateSettings(
         UpdateSettingsRequestModel(timeZone: detectedTimeZone),
@@ -140,54 +143,33 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
     if (_isPolling) return;
     _isPolling = true;
 
+    if (_setupStopwatch.elapsed > const Duration(seconds: 30)) {
+      _pollTimer?.cancel();
+      _setupStopwatch.stop();
+      _log.warning('Setup polling timed out after 30 seconds');
+      await DioClient().forceLogout('Please sign in again to continue.');
+      return;
+    }
+
     try {
       _log.info('Checking setup status ...');
 
       final settings = await DioClient().fetchSettings(forceRefresh: true);
 
       if (settings != null && settings.isSetupComplete) {
-        _consecutiveStatusFailures = 0;
         _log.info('... setup complete, navigating to planner');
         _pollTimer?.cancel();
 
         if (mounted) {
           context.replace(AppRoute.plannerScreen);
         }
-      } else if (settings == null) {
-        await _handleTransientStatusFailure('Settings response was null');
       } else {
-        _consecutiveStatusFailures = 0;
         _log.info('--> Setup not yet complete, continuing to poll');
       }
     } catch (e) {
-      await _handleTransientStatusFailure(e.toString());
+      _log.warning('Error checking setup status: $e');
     } finally {
       _isPolling = false;
-    }
-  }
-
-  Future<void> _handleTransientStatusFailure(String errorMessage) async {
-    _consecutiveStatusFailures++;
-    _log.warning(
-      'Error checking setup status ($errorMessage), '
-      'failure count=$_consecutiveStatusFailures',
-    );
-
-    // After transient failures, fall back to any cached setup state so users
-    // who are already configured are not blocked on /setup.
-    if (_consecutiveStatusFailures < 2 || !mounted) return;
-
-    Sentry.metrics.count('setup.status_check.fallback_to_cache', 1);
-
-    try {
-      final cachedSettings = await DioClient().getSettings();
-      if (cachedSettings?.isSetupComplete == true && mounted) {
-        _log.info('Cached setup indicates complete, routing to planner');
-        _pollTimer?.cancel();
-        context.replace(AppRoute.plannerScreen);
-      }
-    } catch (e) {
-      _log.warning('Failed cached setup fallback check: $e');
     }
   }
 }

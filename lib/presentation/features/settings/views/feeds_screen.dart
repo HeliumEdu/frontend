@@ -16,6 +16,7 @@ import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
+import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/feedback/info_container.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/feedback/warning_container.dart';
@@ -23,6 +24,7 @@ import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
+import 'package:heliumapp/utils/url_helpers.dart';
 import 'package:share_plus/share_plus.dart';
 
 class FeedsScreen extends StatefulWidget {
@@ -42,10 +44,17 @@ class _FeedsScreenState extends State<FeedsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.only(bottom: 12),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
           child: InfoContainer(
-            text: "Feeds allow you to take Helium's calendars elsewhere",
+            text: "Feeds allow you to take Helium's calendars elsewhere.",
+            trailing: HeliumIconButton(
+              icon: Icons.menu_book_outlined,
+              backgroundColor: context.colorScheme.onSurfaceVariant,
+              tooltip: 'Learn more',
+              onPressed: () =>
+                  UrlHelpers.launchWebUrl(AppConstants.supportFeedsUrl),
+            ),
           ),
         ),
         BlocBuilder<AuthBloc, AuthState>(
@@ -98,10 +107,10 @@ class _FeedsScreenState extends State<FeedsScreen> {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12.0),
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(12.0),
                   ),
                   child: Icon(
                     icon,
@@ -134,12 +143,12 @@ class _FeedsScreenState extends State<FeedsScreen> {
                     Expanded(
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
+                          horizontal: 12.0,
+                          vertical: 12.0,
                         ),
                         decoration: BoxDecoration(
                           color: context.colorScheme.surfaceContainer,
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(10.0),
                           border: Border.all(
                             color: context.colorScheme.outline.withValues(
                               alpha: 0.2,
@@ -165,7 +174,7 @@ class _FeedsScreenState extends State<FeedsScreen> {
                             Clipboard.setData(ClipboardData(text: url));
                             SnackBarHelper.show(
                               context,
-                              '$label feed URL copied',
+                              '$label feed URL copied.',
                             );
                           },
                           icon: Icons.copy,
@@ -178,19 +187,26 @@ class _FeedsScreenState extends State<FeedsScreen> {
                         builder: (buttonContext) => AspectRatio(
                           aspectRatio: 1,
                           child: IconButton(
-                            onPressed: () {
+                            onPressed: () async {
                               final box =
                                   buttonContext.findRenderObject() as RenderBox?;
                               final sharePositionOrigin = box != null
                                   ? box.localToGlobal(Offset.zero) & box.size
                                   : null;
 
-                              SharePlus.instance.share(
-                                ShareParams(
-                                  text: url,
-                                  sharePositionOrigin: sharePositionOrigin,
-                                ),
-                              );
+                              try {
+                                await SharePlus.instance.share(
+                                  ShareParams(
+                                    text: url,
+                                    sharePositionOrigin: sharePositionOrigin,
+                                  ),
+                                );
+                              } on PlatformException {
+                                final context = rootScaffoldMessengerKey.currentContext;
+                                if (context != null && context.mounted) {
+                                  SnackBarHelper.show(context, 'Failed to share link.', type: SnackType.error);
+                                }
+                              }
                             },
                             icon: Icon(Icons.share_outlined, color: color),
                             style: IconButton.styleFrom(
@@ -216,11 +232,11 @@ class _FeedsScreenState extends State<FeedsScreen> {
         child: Column(
           children: [
             Container(
-              width: 80,
-              height: 80,
+              width: 80.0,
+              height: 80.0,
               decoration: BoxDecoration(
                 color: context.colorScheme.error.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(16.0),
               ),
               child: Icon(
                 Icons.block_rounded,
@@ -274,7 +290,7 @@ class _FeedsScreenState extends State<FeedsScreen> {
             content: SizedBox(
               width: Responsive.getDialogWidth(context),
               child: Text(
-                'Disabling feeds will break any existing integrations. Enabling again later will generated new URLs, and will not re-establish these connections. This action cannot be undone.',
+                'Disabling Feeds will break any existing integrations. Enabling again later will generate new URLs, and will not re-establish these connections. This action cannot be undone.',
                 style: AppStyles.standardBodyText(context),
               ),
             ),
@@ -330,15 +346,6 @@ class _FeedsScreenState extends State<FeedsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          HeliumElevatedButton(
-            icon: Icons.link_off,
-            buttonText: 'Disable All',
-            onPressed: () => _showDisableFeedsDialog(context),
-            backgroundColor: context.colorScheme.error,
-          ),
-
-          const SizedBox(height: 12),
-
           const WarningContainer(
             text:
                 'Keep private feed URLs secret. Disabling and re-enabling a feed will regenerate its URL.',
@@ -370,6 +377,17 @@ class _FeedsScreenState extends State<FeedsScreen> {
             url: eventsUrl,
             label: 'Events',
           ),
+
+          const Divider(height: 24),
+
+          HeliumElevatedButton(
+            icon: Icons.link_off,
+            buttonText: 'Disable All',
+            onPressed: () => _showDisableFeedsDialog(context),
+            backgroundColor: context.colorScheme.error,
+          ),
+
+          const SizedBox(height: 12),
         ],
       ),
     );

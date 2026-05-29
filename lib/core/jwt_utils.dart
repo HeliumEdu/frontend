@@ -47,14 +47,4 @@ class JwtUtils {
     }
     return null;
   }
-
-  static bool isAccessTokenExpired(String accessToken) {
-    final payload = decodePayload(accessToken);
-    if (payload != null && payload.containsKey('exp')) {
-      final exp = payload['exp'] as int;
-      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      return now >= exp;
-    }
-    return true;
-  }
 }

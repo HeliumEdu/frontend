@@ -3,13 +3,15 @@ name: "Refresh Lockfiles"
 run-name: "Refresh Lockfiles"
 
 on:
+  push:
+    branches: [ develop ]
   workflow_call:
     inputs:
       ref:
         description: 'Branch to check out and push lockfile updates to'
         required: false
         type: string
-        default: 'main'
+        default: ''
       pod_update:
         description: 'Run pod update instead of pod install (use for dependency bumps)'
         required: false
@@ -28,9 +30,13 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: refresh-lockfiles-${{ inputs.ref || github.ref_name }}
+
 jobs:
   refresh-lockfiles:
     name: Refresh Lockfiles
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, 'Refresh lockfiles')
 
     runs-on: macos-latest
 
@@ -42,13 +48,14 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.HELIUM_BOT_APP_ID }}
+          client-id: ${{ secrets.HELIUM_BOT_APP_ID }}
           private-key: ${{ secrets.HELIUM_BOT_PRIVATE_KEY }}
+          skip-token-revoke: true
 
       - uses: actions/checkout@v6
         with:
           token: ${{ steps.app-token.outputs.token }}
-          ref: ${{ inputs.ref || 'main' }}
+          ref: ${{ inputs.ref || github.ref_name }}
 
       - name: Read Flutter version
         id: flutter-version
@@ -107,5 +114,5 @@ jobs:
 
           COMMIT_MSG="${{ inputs.skip_ci && '[skip ci] ' || '' }}Refresh lockfiles"
           git commit -m "$COMMIT_MSG"
-          git push origin "HEAD:refs/heads/${{ inputs.ref || 'main' }}"
+          git push origin "HEAD:refs/heads/${{ inputs.ref || github.ref_name }}"
           echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

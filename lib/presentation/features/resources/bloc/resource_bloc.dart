@@ -38,6 +38,9 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
     on<CreateResourceEvent>(_onCreateResource);
     on<UpdateResourceEvent>(_onUpdateResource);
     on<DeleteResourceEvent>(_onDeleteResource);
+    on<ResetResourcesEvent>(
+      (event, emit) => emit(ResourcesInitial(origin: EventOrigin.bloc)),
+    );
   }
 
   Future<void> _onFetchResourcesScreenData(
@@ -47,10 +50,10 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
     emit(ResourcesLoading(origin: event.origin));
     try {
       final results = await Future.wait([
-        resourceRepository.getResourceGroups(),
-        resourceRepository.getResources(),
-        courseRepository.getCourses(),
-        noteRepository.getNotes(linkedEntityType: 'resource', includeContent: true),
+        resourceRepository.getResourceGroups(forceRefresh: event.forceRefresh),
+        resourceRepository.getResources(forceRefresh: event.forceRefresh),
+        courseRepository.getCourses(forceRefresh: event.forceRefresh),
+        noteRepository.getNotes(linkedEntityType: 'resource', includeContent: true, forceRefresh: event.forceRefresh),
       ]);
       final resourceGroups = results[0] as List<ResourceGroupModel>;
       final resources = results[1] as List<ResourceModel>;
@@ -71,7 +74,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -122,7 +125,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -149,7 +152,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -177,7 +180,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -199,7 +202,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -222,7 +225,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -245,7 +248,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -272,7 +275,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -300,7 +303,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -323,7 +326,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }

@@ -5,7 +5,11 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
+import 'package:heliumapp/config/analytics_event.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/helium_exception.dart';
@@ -25,6 +29,7 @@ abstract class NoteRemoteDataSource extends BaseDataSource {
     int? resourceId,
     DateTime? updatedAtGte,
     bool includeContent = false,
+    bool shownOnCalendar = false,
     bool forceRefresh = false,
   });
 
@@ -56,6 +61,7 @@ class NoteRemoteDataSourceImpl extends NoteRemoteDataSource {
     int? resourceId,
     DateTime? updatedAtGte,
     bool includeContent = false,
+    bool shownOnCalendar = false,
     bool forceRefresh = false,
   }) async {
     try {
@@ -73,6 +79,7 @@ class NoteRemoteDataSourceImpl extends NoteRemoteDataSource {
         queryParameters['updated_at__gte'] = updatedAtGte.toIso8601String();
       }
       if (includeContent) queryParameters['include_content'] = 'true';
+      if (shownOnCalendar) queryParameters['shown_on_calendar'] = 'true';
 
       final response = await dioClient.dio.get(
         ApiUrl.plannerNotesListUrl,
@@ -90,13 +97,13 @@ class NoteRemoteDataSourceImpl extends NoteRemoteDataSource {
           return notes;
         } else {
           throw ServerException(
-            message: 'Invalid response format',
+            message: 'Invalid response format.',
             code: '200',
           );
         }
       } else {
         throw ServerException(
-          message: 'Failed to fetch notes: ${response.statusCode}',
+          message: 'Failed to fetch notes: ${response.statusCode}.',
           code: response.statusCode.toString(),
         );
       }
@@ -104,7 +111,7 @@ class NoteRemoteDataSourceImpl extends NoteRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -127,14 +134,14 @@ class NoteRemoteDataSourceImpl extends NoteRemoteDataSource {
         return NoteModel.fromJson(response.data);
       } else {
         throw ServerException(
-          message: 'Failed to fetch note: ${response.statusCode}',
+          message: 'Failed to fetch note: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -151,17 +158,18 @@ class NoteRemoteDataSourceImpl extends NoteRemoteDataSource {
         final note = NoteModel.fromJson(response.data);
         _log.info('... Note ${note.id} created');
         await dioClient.cacheService.invalidateAll();
+        unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.noteCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
         return note;
       } else {
         throw ServerException(
-          message: 'Failed to create note: ${response.statusCode}',
+          message: 'Failed to create note: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -188,14 +196,14 @@ class NoteRemoteDataSourceImpl extends NoteRemoteDataSource {
         return null;
       } else {
         throw ServerException(
-          message: 'Failed to update note: ${response.statusCode}',
+          message: 'Failed to update note: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -212,14 +220,14 @@ class NoteRemoteDataSourceImpl extends NoteRemoteDataSource {
         await dioClient.cacheService.invalidateAll();
       } else {
         throw ServerException(
-          message: 'Failed to delete note: ${response.statusCode}',
+          message: 'Failed to delete note: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 }

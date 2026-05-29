@@ -37,6 +37,7 @@ Map<String, dynamic> givenCourseGroupJson({
   double? averageGrade,
   int? numDays = 112,
   int? numDaysCompleted = 50,
+  String exceptions = '',
 }) {
   return {
     'id': id,
@@ -47,6 +48,7 @@ Map<String, dynamic> givenCourseGroupJson({
     'average_grade': averageGrade,
     'num_days': numDays,
     'num_days_completed': numDaysCompleted,
+    'exceptions': exceptions,
   };
 }
 
@@ -154,6 +156,7 @@ Map<String, dynamic> givenCourseJson({
   String teacherEmail = 'smith@university.edu',
   double? currentGrade = 85.5,
   List<Map<String, dynamic>>? schedules,
+  String exceptions = '',
 }) {
   return {
     'id': id,
@@ -170,6 +173,7 @@ Map<String, dynamic> givenCourseJson({
     'teacher_email': teacherEmail,
     'current_grade': currentGrade,
     'schedules': schedules ?? [givenCourseScheduleJson(course: id)],
+    'exceptions': exceptions,
   };
 }
 
@@ -185,7 +189,7 @@ void verifyCourseMatchesJson(CourseModel course, Map<String, dynamic> json) {
     HeliumColors.colorToHex(course.color).toLowerCase(),
     equals((json['color'] as String).toLowerCase()),
   );
-  expect(course.website, equals(json['website']));
+  expect(course.website?.toString(), equals(json['website']));
   expect(course.isOnline, equals(json['is_online']));
   expect(course.courseGroup, equals(json['course_group']));
   expect(course.teacherName, equals(json['teacher_name']));
@@ -389,7 +393,7 @@ void verifyEventMatchesJson(EventModel event, Map<String, dynamic> json) {
   expect(event.start, equals(DateTime.parse(json['start'] as String)));
   expect(event.end, equals(DateTime.parse(json['end'] as String)));
   expect(event.priority, equals(json['priority']));
-  expect(event.url, equals(json['url']));
+  expect(event.url?.toString(), equals(json['url']));
   expect(event.comments, equals(json['comments']));
   expect(event.ownerId, equals(json['owner_id']));
 
@@ -535,7 +539,7 @@ void verifyResourceMatchesJson(
   expect(resource.status, equals(json['status']));
   expect(resource.condition, equals(json['condition']));
   expect(resource.details, equals(json['details']));
-  expect(resource.website, equals(json['website']));
+  expect(resource.website?.toString(), equals(json['website']));
   expect(resource.price, equals(json['price']));
   expect(resource.resourceGroup, equals(json['material_group']));
   expect(resource.courses, equals(json['courses']));
@@ -550,7 +554,7 @@ Map<String, dynamic> givenGradeCourseGroupJson({
   int id = 1,
   String title = '🍂 Fall 2025',
   double overallGrade = 88.5,
-  List<List<dynamic>>? gradePoints,
+  List<Map<String, dynamic>>? homeworkSeries,
   List<Map<String, dynamic>>? courses,
   int numHomework = 20,
   int numHomeworkCompleted = 15,
@@ -560,7 +564,7 @@ Map<String, dynamic> givenGradeCourseGroupJson({
     'id': id,
     'title': title,
     'overall_grade': overallGrade,
-    'grade_points': gradePoints ?? [],
+    'homework_series': homeworkSeries ?? [],
     'courses': courses ?? [],
     'num_homework': numHomework,
     'num_homework_completed': numHomeworkCompleted,

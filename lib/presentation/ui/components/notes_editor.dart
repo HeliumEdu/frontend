@@ -6,6 +6,7 @@
 // For details regarding the license, please refer to the LICENSE file.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/presentation/ui/dialogs/color_picker_dialog.dart';
@@ -52,7 +53,7 @@ class NotesEditor extends StatefulWidget {
 
     Color initial = Colors.black;
     if (stored != null) {
-      // Quill stores as #AARRGGBB — strip # and parse
+      // Quill stores as #AARRGGBB; strip # and parse
       final hex = stored.startsWith('#') ? stored.substring(1) : stored;
       final padded = hex.length == 6 ? 'ff$hex' : hex;
       initial = Color(int.tryParse(padded, radix: 16) ?? 0xFF000000);
@@ -122,6 +123,8 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
 
   void _scrollToEditor() {
     if (!mounted) return;
+    // Defer scroll until after the keyboard-triggered layout pass so the
+    // editor's final position is known before calling ensureVisible
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final ctx = _editorKey.currentContext;
@@ -152,7 +155,7 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final useCompact = Responsive.useCompactLayout(context);
+    final isCompact = Responsive.useCompactLayout(context);
 
     return Column(
       key: _editorKey,
@@ -167,15 +170,12 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
                 onPressed: widget.onOpenInNotes,
                 icon: Icon(
                   Icons.library_books,
-                  size: 16,
+                  size: 16.0,
                   color: context.colorScheme.primary,
                 ),
                 label: Text(
                   'Open in Notebook',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: context.colorScheme.primary,
-                  ),
+                  style: AppStyles.smallSecondaryText(context).copyWith(color: context.colorScheme.primary),
                 ),
               ),
           ],
@@ -187,10 +187,10 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
             border: Border.all(
               color: context.colorScheme.outline.withValues(alpha: 0.2),
             ),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(8.0),
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(8.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -200,11 +200,12 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
                     controller: widget.controller,
                   config: QuillSimpleToolbarConfig(
                     toolbarRunSpacing: 0,
-                    showFontFamily: !useCompact,
-                    showDividers: !useCompact,
-                    showStrikeThrough: !useCompact,
-                    showRedo: !useCompact,
-                    showQuote: !useCompact,
+                    showFontFamily: !isCompact,
+                    showDividers: !isCompact,
+                    showStrikeThrough: !isCompact,
+                    showRedo: !isCompact,
+                    showQuote: !isCompact,
+                    showUnderLineButton: !isCompact,
                     showFontSize: false,
                     showSuperscript: false,
                     showSubscript: false,
@@ -213,16 +214,16 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
                     showCodeBlock: false,
                     showDirection: false,
                     showSearchButton: false,
-                    showClearFormat: !useCompact,
+                    showClearFormat: !isCompact,
                     showBackgroundColorButton: false,
-                    showColorButton: !useCompact,
-                    showIndent: !useCompact,
+                    showColorButton: !isCompact,
+                    showIndent: !isCompact,
                     buttonOptions: QuillSimpleToolbarButtonOptions(
                       base: QuillToolbarBaseButtonOptions(
                         iconTheme: QuillIconTheme(
                           iconButtonSelectedData: IconButtonData(
                             style: ButtonStyle(
-                              tapTargetSize: useCompact
+                              tapTargetSize: isCompact
                                   ? MaterialTapTargetSize.shrinkWrap
                                   : null,
                               backgroundColor: WidgetStatePropertyAll(
@@ -240,7 +241,7 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
                           ),
                           iconButtonUnselectedData: IconButtonData(
                             color: context.colorScheme.onSurface,
-                            style: useCompact
+                            style: isCompact
                                 ? const ButtonStyle(
                                     tapTargetSize:
                                         MaterialTapTargetSize.shrinkWrap,
@@ -260,16 +261,22 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
                 const Divider(height: 1),
                 ConstrainedBox(
                   constraints: const BoxConstraints(
-                    minHeight: 125,
-                    maxHeight: 300,
+                    minHeight: 125.0,
+                    maxHeight: 300.0,
                   ),
                   child: QuillEditor.basic(
                     controller: widget.controller,
                     focusNode: widget.focusNode,
                     config: QuillEditorConfig(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(12.0),
                       autoFocus: false,
                       customStyles: NotesEditor.buildDefaultStyles(context),
+                      customShortcuts: const <ShortcutActivator, Intent>{
+                        SingleActivator(LogicalKeyboardKey.keyF, control: true):
+                            DoNothingIntent(),
+                        SingleActivator(LogicalKeyboardKey.keyF, meta: true):
+                            DoNothingIntent(),
+                      },
                     ),
                   ),
                 ),

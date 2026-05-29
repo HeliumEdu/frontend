@@ -8,6 +8,7 @@
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -22,7 +23,9 @@ import 'package:heliumapp/presentation/features/auth/controllers/credentials_for
 import 'package:heliumapp/presentation/features/auth/controllers/signup_form_controller.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
+import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
+import 'package:heliumapp/presentation/ui/components/helium_password_field.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/layout/responsive_center_card.dart';
 import 'package:heliumapp/presentation/ui/components/searchable_dropdown.dart';
@@ -31,9 +34,11 @@ import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/time_zone_constants.dart';
 import 'package:sign_in_button/sign_in_button.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:heliumapp/utils/url_helpers.dart';
 
 class SignupScreen extends StatefulWidget {
+  static const String signUpButtonKey = 'signup_sign_up_button';
+
   const SignupScreen({super.key});
 
   @override
@@ -41,6 +46,9 @@ class SignupScreen extends StatefulWidget {
 }
 
 class _SignupScreenState extends BasePageScreenState<SignupScreen> {
+  static const _oauthButtonWidth = 250.0;
+  static const _oauthButtonHeight = 40.0;
+
   @override
   String get screenTitle => 'Create an Account';
 
@@ -48,11 +56,19 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
   bool get isAuthenticatedScreen => false;
 
   final SignupFormController _formController = SignupFormController();
-  bool isOAuthLoading = false;
+  bool _isOAuthLoading = false;
+
+  late final TapGestureRecognizer _termsRecognizer;
+  late final TapGestureRecognizer _privacyRecognizer;
 
   @override
   void initState() {
     super.initState();
+
+    _termsRecognizer = TapGestureRecognizer()
+      ..onTap = () => UrlHelpers.launchWebUrl(AppConstants.termsUrl);
+    _privacyRecognizer = TapGestureRecognizer()
+      ..onTap = () => UrlHelpers.launchWebUrl(AppConstants.privacyUrl);
 
     _initializeForm();
 
@@ -61,13 +77,10 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
     });
   }
 
-  Future<void> _initializeForm() async {
-    await _formController.initializeTimeZones();
-    if (mounted) setState(() {});
-  }
-
   @override
   void dispose() {
+    _termsRecognizer.dispose();
+    _privacyRecognizer.dispose();
     _formController.dispose();
 
     super.dispose();
@@ -79,9 +92,9 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
       BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
           if (state is AuthLoggedIn) {
-            final wasOAuthFlow = isOAuthLoading;
+            final wasOAuthFlow = _isOAuthLoading;
             setState(() {
-              isOAuthLoading = false;
+              _isOAuthLoading = false;
               isSubmitting = true;
             });
 
@@ -93,9 +106,12 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
               seconds: 3,
             );
 
-            // Check if account setup is complete
+            // Check if account setup is complete. Default to false for OAuth
+            // (new users won't have the pref yet, and the setup screen handles
+            // the already-complete case by redirecting immediately).
             final isSetupComplete =
-                PrefService().getBool('is_setup_complete') ?? true;
+                PrefService().getBool(SettingsPrefKey.isSetupComplete.key)
+                    ?? !wasOAuthFlow;
 
             if (!isSetupComplete) {
               if (wasOAuthFlow) {
@@ -120,7 +136,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
             if (email == null || email.isEmpty) {
               showSnackBar(
                 context,
-                'Registration succeeded, but we could not load your email. Please log in to continue.',
+                'Registration succeeded, but we could not load your email. Please sign in to continue.',
                 type: SnackType.error,
                 seconds: 6,
               );
@@ -138,7 +154,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
           if (state is! AuthLoading && state is! AuthLoggedIn) {
             setState(() {
               isSubmitting = false;
-              isOAuthLoading = false;
+              _isOAuthLoading = false;
             });
           }
         },
@@ -210,55 +226,24 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
               ),
               const SizedBox(height: 12),
 
-              LabelAndTextFormField(
+              HeliumPasswordField(
                 key: const Key(CredentialsFormController.passwordField),
                 hintText: 'Password',
-                prefixIcon: Icons.lock_outline,
                 controller: _formController.passwordController,
                 validator: BasicFormController.validatePassword,
                 onFieldSubmitted: (value) => _onSubmit(),
-                obscureText: !_formController.isPasswordVisible,
                 autofillHints: const [AutofillHints.newPassword],
-                suffixIcon: IconButton(
-                  onPressed: () {
-                    setState(() {
-                      _formController.isPasswordVisible =
-                          !_formController.isPasswordVisible;
-                    });
-                  },
-                  icon: Icon(
-                    _formController.isPasswordVisible
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    color: context.colorScheme.onSurface,
-                  ),
-                ),
               ),
               const SizedBox(height: 12),
 
-              LabelAndTextFormField(
+              HeliumPasswordField(
                 key: const Key(SignupFormController.confirmPasswordField),
                 hintText: 'Confirm password',
                 prefixIcon: Icons.repeat,
                 controller: _formController.confirmPasswordController,
                 validator: _formController.validateConfirmPassword,
                 onFieldSubmitted: (value) => _onSubmit(),
-                obscureText: !_formController.isConfirmPasswordVisible,
                 autofillHints: const [AutofillHints.newPassword],
-                suffixIcon: IconButton(
-                  onPressed: () {
-                    setState(() {
-                      _formController.isConfirmPasswordVisible =
-                          !_formController.isConfirmPasswordVisible;
-                    });
-                  },
-                  icon: Icon(
-                    _formController.isConfirmPasswordVisible
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    color: context.colorScheme.onSurface,
-                  ),
-                ),
               ),
               const SizedBox(height: 12),
 
@@ -267,7 +252,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
                 initialValue: TimeZoneConstants.items.firstWhere(
                   (tz) => tz.value == _formController.selectedTimeZone,
                   orElse: () => TimeZoneConstants.items.firstWhere(
-                    (tz) => tz.value == 'Etc/UTC',
+                    (tz) => tz.value == 'UTC',
                   ),
                 ),
                 items: TimeZoneConstants.items,
@@ -282,43 +267,29 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: CheckboxListTile(
+                    child: HeliumCheckboxListTile(
                       title: RichText(
                         text: TextSpan(
                           text: "I agree to Helium's ",
                           style: AppStyles.formText(context),
                           children: [
-                            WidgetSpan(
-                              child: GestureDetector(
-                                onTap: () => launchUrl(
-                                  Uri.parse('https://www.heliumedu.com/terms'),
-                                ),
-                                child: Text(
-                                  'Terms of Service',
-                                  style: AppStyles.formText(context).copyWith(
-                                    color: context.colorScheme.primary,
-                                  ),
-                                ),
+                            TextSpan(
+                              text: 'Terms of Service',
+                              style: AppStyles.formText(context).copyWith(
+                                color: context.colorScheme.primary,
                               ),
+                              recognizer: _termsRecognizer,
                             ),
                             TextSpan(
                               text: ' and ',
                               style: AppStyles.formText(context),
                             ),
-                            WidgetSpan(
-                              child: GestureDetector(
-                                onTap: () => launchUrl(
-                                  Uri.parse(
-                                    'https://www.heliumedu.com/privacy',
-                                  ),
-                                ),
-                                child: Text(
-                                  'Privacy Policy',
-                                  style: AppStyles.formText(context).copyWith(
-                                    color: context.colorScheme.primary,
-                                  ),
-                                ),
+                            TextSpan(
+                              text: 'Privacy Policy',
+                              style: AppStyles.formText(context).copyWith(
+                                color: context.colorScheme.primary,
                               ),
+                              recognizer: _privacyRecognizer,
                             ),
                           ],
                         ),
@@ -341,11 +312,15 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
 
               BlocBuilder<AuthBloc, AuthState>(
                 builder: (context, state) {
-                  return HeliumElevatedButton(
-                    buttonText: 'Sign Up',
-                    isLoading: isSubmitting,
-                    enabled: !isOAuthLoading,
-                    onPressed: _onSubmit,
+                  return SizedBox(
+                    width: _oauthButtonWidth,
+                    child: HeliumElevatedButton(
+                      key: const Key(SignupScreen.signUpButtonKey),
+                      buttonText: 'Sign Up',
+                      isLoading: isSubmitting,
+                      enabled: !_isOAuthLoading,
+                      onPressed: _onSubmit,
+                    ),
                   );
                 },
               ),
@@ -373,17 +348,17 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
               const SizedBox(height: 25),
 
               SizedBox(
-                width: 250,
-                height: 40,
+                width: _oauthButtonWidth,
+                height: _oauthButtonHeight,
                 child: IgnorePointer(
-                  ignoring: isOAuthLoading || isSubmitting,
+                  ignoring: _isOAuthLoading || isSubmitting,
                   child: Opacity(
-                    opacity: isOAuthLoading || isSubmitting ? 0.5 : 1.0,
+                    opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
                     child: SignInButton(
                       Buttons.google,
                       onPressed: () {
                         setState(() {
-                          isOAuthLoading = true;
+                          _isOAuthLoading = true;
                         });
                         context.read<AuthBloc>().add(GoogleLoginEvent());
                       },
@@ -397,17 +372,17 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
               if (kIsWeb || !Platform.isAndroid) ...[
                 const SizedBox(height: 12),
                 SizedBox(
-                  width: 250,
-                  height: 40,
+                  width: _oauthButtonWidth,
+                  height: _oauthButtonHeight,
                   child: IgnorePointer(
-                    ignoring: isOAuthLoading || isSubmitting,
+                    ignoring: _isOAuthLoading || isSubmitting,
                     child: Opacity(
-                      opacity: isOAuthLoading || isSubmitting ? 0.5 : 1.0,
+                      opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
                       child: SignInButton(
                         Buttons.apple,
                         onPressed: () {
                           setState(() {
-                            isOAuthLoading = true;
+                            _isOAuthLoading = true;
                           });
                           context.read<AuthBloc>().add(AppleLoginEvent());
                         },
@@ -418,6 +393,28 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
                 ),
               ],
 
+              const SizedBox(height: 12),
+              SizedBox(
+                width: _oauthButtonWidth,
+                height: _oauthButtonHeight,
+                child: IgnorePointer(
+                  ignoring: _isOAuthLoading || isSubmitting,
+                  child: Opacity(
+                    opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
+                    child: SignInButton(
+                      Buttons.microsoft,
+                      onPressed: () {
+                        setState(() {
+                          _isOAuthLoading = true;
+                        });
+                        context.read<AuthBloc>().add(MicrosoftLoginEvent());
+                      },
+                      text: 'Sign up with Microsoft',
+                    ),
+                  ),
+                ),
+              ),
+
               const SizedBox(height: 25),
 
               Row(
@@ -425,7 +422,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
                 children: [
                   TextButton(
                     onPressed: () {
-                      context.go(AppRoute.loginScreen);
+                      context.go(AppRoute.signinScreen);
                     },
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -442,7 +439,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          'Back to login',
+                          'Back to sign in',
                           style: AppStyles.buttonText(
                             context,
                           ).copyWith(color: context.colorScheme.primary),
@@ -459,12 +456,17 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
     );
   }
 
+  Future<void> _initializeForm() async {
+    await _formController.initializeTimeZones();
+    if (mounted) setState(() {});
+  }
+
   void _onSubmit() {
     if (_formController.formKey.currentState!.validate()) {
       if (!_formController.agreeToTerms) {
         showSnackBar(
           context,
-          'You must agree to Terms of Service and Privacy Policy',
+          'You must agree to the Terms of Service and Privacy Policy.',
           type: SnackType.error,
           seconds: 4,
         );
@@ -475,7 +477,6 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
         isSubmitting = true;
       });
 
-      // Dispatch register event
       context.read<AuthBloc>().add(
         RegisterEvent(
           email: _formController.emailController.text.trim(),

@@ -16,7 +16,9 @@ import 'package:heliumapp/data/models/planner/course_schedule_event_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/external_calendar_event_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
+import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
 import 'package:heliumapp/data/sources/planner_item_data_source.dart';
+import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:heliumapp/domain/repositories/course_schedule_event_repository.dart';
 import 'package:heliumapp/domain/repositories/event_repository.dart';
 import 'package:heliumapp/domain/repositories/external_calendar_repository.dart';
@@ -235,12 +237,10 @@ void main() {
         dataSource.appointments!.insert(0, allDayHomework);
 
         final endTime = dataSource.getEndTime(0);
-        // Time is converted to user's timezone, then 1 day subtracted
-        final expectedBase = tz.TZDateTime.from(
-          DateTime.parse('2025-01-15T00:00:00Z'),
-          userSettings.timeZone,
-        );
-        expect(endTime, expectedBase);
+        // All-day uses UTC date anchored to midnight in user's timezone,
+        // then subtracts 1 day for SfCalendar's exclusive end convention.
+        final expected = tz.TZDateTime(userSettings.timeZone, 2025, 1, 15);
+        expect(endTime, expected);
       });
 
       test('isAllDay returns correct value', () {
@@ -907,34 +907,6 @@ void main() {
         dataSource.addPlannerItem(homework);
       });
 
-      test('setTimeOverride stores override', () {
-        dataSource.setTimeOverride(
-          1,
-          '2025-01-16T14:00:00Z',
-          '2025-01-16T15:00:00Z',
-        );
-
-        final override = dataSource.getTimeOverride(1);
-        expect(override, isNotNull);
-        expect(override!.start, '2025-01-16T14:00:00Z');
-        expect(override.end, '2025-01-16T15:00:00Z');
-      });
-
-      test('getTimeOverride returns null when no override', () {
-        expect(dataSource.getTimeOverride(999), isNull);
-      });
-
-      test('clearTimeOverride removes override', () {
-        dataSource.setTimeOverride(
-          1,
-          '2025-01-16T14:00:00Z',
-          '2025-01-16T15:00:00Z',
-        );
-        dataSource.clearTimeOverride(1);
-
-        expect(dataSource.getTimeOverride(1), isNull);
-      });
-
       test('getStartTime uses override when present', () {
         dataSource.setTimeOverride(
           1,
@@ -942,16 +914,14 @@ void main() {
           '2025-01-20T10:00:00Z',
         );
 
-        final startTime = dataSource.getStartTime(0);
-        // Start time: override converted to user timezone - 103 seconds
-        final expectedBase = tz.TZDateTime.from(
+        // getStartTime subtracts a sort-order adjustment (priority 0, position 0
+        // → 103 s) so SfCalendar sees distinct times that encode our sort order.
+        final adjustment = Sort.getTimedEventStartTimeAdjustmentSeconds(0, 0);
+        final expected = tz.TZDateTime.from(
           DateTime.parse('2025-01-20T09:00:00Z'),
           userSettings.timeZone,
-        );
-        expect(
-          startTime,
-          expectedBase.subtract(const Duration(seconds: 103)),
-        );
+        ).subtract(Duration(seconds: adjustment));
+        expect(dataSource.getStartTime(0), expected);
       });
 
       test('getEndTime uses override when present', () {
@@ -961,16 +931,14 @@ void main() {
           '2025-01-20T10:00:00Z',
         );
 
-        final endTime = dataSource.getEndTime(0);
-        // End time: override converted to user timezone - 103 seconds
-        final expectedBase = tz.TZDateTime.from(
+        // getEndTime applies the same adjustment as getStartTime so the visual
+        // duration is preserved.
+        final adjustment = Sort.getTimedEventStartTimeAdjustmentSeconds(0, 0);
+        final expected = tz.TZDateTime.from(
           DateTime.parse('2025-01-20T10:00:00Z'),
           userSettings.timeZone,
-        );
-        expect(
-          endTime,
-          expectedBase.subtract(const Duration(seconds: 103)),
-        );
+        ).subtract(Duration(seconds: adjustment));
+        expect(dataSource.getEndTime(0), expected);
       });
 
       test('updatePlannerItem clears time override', () {
@@ -979,116 +947,122 @@ void main() {
           '2025-01-20T09:00:00Z',
           '2025-01-20T10:00:00Z',
         );
-        expect(dataSource.getTimeOverride(1), isNotNull);
 
         final updated = _createHomeworkModel(
           id: 1,
-          start: DateTime.parse('2025-01-20T09:00:00Z'),
-          end: DateTime.parse('2025-01-20T10:00:00Z'),
+          start: DateTime.parse('2025-01-16T14:00:00Z'),
+          end: DateTime.parse('2025-01-16T15:00:00Z'),
         );
         dataSource.updatePlannerItem(updated);
 
-        expect(dataSource.getTimeOverride(1), isNull);
-      });
-
-      test('time override works for EventModel', () {
-        final event = _createEventModel(
-          id: 2,
-          start: DateTime.parse('2025-01-15T14:00:00Z'),
-          end: DateTime.parse('2025-01-15T15:00:00Z'),
+        // After the override is cleared, getStartTime returns the model's real
+        // start minus the sort-order adjustment (priority 0, position 0 → 103 s).
+        final adjustment = Sort.getTimedEventStartTimeAdjustmentSeconds(0, 0);
+        final expected = tz.TZDateTime.from(
+          DateTime.parse('2025-01-16T14:00:00Z'),
+          userSettings.timeZone,
+        ).subtract(Duration(seconds: adjustment));
+        final index = dataSource.appointments!.indexWhere(
+          (a) => (a as PlannerItemBaseModel).id == 1,
         );
-        dataSource.addPlannerItem(event);
-
-        dataSource.setTimeOverride(
-          2,
-          '2025-01-18T16:00:00Z',
-          '2025-01-18T17:00:00Z',
-        );
-
-        final override = dataSource.getTimeOverride(2);
-        expect(override, isNotNull);
-        expect(override!.start, '2025-01-18T16:00:00Z');
+        expect(dataSource.getStartTime(index), expected);
       });
     });
 
-    group('priority-based time adjustments', () {
-      test('homework gets 103 seconds subtracted from start time', () {
+    group('getStartTime sort encoding', () {
+      test('homework sorts before courseSchedule at the same start time', () {
+        final schedule = _createCourseScheduleEventModel(id: 1);
         final homework = _createHomeworkModel(
-          id: 1,
+          id: 2,
           start: DateTime.parse('2025-01-15T10:00:00Z'),
           end: DateTime.parse('2025-01-15T11:00:00Z'),
         );
+        dataSource.addPlannerItem(schedule);
         dataSource.addPlannerItem(homework);
 
-        final startTime = dataSource.getStartTime(0);
-        // Homework: (3-0) + (100-0) = 103 seconds
-        // Time is converted to user's timezone before adjustment
-        final expectedBase = tz.TZDateTime.from(
-          DateTime.parse('2025-01-15T10:00:00Z'),
-          userSettings.timeZone,
+        final hwIndex = dataSource.appointments!.indexWhere(
+          (a) => (a as PlannerItemBaseModel).id == 2,
         );
+        final schedIndex = dataSource.appointments!.indexWhere(
+          (a) => (a as PlannerItemBaseModel).id == 1,
+        );
+
         expect(
-          startTime,
-          expectedBase.subtract(const Duration(seconds: 103)),
+          dataSource.getStartTime(hwIndex).isBefore(
+            dataSource.getStartTime(schedIndex),
+          ),
+          isTrue,
+          reason: 'homework (priority 0) must sort before courseSchedule (priority 1)',
         );
       });
 
-      test('course schedule gets 102 seconds subtracted from start time', () {
-        final schedule = _createCourseScheduleEventModel(id: 1);
-        dataSource.addPlannerItem(schedule);
-
-        final startTime = dataSource.getStartTime(0);
-        // CourseSchedule: (3-1) + (100-0) = 102 seconds
-        // Time is converted to user's timezone before adjustment
-        final expectedBase = tz.TZDateTime.from(
-          DateTime.parse('2025-01-15T10:00:00Z'),
-          userSettings.timeZone,
-        );
-        expect(
-          startTime,
-          expectedBase.subtract(const Duration(seconds: 102)),
-        );
-      });
-
-      test('event gets 101 seconds subtracted from start time', () {
+      test('homework sorts before event at the same start time', () {
         final event = _createEventModel(
           id: 1,
           start: DateTime.parse('2025-01-15T10:00:00Z'),
           end: DateTime.parse('2025-01-15T11:00:00Z'),
         );
+        final homework = _createHomeworkModel(
+          id: 2,
+          start: DateTime.parse('2025-01-15T10:00:00Z'),
+          end: DateTime.parse('2025-01-15T11:00:00Z'),
+        );
         dataSource.addPlannerItem(event);
+        dataSource.addPlannerItem(homework);
 
-        final startTime = dataSource.getStartTime(0);
-        // Event: (3-2) + (100-0) = 101 seconds
-        // Time is converted to user's timezone before adjustment
-        final expectedBase = tz.TZDateTime.from(
-          DateTime.parse('2025-01-15T10:00:00Z'),
-          userSettings.timeZone,
+        final hwIndex = dataSource.appointments!.indexWhere(
+          (a) => (a as PlannerItemBaseModel).id == 2,
         );
+        final eventIndex = dataSource.appointments!.indexWhere(
+          (a) => (a as PlannerItemBaseModel).id == 1,
+        );
+
         expect(
-          startTime,
-          expectedBase.subtract(const Duration(seconds: 101)),
+          dataSource.getStartTime(hwIndex).isBefore(
+            dataSource.getStartTime(eventIndex),
+          ),
+          isTrue,
+          reason: 'homework (priority 0) must sort before event (priority 2)',
         );
       });
 
-      test('external event gets 100 seconds subtracted from start time', () {
+      test('all four types produce distinct ordered start times at the same time', () {
         final external = _createExternalCalendarEventModel(id: 1);
-        dataSource.addPlannerItem(external);
+        final event = _createEventModel(
+          id: 2,
+          start: DateTime.parse('2025-01-15T10:00:00Z'),
+          end: DateTime.parse('2025-01-15T11:00:00Z'),
+        );
+        final schedule = _createCourseScheduleEventModel(id: 3);
+        final homework = _createHomeworkModel(
+          id: 4,
+          start: DateTime.parse('2025-01-15T10:00:00Z'),
+          end: DateTime.parse('2025-01-15T11:00:00Z'),
+        );
 
-        final startTime = dataSource.getStartTime(0);
-        // External: (3-3) + (100-0) = 100 seconds
-        // Time is converted to user's timezone before adjustment
-        final expectedBase = tz.TZDateTime.from(
-          DateTime.parse('2025-01-15T10:00:00Z'),
-          userSettings.timeZone,
-        );
-        expect(
-          startTime,
-          expectedBase.subtract(const Duration(seconds: 100)),
-        );
+        dataSource.addPlannerItem(external);
+        dataSource.addPlannerItem(event);
+        dataSource.addPlannerItem(schedule);
+        dataSource.addPlannerItem(homework);
+
+        DateTime startFor(int id) {
+          final index = dataSource.appointments!.indexWhere(
+            (a) => (a as PlannerItemBaseModel).id == id,
+          );
+          return dataSource.getStartTime(index);
+        }
+
+        final hwStart = startFor(4);
+        final schedStart = startFor(3);
+        final eventStart = startFor(2);
+        final extStart = startFor(1);
+
+        expect(hwStart.isBefore(schedStart), isTrue);
+        expect(schedStart.isBefore(eventStart), isTrue);
+        expect(eventStart.isBefore(extStart), isTrue);
       });
 
-      test('all-day events do not get seconds subtracted from start time', () {
+      test('single all-day homework has no offset (priority 0, position 0)', () {
         final allDayHomework = _createHomeworkModel(
           id: 1,
           start: DateTime.parse('2025-01-15T00:00:00Z'),
@@ -1098,85 +1072,77 @@ void main() {
         dataSource.addPlannerItem(allDayHomework);
 
         final startTime = dataSource.getStartTime(0);
-        // All-day events should NOT have seconds subtracted (would push to previous day)
-        // Time is still converted to user's timezone
-        final expectedBase = tz.TZDateTime.from(
-          DateTime.parse('2025-01-15T00:00:00Z'),
-          userSettings.timeZone,
-        );
-        expect(startTime, expectedBase);
+        // All-day uses UTC date anchored to midnight in user's timezone
+        final expected = tz.TZDateTime(userSettings.timeZone, 2025, 1, 15);
+        expect(startTime, expected);
       });
 
-      test('homework gets 103 seconds subtracted from end time', () {
-        final homework = _createHomeworkModel(
+      test('two same-type all-day items get distinct start times preserving sort order', () {
+        final hw1 = _createHomeworkModel(
           id: 1,
+          title: 'Quiz 4',
+          start: DateTime.parse('2025-01-15T00:00:00Z'),
+          end: DateTime.parse('2025-01-16T00:00:00Z'),
+          allDay: true,
+        );
+        final hw2 = _createHomeworkModel(
+          id: 2,
+          title: 'Quiz 5',
+          start: DateTime.parse('2025-01-15T00:00:00Z'),
+          end: DateTime.parse('2025-01-16T00:00:00Z'),
+          allDay: true,
+        );
+        dataSource.addPlannerItem(hw2);
+        dataSource.addPlannerItem(hw1);
+
+        final hw1Index = dataSource.appointments!.indexWhere(
+          (a) => (a as PlannerItemBaseModel).id == 1,
+        );
+        final hw2Index = dataSource.appointments!.indexWhere(
+          (a) => (a as PlannerItemBaseModel).id == 2,
+        );
+
+        // Quiz 4 sorts before Quiz 5 alphabetically — must get earlier start time
+        expect(
+          dataSource.getStartTime(hw1Index).isBefore(
+            dataSource.getStartTime(hw2Index),
+          ),
+          isTrue,
+          reason: 'Quiz 4 must appear before Quiz 5',
+        );
+      });
+
+      test('two same-type timed items at same time get distinct start times', () {
+        final hw1 = _createHomeworkModel(
+          id: 1,
+          title: 'Alpha',
           start: DateTime.parse('2025-01-15T10:00:00Z'),
           end: DateTime.parse('2025-01-15T11:00:00Z'),
         );
-        dataSource.addPlannerItem(homework);
-
-        final endTime = dataSource.getEndTime(0);
-        // Homework: (3-0) + (100-0) = 103 seconds
-        // Time is converted to user's timezone before adjustment
-        final expectedBase = tz.TZDateTime.from(
-          DateTime.parse('2025-01-15T11:00:00Z'),
-          userSettings.timeZone,
-        );
-        expect(
-          endTime,
-          expectedBase.subtract(const Duration(seconds: 103)),
-        );
-      });
-
-      test('event gets 101 seconds subtracted from end time', () {
-        final event = _createEventModel(
-          id: 1,
+        final hw2 = _createHomeworkModel(
+          id: 2,
+          title: 'Beta',
           start: DateTime.parse('2025-01-15T10:00:00Z'),
           end: DateTime.parse('2025-01-15T11:00:00Z'),
         );
-        dataSource.addPlannerItem(event);
+        dataSource.addPlannerItem(hw1);
+        dataSource.addPlannerItem(hw2);
 
-        final endTime = dataSource.getEndTime(0);
-        // Event: (3-2) + (100-0) = 101 seconds
-        // Time is converted to user's timezone before adjustment
-        final expectedBase = tz.TZDateTime.from(
-          DateTime.parse('2025-01-15T11:00:00Z'),
-          userSettings.timeZone,
+        final hw1Index = dataSource.appointments!.indexWhere(
+          (a) => (a as PlannerItemBaseModel).id == 1,
         );
-        expect(
-          endTime,
-          expectedBase.subtract(const Duration(seconds: 101)),
+        final hw2Index = dataSource.appointments!.indexWhere(
+          (a) => (a as PlannerItemBaseModel).id == 2,
         );
+
+        final hw1Start = dataSource.getStartTime(hw1Index);
+        final hw2Start = dataSource.getStartTime(hw2Index);
+
+        // Alpha sorts before Beta, so Alpha gets the earlier adjusted time
+        expect(hw1Start.isBefore(hw2Start), isTrue);
+        // Both still within the same minute
+        expect(hw2Start.difference(hw1Start).inMinutes, 0);
       });
-
-      test(
-        'priority adjustments ensure homework sorts before event at same time',
-        () {
-          final event = _createEventModel(
-            id: 1,
-            start: DateTime.parse('2025-01-15T10:00:00Z'),
-            end: DateTime.parse('2025-01-15T11:00:00Z'),
-          );
-          final homework = _createHomeworkModel(
-            id: 2,
-            start: DateTime.parse('2025-01-15T10:00:00Z'),
-            end: DateTime.parse('2025-01-15T11:00:00Z'),
-          );
-          dataSource.addPlannerItem(event);
-          dataSource.addPlannerItem(homework);
-
-          // Homework (priority 0) gets -3 seconds, Event (priority 2) gets -1 second
-          // So homework's adjusted start is earlier and should sort first
-          final homeworkAdjustedStart = DateTime.parse(
-            '2025-01-15T10:00:00Z',
-          ).subtract(const Duration(seconds: 3));
-          final eventAdjustedStart = DateTime.parse(
-            '2025-01-15T10:00:00Z',
-          ).subtract(const Duration(seconds: 1));
-
-          expect(homeworkAdjustedStart.isBefore(eventAdjustedStart), isTrue);
-        },
-      );
     });
 
     group('clearFilters', () {
@@ -1459,9 +1425,9 @@ void main() {
       test(
         'allExternalCalendarEvents returns only ExternalCalendarEventModels',
         () {
-          dataSource.addPlannerItem(_createExternalCalendarEventModel(id: 110));
+          dataSource.addPlannerItem(_createExternalCalendarEventModel(id: 110, title: 'External Event A'));
           dataSource.addPlannerItem(_createEventModel(id: 111));
-          dataSource.addPlannerItem(_createExternalCalendarEventModel(id: 112));
+          dataSource.addPlannerItem(_createExternalCalendarEventModel(id: 112, title: 'External Event B'));
 
           expect(dataSource.allExternalCalendarEvents, hasLength(2));
         },
@@ -1523,6 +1489,7 @@ HomeworkModel _createHomeworkModel({
     comments: '',
     attachments: [],
     reminders: [],
+    notes: [],
     completed: completed,
     currentGrade: '-1/100',
     course: IdOrEntity<CourseModel>(id: courseId),
@@ -1553,6 +1520,7 @@ EventModel _createEventModel({
     comments: '',
     attachments: [],
     reminders: [],
+    notes: [],
     color: const Color(0xFF4CAF50),
   );
 }
@@ -1577,6 +1545,7 @@ CourseScheduleEventModel _createCourseScheduleEventModel({
     reminders: [],
     ownerId: ownerId,
     color: color,
+    exceptionDates: const [],
   );
 }
 
@@ -1616,13 +1585,14 @@ CourseModel _createCourseModel({
     room: room ?? '',
     credits: 3,
     color: color,
-    website: '',
+    website: null,
     isOnline: false,
     courseGroup: 1,
     teacherName: '',
     teacherEmail: '',
     currentGrade: null,
     schedules: [],
+    exceptions: const [],
   );
 }
 

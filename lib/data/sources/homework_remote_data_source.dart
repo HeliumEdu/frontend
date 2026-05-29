@@ -5,7 +5,11 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
+import 'package:heliumapp/config/analytics_event.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/helium_exception.dart';
@@ -36,6 +40,12 @@ abstract class HomeworkRemoteDataSource extends BaseDataSource {
     required int groupId,
     required int courseId,
     required HomeworkRequestModel request,
+  });
+
+  Future<HomeworkModel> cloneHomework({
+    required int groupId,
+    required int courseId,
+    required int homeworkId,
   });
 
   Future<HomeworkModel> updateHomework({
@@ -106,13 +116,13 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
           return homeworks;
         } else {
           throw ServerException(
-            message: 'Invalid response format',
+            message: 'Invalid response format.',
             code: '200',
           );
         }
       } else {
         throw ServerException(
-          message: 'Failed to fetch homework: ${response.statusCode}',
+          message: 'Failed to fetch homework: ${response.statusCode}.',
           code: response.statusCode.toString(),
         );
       }
@@ -120,7 +130,7 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -139,20 +149,20 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
 
       if (response.statusCode == 200) {
         if (response.data.isEmpty) {
-          throw NotFoundException(message: 'Homework not found');
+          throw NotFoundException(message: 'Homework not found.');
         }
         _log.info('... Homework $id fetched');
         return HomeworkModel.fromJson(response.data[0]);
       } else {
         throw ServerException(
-          message: 'Failed to fetch homework: ${response.statusCode}',
+          message: 'Failed to fetch homework: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -173,17 +183,49 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
         final homework = HomeworkModel.fromJson(response.data);
         _log.info('... Homework ${homework.id} created for Course $courseId');
         await dioClient.cacheService.invalidateAll();
+        unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.homeworkCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
         return homework;
       } else {
         throw ServerException(
-          message: 'Failed to create homework: ${response.statusCode}',
+          message: 'Failed to create homework: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
+    }
+  }
+
+  @override
+  Future<HomeworkModel> cloneHomework({
+    required int groupId,
+    required int courseId,
+    required int homeworkId,
+  }) async {
+    try {
+      _log.info('Cloning Homework $homeworkId in Course $courseId ...');
+      final response = await dioClient.dio.post(
+        ApiUrl.plannerCourseGroupsCoursesHomeworkCloneUrl(groupId, courseId, homeworkId),
+      );
+
+      if (response.statusCode == 201) {
+        final homework = HomeworkModel.fromJson(response.data);
+        _log.info('... Homework $homeworkId cloned to ${homework.id}');
+        await dioClient.cacheService.invalidateAll();
+        unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.homeworkCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
+        return homework;
+      } else {
+        throw ServerException(
+          message: 'Failed to clone homework: ${response.statusCode}.',
+        );
+      }
+    } on DioException catch (e, s) {
+      throw handleDioError(e, s);
+    } catch (e, s) {
+      _log.severe('An unexpected error occurred', e, s);
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -211,14 +253,14 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
         return HomeworkModel.fromJson(response.data);
       } else {
         throw ServerException(
-          message: 'Failed to update homework: ${response.statusCode}',
+          message: 'Failed to update homework: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -243,14 +285,14 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
         await dioClient.cacheService.invalidateAll();
       } else {
         throw ServerException(
-          message: 'Failed to delete homework: ${response.statusCode}',
+          message: 'Failed to delete homework: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 }

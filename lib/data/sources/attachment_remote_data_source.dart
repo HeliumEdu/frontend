@@ -5,9 +5,12 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:heliumapp/config/analytics_event.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/helium_exception.dart';
@@ -22,6 +25,7 @@ abstract class AttachmentRemoteDataSource extends BaseDataSource {
     int? eventId,
     int? homeworkId,
     int? courseId,
+    bool forceRefresh = false,
   });
 
   Future<AttachmentModel> createAttachment({
@@ -80,24 +84,25 @@ class AttachmentRemoteDataSourceImpl extends AttachmentRemoteDataSource {
 
       if (response.statusCode == 201) {
         if (response.data.isEmpty) {
-          throw ValidationException(message: 'Attachment not found in response');
+          throw ValidationException(message: 'Attachment not found in response.');
         }
 
         final attachment = AttachmentModel.fromJson(response.data[0]);
         _log.info('... Attachment ${attachment.id} created');
         await dioClient.cacheService.invalidateAll();
-
+        unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.attachmentUpload, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
+        unawaited(AnalyticsService().setUserProperty(name: 'uses_attachments', value: 'true'));
         return attachment;
       } else {
         throw ServerException(
-          message: 'Failed to create attachment: ${response.statusCode}',
+          message: 'Failed to create attachment: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -106,6 +111,7 @@ class AttachmentRemoteDataSourceImpl extends AttachmentRemoteDataSource {
     int? eventId,
     int? homeworkId,
     int? courseId,
+    bool forceRefresh = false,
   }) async {
     try {
       final parentInfo = eventId != null
@@ -125,6 +131,7 @@ class AttachmentRemoteDataSourceImpl extends AttachmentRemoteDataSource {
       final response = await dioClient.dio.get(
         ApiUrl.plannerAttachmentsListUrl,
         queryParameters: queryParameters,
+        options: forceRefresh ? dioClient.cacheService.forceRefreshOptions() : null,
       );
 
       if (response.statusCode == 200) {
@@ -135,14 +142,14 @@ class AttachmentRemoteDataSourceImpl extends AttachmentRemoteDataSource {
         return attachments;
       } else {
         throw ServerException(
-          message: 'Failed to fetch attachments: ${response.statusCode}',
+          message: 'Failed to fetch attachments: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -159,14 +166,14 @@ class AttachmentRemoteDataSourceImpl extends AttachmentRemoteDataSource {
         await dioClient.cacheService.invalidateAll();
       } else {
         throw ServerException(
-          message: 'Failed to delete attachment: ${response.statusCode}',
+          message: 'Failed to delete attachment: ${response.statusCode}.',
         );
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 }

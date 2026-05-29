@@ -5,7 +5,11 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
+import 'package:heliumapp/config/analytics_event.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/helium_exception.dart';
@@ -86,7 +90,7 @@ class CategoryRemoteDataSourceImpl extends CategoryRemoteDataSource {
         return categories;
       } else {
         throw ServerException(
-          message: 'Failed to fetch categories',
+          message: 'Failed to fetch categories.',
           code: response.statusCode.toString(),
         );
       }
@@ -94,7 +98,7 @@ class CategoryRemoteDataSourceImpl extends CategoryRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -115,10 +119,18 @@ class CategoryRemoteDataSourceImpl extends CategoryRemoteDataSource {
         final category = CategoryModel.fromJson(response.data);
         _log.info('... Category ${category.id} created for Course $courseId');
         await dioClient.cacheService.invalidateAll();
+        final weight = double.tryParse(request.weight) ?? 0.0;
+        unawaited(AnalyticsService().logEvent(
+          name: AnalyticsEvent.categoryCreate,
+          parameters: {
+            'category': AnalyticsCategory.featureInteraction.value,
+            'grade_tracking_depth': weight > 0 ? 'weighted' : 'unweighted',
+          },
+        ));
         return category;
       } else {
         throw ServerException(
-          message: 'Failed to create category',
+          message: 'Failed to create category.',
           code: response.statusCode.toString(),
         );
       }
@@ -126,7 +138,7 @@ class CategoryRemoteDataSourceImpl extends CategoryRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -155,7 +167,7 @@ class CategoryRemoteDataSourceImpl extends CategoryRemoteDataSource {
         return CategoryModel.fromJson(response.data);
       } else {
         throw ServerException(
-          message: 'Failed to update category',
+          message: 'Failed to update category.',
           code: response.statusCode.toString(),
         );
       }
@@ -163,7 +175,7 @@ class CategoryRemoteDataSourceImpl extends CategoryRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 
@@ -185,7 +197,7 @@ class CategoryRemoteDataSourceImpl extends CategoryRemoteDataSource {
         return;
       } else {
         throw ServerException(
-          message: 'Failed to delete category',
+          message: 'Failed to delete category.',
           code: response.statusCode.toString(),
         );
       }
@@ -193,7 +205,7 @@ class CategoryRemoteDataSourceImpl extends CategoryRemoteDataSource {
       throw handleDioError(e, s);
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: 'An unexpected error occurred.');
+      throw HeliumException(message: HeliumException.unexpectedError);
     }
   }
 }

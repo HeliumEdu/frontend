@@ -21,6 +21,9 @@ class ReminderBloc extends Bloc<ReminderEvent, ReminderState> {
     on<CreateReminderEvent>(_onCreateReminders);
     on<UpdateReminderEvent>(_onUpdateReminders);
     on<DeleteReminderEvent>(_onDeleteReminders);
+    on<ResetRemindersEvent>(
+      (event, emit) => emit(ReminderInitial(origin: EventOrigin.bloc)),
+    );
   }
 
   Future<void> _onFetchReminders(
@@ -35,7 +38,9 @@ class ReminderBloc extends Bloc<ReminderEvent, ReminderState> {
         type: event.type,
         eventId: event.eventId,
         homeworkId: event.homeworkId,
+        courseId: event.courseId,
         startOfRange: event.startOfRange,
+        forceRefresh: event.forceRefresh,
       );
       emit(RemindersFetched(origin: event.origin, reminders: reminders));
     } on HeliumException catch (e) {
@@ -44,7 +49,7 @@ class ReminderBloc extends Bloc<ReminderEvent, ReminderState> {
       emit(
         RemindersError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -65,7 +70,7 @@ class ReminderBloc extends Bloc<ReminderEvent, ReminderState> {
       emit(
         RemindersError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -89,7 +94,7 @@ class ReminderBloc extends Bloc<ReminderEvent, ReminderState> {
       emit(
         RemindersError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }
@@ -110,7 +115,7 @@ class ReminderBloc extends Bloc<ReminderEvent, ReminderState> {
       emit(
         RemindersError(
           origin: event.origin,
-          message: 'An unexpected error occurred.',
+          message: HeliumException.unexpectedError,
         ),
       );
     }

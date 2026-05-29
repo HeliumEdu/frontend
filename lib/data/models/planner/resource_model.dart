@@ -6,15 +6,17 @@
 // For details regarding the license, please refer to the LICENSE file.
 
 import 'package:heliumapp/data/models/base_model.dart';
+import 'package:heliumapp/utils/conversion_helpers.dart';
 
 class ResourceModel extends BaseTitledModel {
   final int status;
   final int condition;
-  final String website;
+  final Uri? website;
   final String? price;
   final String? details;
   final int resourceGroup;
   final List<int> courses;
+  final List<int> notes;
 
   ResourceModel({
     required super.id,
@@ -22,11 +24,12 @@ class ResourceModel extends BaseTitledModel {
     super.shownOnCalendar,
     required this.status,
     required this.condition,
-    required this.website,
+    this.website,
     this.price,
     this.details,
     required this.resourceGroup,
     required this.courses,
+    required this.notes,
   });
 
   factory ResourceModel.fromJson(Map<String, dynamic> json) {
@@ -36,13 +39,14 @@ class ResourceModel extends BaseTitledModel {
       shownOnCalendar: json['shown_on_calendar'],
       status: json['status'],
       condition: json['condition'],
-      website: json['website'],
+      website: toUri(json['website']),
       price: json['price'],
       details: json['details']?.toString().isEmpty == true
           ? null
           : json['details']?.toString(),
       resourceGroup: json['material_group'],
       courses: json['courses'] != null ? List<int>.from(json['courses']) : [],
+      notes: json['notes'] != null ? List<int>.from(json['notes']) : [],
     );
   }
 
@@ -52,7 +56,7 @@ class ResourceModel extends BaseTitledModel {
       'title': title,
       'status': status,
       'condition': condition,
-      'website': website,
+      'website': website?.toString() ?? '',
       'price': price,
       'details': details,
       'material_group': resourceGroup,

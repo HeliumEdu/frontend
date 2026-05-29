@@ -24,6 +24,7 @@ class ApiUrl {
   }
 
   // Unauthenticated URLs
+  static const infoUrl = '/info/';
   static const authUserRegisterUrl = '/auth/user/register/';
   static const authUserVerifyUrl = '/auth/user/verify/';
   static const authUserVerifyResendUrl = '/auth/user/verify/resend/';
@@ -36,6 +37,8 @@ class ApiUrl {
   static const authUserUrl = '/auth/user/';
   static const authUserDeleteUrl = '/auth/user/delete/';
   static const authUserSettingsUrl = '/auth/user/settings/';
+  static const authUserSettingsReviewPromptAckUrl =
+      '/auth/user/settings/review-prompt-ack/';
   static const authUserPushTokenUrl = '/auth/user/pushtoken/';
   static const authUserDeleteExampleScheduleUrl =
       '/auth/user/delete/exampleschedule/';
@@ -75,8 +78,17 @@ class ApiUrl {
     int homeworkId,
   ) => '/planner/coursegroups/$groupId/courses/$courseId/homework/$homeworkId/';
 
+  static String plannerCourseGroupsCoursesHomeworkCloneUrl(
+    int groupId,
+    int courseId,
+    int homeworkId,
+  ) => '/planner/coursegroups/$groupId/courses/$courseId/homework/$homeworkId/clone/';
+
   static String plannerEventsDetailsUrl(int eventId) =>
       '/planner/events/$eventId/';
+
+  static String plannerEventsCloneUrl(int eventId) =>
+      '/planner/events/$eventId/clone/';
 
   static String plannerNotesDetailsUrl(int noteId) =>
       '/planner/notes/$noteId/';

@@ -1,4 +1,4 @@
-.PHONY: all env install clean clean-chrome icons build-android build-android-release build-ios-dev build-ios build-ios-release update-version firebase-config build-web test start-platform stop-platform test-integration test-integration-smoke test-playwright coverage run-devserver build-docker-local build-docker run-docker stop-docker restart-docker publish
+.PHONY: all env install screenshots clean clean-chrome icons build-android build-android-release build-ios-dev build-ios build-ios-release update-version firebase-config build-web test start-platform stop-platform test-integration test-integration-smoke test-playwright coverage run-devserver build-docker-local build-docker run-docker stop-docker restart-docker publish
 
 SHELL := /usr/bin/env bash
 TAG_VERSION ?= latest
@@ -35,8 +35,6 @@ endif
 RUN_ARGS :=
 ifneq ($(HEADLESS),false)
     RUN_ARGS += -d web-server
-else
-	RUN_ARGS += --web-browser-flag=--disable-web-security
 endif
 RUN_ARGS += --dart-define=PROJECT_API_HOST=$(PROJECT_API_HOST)
 ifdef LOG_LEVEL
@@ -48,8 +46,7 @@ else
     RUN_ARGS += --web-port=8080
 endif
 
-DRIVE_ARGS := --driver=test_driver/integration_test.dart -d web-server --web-port=8080 --browser-name=chrome --profile --dart-define=ENVIRONMENT=$(ENVIRONMENT) --dart-define=ANALYTICS_ENABLED=false
-DRIVE_ARGS += --web-browser-flag="--disable-web-security"
+DRIVE_ARGS := --driver=test_driver/integration_test.dart -d web-server --web-port=8080 --browser-name=chrome --profile --dart-define=ENVIRONMENT=$(ENVIRONMENT)
 DRIVE_ARGS += --web-browser-flag="--user-data-dir=/tmp/chrome_test_profile"
 ifeq ($(HEADLESS),true)
     DRIVE_ARGS += --headless
@@ -89,6 +86,15 @@ env:
 
 install: env
 	flutter pub get
+
+screenshots:
+	@command -v brew >/dev/null || { echo "Error: Homebrew not installed"; exit 1; }
+	@brew list fastlane >/dev/null 2>&1 || brew install fastlane
+	@brew list imagemagick >/dev/null 2>&1 || brew install imagemagick
+	@if [ ! -d "$$HOME/.fastlane/frameit/latest" ] || [ -z "$$(ls $$HOME/.fastlane/frameit/latest/*.png 2>/dev/null)" ]; then \
+		fastlane frameit download_frames; \
+	fi
+	./bin/grab-screenshots.sh
 
 clean:
 	flutter clean

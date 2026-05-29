@@ -12,13 +12,21 @@ abstract class ReminderEvent extends BaseEvent {
   ReminderEvent({required super.origin});
 }
 
+/// Clears all reminder state. Dispatched on logout so per-user data does not
+/// carry into the next session.
+class ResetRemindersEvent extends ReminderEvent {
+  ResetRemindersEvent() : super(origin: EventOrigin.bloc);
+}
+
 class FetchRemindersEvent extends ReminderEvent {
   bool? sent;
   bool? dismissed;
   int? type;
   int? eventId;
   int? homeworkId;
+  int? courseId;
   DateTime? startOfRange;
+  bool forceRefresh;
 
   FetchRemindersEvent({
     required super.origin,
@@ -27,7 +35,9 @@ class FetchRemindersEvent extends ReminderEvent {
     this.type,
     this.eventId,
     this.homeworkId,
+    this.courseId,
     this.startOfRange,
+    this.forceRefresh = false,
   });
 }
 

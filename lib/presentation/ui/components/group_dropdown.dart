@@ -15,6 +15,7 @@ import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/layout/shadow_container.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
+import 'package:heliumapp/utils/print_helpers.dart';
 
 class GroupDropdown<T extends BaseTitledModel> extends StatelessWidget {
   final List<T> groups;
@@ -38,14 +39,14 @@ class GroupDropdown<T extends BaseTitledModel> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // When empty and not read-only, show the "+ Group" button directly
+    // When empty and not read-only, show the "+ Add Group" button directly
     if (groups.isEmpty && !isReadOnly) {
       return ShadowContainer(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         borderColor: context.colorScheme.outline.withValues(alpha: 0.2),
         child: HeliumElevatedButton(
           onPressed: onCreate!,
-          buttonText: 'Group',
+          buttonText: 'Add Group',
           icon: Icons.add,
         ),
       );
@@ -64,7 +65,7 @@ class GroupDropdown<T extends BaseTitledModel> extends StatelessWidget {
               Navigator.pop(context);
               onCreate!();
             },
-            buttonText: 'Group',
+            buttonText: 'Add Group',
             icon: Icons.add,
           ),
         ),
@@ -74,28 +75,81 @@ class GroupDropdown<T extends BaseTitledModel> extends StatelessWidget {
     return ShadowContainer(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       borderColor: context.colorScheme.outline.withValues(alpha: 0.2),
-      child: DropdownButtonHideUnderline(
-        child: ButtonTheme(
-          alignedDropdown: true,
-          child: DropdownButton<T>(
-            icon: Icon(Icons.keyboard_arrow_down, color: context.colorScheme.primary),
-            dropdownColor: context.colorScheme.surface,
-            isExpanded: true,
-            underline: const SizedBox(),
-            value: initialSelection,
-            items: items,
-            selectedItemBuilder: (BuildContext context) {
-              return groups.map<Widget>((T item) {
-                return _buildItem(context, item);
-              }).toList();
-            },
-            onChanged: onChanged,
-            alignment: AlignmentDirectional.centerStart,
-            menuMaxHeight: 400,
+      child: Semantics(
+        label: 'Pick group',
+        button: true,
+        child: DropdownButtonHideUnderline(
+          child: ButtonTheme(
+            alignedDropdown: true,
+            child: DropdownButton<T>(
+              icon: PrintHidden(
+                child: Icon(
+                  Icons.keyboard_arrow_down,
+                  color: context.colorScheme.primary,
+                ),
+              ),
+              dropdownColor: context.colorScheme.surface,
+              isExpanded: true,
+              underline: const SizedBox(),
+              value: initialSelection,
+              items: items,
+              selectedItemBuilder: (BuildContext context) {
+                return groups.map<Widget>((T item) {
+                  return _buildItem(context, item);
+                }).toList();
+              },
+              onChanged: onChanged,
+              alignment: AlignmentDirectional.centerStart,
+              menuMaxHeight: 400,
+            ),
           ),
         ),
       ),
     );
+  }
+
+  List<Widget> buildEditButtons(BuildContext context, T item) {
+    return isReadOnly
+        ? []
+        : [
+            const SizedBox(width: 12),
+            Semantics(
+              label: 'Edit',
+              button: true,
+              child: HeliumIconButton(
+                onPressed: () {
+                  if (Navigator.canPop(context)) {
+                    Navigator.pop(context);
+                  }
+                  onEdit!(item);
+                },
+                icon: Icons.edit_outlined,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Semantics(
+              label: 'Delete',
+              button: true,
+              child: HeliumIconButton(
+                onPressed: () {
+                  if (Navigator.canPop(context)) {
+                    Navigator.pop(context);
+                  }
+                  showConfirmDeleteDialog(
+                    parentContext: context,
+                    item: item,
+                    additionalWarning:
+                        'Anything in this group, including attachments and other data, will also be deleted.',
+                    onDelete: (value) {
+                      onDelete!(value);
+                    },
+                  );
+                },
+                icon: Icons.delete_outlined,
+                color: context.colorScheme.error,
+              ),
+            ),
+          ];
   }
 
   Widget _buildItem(BuildContext context, T item) {
@@ -154,41 +208,5 @@ class GroupDropdown<T extends BaseTitledModel> extends StatelessWidget {
         ...buildEditButtons(context, item),
       ],
     );
-  }
-
-  List<Widget> buildEditButtons(BuildContext context, T item) {
-    return isReadOnly
-        ? []
-        : [
-            const SizedBox(width: 12),
-            HeliumIconButton(
-              onPressed: () {
-                if (Navigator.canPop(context)) {
-                  Navigator.pop(context);
-                }
-                onEdit!(item);
-              },
-              icon: Icons.edit_outlined,
-            ),
-            const SizedBox(width: 8),
-            HeliumIconButton(
-              onPressed: () {
-                if (Navigator.canPop(context)) {
-                  Navigator.pop(context);
-                }
-                showConfirmDeleteDialog(
-                  parentContext: context,
-                  item: item,
-                  additionalWarning:
-                      'Anything in this group, including attachments and other data, will also be deleted.',
-                  onDelete: (value) {
-                    onDelete!(value);
-                  },
-                );
-              },
-              icon: Icons.delete_outlined,
-              color: context.colorScheme.error,
-            ),
-          ];
   }
 }

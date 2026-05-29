@@ -10,28 +10,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
-import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/note_model.dart';
 import 'package:heliumapp/data/models/planner/resource_group_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
-import 'package:heliumapp/data/repositories/course_repository_impl.dart';
-import 'package:heliumapp/data/repositories/note_repository_impl.dart';
-import 'package:heliumapp/data/repositories/resource_repository_impl.dart';
-import 'package:heliumapp/data/sources/course_remote_data_source.dart';
-import 'package:heliumapp/data/sources/note_remote_data_source.dart';
-import 'package:heliumapp/data/sources/resource_remote_data_source.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/core/views/deep_link_mixin.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
-import 'package:heliumapp/presentation/features/notes/bloc/note_bloc.dart';
-import 'package:heliumapp/presentation/features/notes/bloc/note_state.dart';
+import 'package:heliumapp/presentation/features/notebook/bloc/note_bloc.dart';
+import 'package:heliumapp/presentation/features/notebook/bloc/note_state.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_bloc.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_event.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_state.dart';
-import 'package:heliumapp/presentation/features/shared/bloc/core/provider_helpers.dart';
 import 'package:heliumapp/presentation/features/resources/constants/resource_constants.dart';
 import 'package:heliumapp/presentation/features/resources/dialogs/resource_group_dialog.dart';
 import 'package:heliumapp/presentation/features/resources/views/resource_add_screen.dart';
@@ -47,47 +39,19 @@ import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/mobile_gesture_detector.dart';
 import 'package:heliumapp/presentation/ui/layout/responsive_card_grid.dart';
+import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/quill_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:heliumapp/utils/url_helpers.dart';
 
 class ResourcesScreen extends StatelessWidget {
-  final DioClient _dioClient = DioClient();
-
-  ResourcesScreen({super.key});
-
-  StatefulWidget buildScreen() => const _ResourcesProvidedScreen();
+  const ResourcesScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MultiBlocProvider(
-      providers: [
-        BlocProvider(
-          create: (context) => ResourceBloc(
-            resourceRepository: ResourceRepositoryImpl(
-              remoteDataSource: ResourceRemoteDataSourceImpl(
-                dioClient: _dioClient,
-              ),
-            ),
-            courseRepository: CourseRepositoryImpl(
-              remoteDataSource: CourseRemoteDataSourceImpl(
-                dioClient: _dioClient,
-              ),
-            ),
-            noteRepository: NoteRepositoryImpl(
-              remoteDataSource: NoteRemoteDataSourceImpl(dioClient: _dioClient),
-            ),
-          ),
-        ),
-        BlocProvider(
-          create: ProviderHelpers().createNoteBloc(),
-        ),
-      ],
-      child: buildScreen(),
-    );
-  }
+  Widget build(BuildContext context) => const _ResourcesProvidedScreen();
 }
 
 class _ResourcesProvidedScreen extends StatefulWidget {
@@ -101,7 +65,7 @@ class _ResourcesScreenState
     extends BasePageScreenState<_ResourcesProvidedScreen>
     with DeepLinkMixin {
   @override
-  String get screenTitle => 'Resources';
+  bool get enablePrint => true;
 
   @override
   String get routePath => AppRoute.resourcesScreen;
@@ -109,16 +73,13 @@ class _ResourcesScreenState
   @override
   VoidCallback get actionButtonCallback => () {
     if (_selectedGroupId != null) {
-      openWithGuard(
-        '${DeepLinkParam.id}:new',
-        () => showResourceAdd(
-          context,
-          resourceGroupId: _selectedGroupId!,
-          isEdit: false,
-        ),
+      showResourceAdd(
+        context,
+        resourceGroupId: _selectedGroupId!,
+        isEdit: false,
       );
     } else {
-      showSnackBar(context, 'Create a group first', type: SnackType.info);
+      showSnackBar(context, 'Create a group first.', type: SnackType.info);
     }
   };
 
@@ -138,10 +99,6 @@ class _ResourcesScreenState
     context.read<ResourceBloc>().add(
       FetchResourcesScreenDataEvent(origin: EventOrigin.screen),
     );
-  }
-
-  void _upsertNoteForResource(int resourceId, NoteModel note) {
-    _notesMap[resourceId] = note;
   }
 
   @override
@@ -180,7 +137,7 @@ class _ResourcesScreenState
           if (state is ResourcesScreenDataFetched) {
             _populateInitialStateData(state);
           } else if (state is ResourceGroupCreated) {
-            showSnackBar(context, 'Group created');
+            showSnackBar(context, 'Group created.');
 
             setState(() {
               _resourceGroups.add(state.resourceGroup);
@@ -192,14 +149,15 @@ class _ResourcesScreenState
             // No snackbar on updates
 
             setState(() {
-              _resourceGroups[_resourceGroups.indexWhere(
-                    (g) => g.id == state.resourceGroup.id,
-                  )] =
-                  state.resourceGroup;
+              final index = _resourceGroups.indexWhere(
+                (g) => g.id == state.resourceGroup.id,
+              );
+              if (index == -1) return;
+              _resourceGroups[index] = state.resourceGroup;
               Sort.byTitle(_resourceGroups);
             });
           } else if (state is ResourceGroupDeleted) {
-            showSnackBar(context, 'Resource group deleted');
+            showSnackBar(context, 'Resource group deleted.');
 
             setState(() {
               _resourceGroups.removeWhere((g) => g.id == state.id);
@@ -226,13 +184,14 @@ class _ResourcesScreenState
               final index = _resourcesMap[_selectedGroupId]!.indexWhere(
                 (m) => m.id == state.resource.id,
               );
+              if (index == -1) return;
               _resourcesMap[_selectedGroupId]![index] = state.resource;
               Sort.byTitle(_resourcesMap[_selectedGroupId]!);
             });
           } else if (state is ResourceDeleted) {
             if (_selectedGroupId == null) return;
 
-            showSnackBar(context, 'Resource deleted');
+            showSnackBar(context, 'Resource deleted.');
 
             setState(() {
               _resourcesMap[_selectedGroupId]!.removeWhere(
@@ -249,40 +208,44 @@ class _ResourcesScreenState
 
   @override
   Widget buildHeaderArea(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: GroupDropdown(
-        groups: _resourceGroups,
-        initialSelection: _resourceGroups.firstWhereOrNull(
-          (g) => g.id == _selectedGroupId,
-        ),
-        onChanged: (value) {
-          // The "+" button has a null value
-          if (value == null) return;
-          if (value.id == _selectedGroupId) return;
+    return ValueListenableBuilder<bool>(
+      valueListenable: PrintableArea.capturing,
+      builder: (context, isCapturing, _) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: GroupDropdown(
+          groups: _resourceGroups,
+          initialSelection: _resourceGroups.firstWhereOrNull(
+            (g) => g.id == _selectedGroupId,
+          ),
+          isReadOnly: isCapturing,
+          onChanged: (value) {
+            // The "+" button has a null value
+            if (value == null) return;
+            if (value.id == _selectedGroupId) return;
 
-          setState(() {
-            _selectedGroupId = value.id;
-          });
-        },
-        onCreate: () {
-          showResourceGroupDialog(parentContext: context, isEdit: false);
-        },
-        onEdit: (group) {
-          showResourceGroupDialog(
-            parentContext: context,
-            isEdit: true,
-            group: group,
-          );
-        },
-        onDelete: (g) {
-          context.read<ResourceBloc>().add(
-            DeleteResourceGroupEvent(
-              origin: EventOrigin.screen,
-              resourceGroupId: g.id,
-            ),
-          );
-        },
+            setState(() {
+              _selectedGroupId = value.id;
+            });
+          },
+          onCreate: () {
+            showResourceGroupDialog(parentContext: context, isEdit: false);
+          },
+          onEdit: (group) {
+            showResourceGroupDialog(
+              parentContext: context,
+              isEdit: true,
+              group: group,
+            );
+          },
+          onDelete: (g) {
+            context.read<ResourceBloc>().add(
+              DeleteResourceGroupEvent(
+                origin: EventOrigin.screen,
+                resourceGroupId: g.id,
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -292,7 +255,7 @@ class _ResourcesScreenState
     return BlocBuilder<ResourceBloc, ResourceState>(
       builder: (context, state) {
         if (state is ResourcesLoading && state.origin == EventOrigin.screen) {
-          return const LoadingIndicator();
+          return const Center(child: LoadingIndicator(expanded: false));
         }
 
         if (state is ResourcesError && state.origin == EventOrigin.screen) {
@@ -301,7 +264,7 @@ class _ResourcesScreenState
             source: 'resources_screen',
             onReload: () {
               context.read<ResourceBloc>().add(
-                FetchResourcesScreenDataEvent(origin: EventOrigin.screen),
+                FetchResourcesScreenDataEvent(origin: EventOrigin.screen, forceRefresh: true),
               );
             },
           );
@@ -311,7 +274,8 @@ class _ResourcesScreenState
           return const EmptyCard(
             icon: Icons.book,
             title: "You haven't added any groups yet",
-            message: 'Click "+ Group" to get started',
+            message: 'Click "+ Add Group" to get started',
+            expanded: false,
           );
         }
 
@@ -321,6 +285,7 @@ class _ResourcesScreenState
             icon: Icons.book,
             title: "You haven't added any resources yet",
             message: 'Click "+" to get started',
+            expanded: false,
           );
         }
 
@@ -329,16 +294,35 @@ class _ResourcesScreenState
     );
   }
 
+  void _upsertNoteForResource(int resourceId, NoteModel note) {
+    _notesMap[resourceId] = note;
+  }
+
   Widget _buildResourcesList() {
     if (_selectedGroupId == null) {
       return const SizedBox.shrink();
     }
 
-    return Expanded(
-      child: ResponsiveCardGrid<ResourceModel>(
+    return ValueListenableBuilder<bool>(
+      valueListenable: PrintableArea.capturing,
+      builder: (context, isCapturing, _) => ResponsiveCardGrid<ResourceModel>(
+        maxCardWidth: Responsive.isDesktop(context) ? 430 : 390,
+        shrinkWrap: isCapturing,
+        printPageBreakAfterRow: true,
         items: _resourcesMap[_selectedGroupId]!,
-        itemBuilder: (context, resource) =>
-            _buildResourceCard(context, resource),
+        itemBuilder: (context, resource) {
+          try {
+            return _buildResourceCard(context, resource);
+          } catch (e, st) {
+            ErrorHelpers.logAndReport(
+              'Failed to render resource card ${resource.id}',
+              e,
+              st,
+              hints: {'resource_id': resource.id},
+            );
+            return const SizedBox.shrink();
+          }
+        },
       ),
     );
   }
@@ -395,46 +379,58 @@ class _ResourcesScreenState
                     ),
                   ),
                   const SizedBox(width: 8),
-                  if (resource.website.isNotEmpty) ...[
-                    HeliumIconButton(
-                      onPressed: () {
-                        launchUrl(
-                          Uri.parse(resource.website),
-                        );
-                      },
-                      icon: Icons.launch_outlined,
-                      tooltip: "Launch resource's website",
-                      color: context.semanticColors.success,
+                  if (resource.website != null) ...[
+                    PrintHidden(
+                      child: HeliumIconButton(
+                        onPressed: () {
+                          UrlHelpers.launchWebUrl(resource.website.toString());
+                        },
+                        icon: Icons.launch_outlined,
+                        tooltip: "Launch resource's website",
+                        color: context.semanticColors.success,
+                      ),
                     ),
                     const SizedBox(width: 8),
                   ],
                   if (!Responsive.isMobile(context)) ...[
-                    HeliumIconButton(
-                      onPressed: () => _onEdit(resource),
-                      icon: Icons.edit_outlined,
+                    PrintHidden(
+                      child: Semantics(
+                        label: 'Edit',
+                        button: true,
+                        child: HeliumIconButton(
+                          onPressed: () => _onEdit(resource),
+                          icon: Icons.edit_outlined,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 8),
                   ],
-                  HeliumIconButton(
-                    onPressed: () {
-                      showConfirmDeleteDialog(
-                        parentContext: context,
-                        item: resource,
-                        additionalWarning:
-                            'Its associated attachments and note will also be deleted.',
-                        onDelete: (m) {
-                          context.read<ResourceBloc>().add(
-                            DeleteResourceEvent(
-                              origin: EventOrigin.screen,
-                              resourceGroupId: m.resourceGroup,
-                              resourceId: m.id,
-                            ),
+                  PrintHidden(
+                    child: Semantics(
+                      label: 'Delete',
+                      button: true,
+                      child: HeliumIconButton(
+                        onPressed: () {
+                          showConfirmDeleteDialog(
+                            parentContext: context,
+                            item: resource,
+                            additionalWarning:
+                                'Its associated attachments and note will also be deleted.',
+                            onDelete: (m) {
+                              context.read<ResourceBloc>().add(
+                                DeleteResourceEvent(
+                                  origin: EventOrigin.screen,
+                                  resourceGroupId: m.resourceGroup,
+                                  resourceId: m.id,
+                                ),
+                              );
+                            },
                           );
                         },
-                      );
-                    },
-                    icon: Icons.delete_outline,
-                    color: context.colorScheme.error,
+                        icon: Icons.delete_outline,
+                        color: context.colorScheme.error,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -500,56 +496,12 @@ class _ResourcesScreenState
   }
 
   void _onEdit(ResourceModel resource) {
-    openWithGuard(
-      '${DeepLinkParam.id}:${resource.id}',
-      () => showResourceAdd(
-        context,
-        resourceGroupId: resource.resourceGroup,
-        resourceId: resource.id,
-        isEdit: true,
-      ),
+    showResourceAdd(
+      context,
+      resourceGroupId: resource.resourceGroup,
+      resourceId: resource.id,
+      isEdit: true,
     );
   }
 
-  @override
-  bool handleRouteEntityParams(Map<String, String> queryParams) {
-    final idParam = queryParams[DeepLinkParam.id];
-    if (idParam == null) return false;
-
-    final parsed = DeepLinkParam.parseId(idParam);
-    final tabValue = int.tryParse(queryParams[DeepLinkParam.tab] ?? '') ?? 1;
-    final initialStep = (tabValue - 1).clamp(0, 2);
-
-    if (parsed.isNew) {
-      if (_selectedGroupId == null) return false;
-      return openFromDeepLink('${DeepLinkParam.id}:new', () {
-        return showResourceAdd(
-          context,
-          resourceGroupId: _selectedGroupId!,
-          isEdit: false,
-          initialStep: initialStep,
-        );
-      });
-    }
-
-    if (parsed.id != null) {
-      ResourceModel? resource;
-      for (final resources in _resourcesMap.values) {
-        resource = resources.firstWhereOrNull((r) => r.id == parsed.id);
-        if (resource != null) break;
-      }
-      if (resource == null) return false;
-      return openFromDeepLink('${DeepLinkParam.id}:${parsed.id}', () {
-        return showResourceAdd(
-          context,
-          resourceGroupId: resource!.resourceGroup,
-          resourceId: resource.id,
-          isEdit: true,
-          initialStep: initialStep,
-        );
-      });
-    }
-
-    return false;
-  }
 }

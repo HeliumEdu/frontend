@@ -11,6 +11,10 @@ import 'package:heliumapp/data/models/drop_down_item.dart';
 import 'package:heliumapp/utils/app_style.dart';
 
 class DropDown<T> extends StatelessWidget {
+  static const _fieldBorderRadius = 8.0;
+  static const _contentPadding = 12.0;
+  static const _iconTextSpacing = 10.0;
+
   final String? label;
   final IconData? prefixIcon;
   final DropDownItem<T>? initialValue;
@@ -38,22 +42,25 @@ class DropDown<T> extends StatelessWidget {
       children: [
         if (label != null) Text(label!, style: AppStyles.formLabel(context)),
         if (label != null) const SizedBox(height: 9),
-        Container(
-          decoration: BoxDecoration(
-            color: isDisabled
-                ? context.theme.scaffoldBackgroundColor
-                : context.colorScheme.surface,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: DropdownButtonFormField<DropDownItem<T>>(
+        Semantics(
+          label: label,
+          button: true,
+          child: Container(
+            decoration: BoxDecoration(
+              color: isDisabled
+                  ? context.theme.scaffoldBackgroundColor
+                  : context.colorScheme.surface,
+              borderRadius: BorderRadius.circular(_fieldBorderRadius),
+            ),
+            child: DropdownButtonFormField<DropDownItem<T>>(
             initialValue: initialValue,
             decoration: InputDecoration(
               prefixIcon: prefixIcon != null
                   ? Icon(prefixIcon, color: iconColor)
                   : null,
               contentPadding: EdgeInsets.only(
-                top: prefixIcon != null ? 12 : 0,
-                left: 12,
+                top: prefixIcon != null ? _contentPadding : 0,
+                left: _contentPadding,
               ),
               enabledBorder: OutlineInputBorder(
                 borderSide: BorderSide(
@@ -84,10 +91,10 @@ class DropDown<T> extends StatelessWidget {
                   children: [
                     if (item.iconData != null) ...[
                       Icon(item.iconData, color: item.iconColor ?? iconColor),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: _iconTextSpacing),
                     ],
                     Text(
-                      item.value.toString(),
+                      item.label,
                       style: AppStyles.formText(context),
                     ),
                   ],
@@ -95,6 +102,7 @@ class DropDown<T> extends StatelessWidget {
               );
             }).toList(),
             onChanged: onChanged,
+          ),
           ),
         ),
       ],

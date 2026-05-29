@@ -5,10 +5,48 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+final _log = Logger('config');
+
+/// SharedPreferences keys for cached user settings.
+enum SettingsPrefKey {
+  timeZone('time_zone'),
+  colorByCategory('color_by_category'),
+  defaultView('default_view'),
+  colorSchemeTheme('color_scheme_theme'),
+  weekStartsOn('week_starts_on'),
+  whatsNewVersionSeen('whats_new_version_seen'),
+  showGettingStarted('show_getting_started'),
+  eventsColor('events_color'),
+  resourceColor('material_color'),
+  gradeColor('grade_color'),
+  defaultReminderType('default_reminder_type'),
+  defaultReminderOffset('default_reminder_offset'),
+  defaultReminderOffsetType('default_reminder_offset_type'),
+  calendarUseCategoryColors('calendar_use_category_colors'),
+  showPlannerTooltips('show_planner_tooltips'),
+  rememberFilterState('remember_filter_state'),
+  dragAndDropOnMobile('drag_and_drop_on_mobile'),
+  isSetupComplete('is_setup_complete'),
+  calendarEventLimit('calendar_event_limit'),
+  atRiskThreshold('at_risk_threshold'),
+  onTrackTolerance('on_track_tolerance'),
+  showWeekNumbers('show_week_numbers'),
+  gettingStartedLastPage('getting_started_last_page');
+
+  const SettingsPrefKey(this.key);
+
+  final String key;
+
+  static Iterable<String> get allKeys => values.map((v) => v.key);
+}
 
 class PrefService {
   FlutterSecureStorage? _secureStorageOverride;
@@ -16,13 +54,14 @@ class PrefService {
       _secureStorageOverride ??
       const FlutterSecureStorage(
         iOptions: IOSOptions(
-          accessibility: KeychainAccessibility.first_unlock,
+          accessibility: KeychainAccessibility.unlocked,
         ),
       );
 
   SharedPreferencesWithCache? _sharedStorage;
 
   bool _isInitialized = false;
+  Completer<void>? _initCompleter;
 
   static PrefService _instance = PrefService._internal();
 
@@ -49,13 +88,28 @@ class PrefService {
   }
 
   Future<void> init() async {
-    if (isInitialized) return;
+    if (_isInitialized) return;
 
-    _sharedStorage = await SharedPreferencesWithCache.create(
-      cacheOptions: const SharedPreferencesWithCacheOptions(),
-    );
+    if (_initCompleter != null) {
+      return _initCompleter!.future;
+    }
 
-    _isInitialized = true;
+    _initCompleter = Completer<void>();
+    try {
+      _sharedStorage = await SharedPreferencesWithCache.create(
+        cacheOptions: const SharedPreferencesWithCacheOptions(),
+      );
+      _isInitialized = true;
+      _initCompleter!.complete();
+    } catch (e) {
+      _initCompleter!.completeError(e);
+      _initCompleter = null;
+      rethrow;
+    } finally {
+      if (_isInitialized) {
+        _initCompleter = null;
+      }
+    }
   }
 
   bool get isInitialized => _isInitialized;
@@ -92,15 +146,24 @@ class PrefService {
     return _sharedStorage?.setBool(key, value);
   }
 
-  Future<String?> getSecure(String key) {
-    return _secureStorage.read(key: key);
+  Future<String?> getSecure(String key) async {
+    try {
+      return await _secureStorage.read(key: key);
+    } on PlatformException catch (e) {
+      if (e.message?.contains('-25308') == true) {
+        _log.warning('Keychain unavailable for key=$key (${e.message})');
+        return null;
+      }
+      rethrow;
+    }
   }
 
   Future<void> setSecure(String key, String value) async {
     try {
       await _secureStorage.write(key: key, value: value);
     } on PlatformException catch (e) {
-      // iOS keychain error -25299: item already exists. Delete and retry.
+      // Edge case for this iOS keychain error, which means the item already
+      // exists; delete and retry
       if (e.message?.contains('-25299') == true) {
         await _secureStorage.delete(key: key);
         await _secureStorage.write(key: key, value: value);
@@ -112,6 +175,11 @@ class PrefService {
 
   Future<void>? deleteSecure(String key) {
     return _secureStorage.delete(key: key);
+  }
+
+  Future<void> removeKeys(Iterable<String> keys) async {
+    if (_sharedStorage == null) return;
+    await Future.wait([for (final key in keys) _sharedStorage!.remove(key)]);
   }
 
   Future<List<void>>? clear() async {

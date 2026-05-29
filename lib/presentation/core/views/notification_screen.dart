@@ -5,12 +5,17 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/pref_service.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/data/models/notification/notification_model.dart';
@@ -26,9 +31,9 @@ import 'package:heliumapp/presentation/features/planner/bloc/planneritem_state.d
 import 'package:heliumapp/presentation/features/planner/bloc/reminder_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/reminder_event.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/reminder_state.dart';
-import 'package:heliumapp/presentation/features/planner/views/planner_item_add_screen.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
+import 'package:heliumapp/presentation/ui/components/generic_label.dart';
 import 'package:heliumapp/presentation/ui/components/non_touch_selectable_text.dart';
 import 'package:heliumapp/presentation/ui/feedback/empty_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
@@ -38,41 +43,33 @@ import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/conversion_helpers.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
-import 'package:heliumapp/utils/deep_link_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
+import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 
-/// Shows notifications screen (responsive: side panel on desktop, full-screen on mobile)
-Future<void> showNotifications(BuildContext context) {
-  final currentUri = router.routerDelegate.currentConfiguration.uri;
-  final hasDialogParam =
-      currentUri.queryParameters.containsKey(DeepLinkParam.dialog);
-  final basePath = hasDialogParam ? currentUri.path : null;
-
-  final useCompact = Responsive.useCompactLayout(context);
-
-  final result = showScreenAsDialog(
-    context,
-    child: NotificationsScreen(),
-    width: useCompact ? double.infinity : AppConstants.notificationsDialogWidth,
-    alignment: useCompact ? Alignment.center : Alignment.centerRight,
-    insetPadding: useCompact
-        ? EdgeInsets.zero
-        : const EdgeInsets.only(top: 16, bottom: 16, right: 16, left: 100),
-  );
-
-  if (basePath != null) {
-    return result.then((_) => clearRouteQueryParams(basePath));
-  }
-  return result;
+/// Navigates to the notifications route (responsive: side panel on desktop,
+/// full-screen on mobile). The route's pageBuilder handles dialog rendering.
+Future<void> showNotifications(BuildContext context) async {
+  unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.notificationsOpen, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
+  await context.push<void>(AppRoute.notificationsScreen);
 }
 
 class NotificationsScreen extends StatelessWidget {
+  /// Underlying shell tab path (e.g. `/notebook`, `/classes`) the dialog is
+  /// overlaying. Used to scope homework/event open-from-notification flows
+  /// to the originating shell so the planner-item editor lands there
+  /// instead of always on /planner.
+  final String shellPath;
+
   final DioClient _dioClient = DioClient();
 
-  NotificationsScreen({super.key});
+  NotificationsScreen({
+    super.key,
+    this.shellPath = AppRoute.plannerScreen,
+  });
 
-  StatefulWidget buildScreen() => const _NotificationsProvidedScreen();
+  StatefulWidget buildScreen() =>
+      _NotificationsProvidedScreen(shellPath: shellPath);
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +91,9 @@ class NotificationsScreen extends StatelessWidget {
 }
 
 class _NotificationsProvidedScreen extends StatefulWidget {
-  const _NotificationsProvidedScreen();
+  final String shellPath;
+
+  const _NotificationsProvidedScreen({required this.shellPath});
 
   @override
   State<_NotificationsProvidedScreen> createState() =>
@@ -140,15 +139,7 @@ class _NotificationsScreenState
   Future<UserSettingsModel?> loadSettings() {
     return super.loadSettings().then((settings) {
       if (mounted && settings != null) {
-        context.read<ReminderBloc>().add(
-          FetchRemindersEvent(
-            origin: EventOrigin.subScreen,
-            sent: true,
-            dismissed: false,
-            type: 3,
-            startOfRange: DateTime.now(),
-          ),
-        );
+        _fetchReminders();
       }
       return settings;
     });
@@ -168,11 +159,12 @@ class _NotificationsScreenState
             final shouldRemove =
                 reminder.dismissed ||
                 !reminder.sent ||
-                reminder.startOfRange.isAfter(DateTime.now());
+                reminder.startOfRange == null ||
+                reminder.startOfRange!.isAfter(DateTime.now());
 
             if (shouldRemove) {
               if (reminder.dismissed) {
-                showSnackBar(context, 'Reminder dismissed');
+                showSnackBar(context, 'Reminder dismissed.');
               }
               setState(() {
                 _notifications.removeWhere((n) => n.reminder.id == reminder.id);
@@ -232,24 +224,32 @@ class _NotificationsScreenState
           return ErrorCard(
             message: state.message!,
             source: 'notification_screen',
-            onReload: () {
-              context.read<ReminderBloc>().add(
-                FetchRemindersEvent(
-                  origin: EventOrigin.subScreen,
-                  sent: true,
-                  dismissed: false,
-                  type: 3,
-                  startOfRange: DateTime.now(),
-                ),
-              );
-            },
+            onReload: () => _fetchReminders(forceRefresh: true),
           );
         }
 
         if (_notifications.isEmpty) {
-          return EmptyCard(
-            icon: icon,
-            message: 'Reminders will appear here when they are due',
+          return Expanded(
+            child: RefreshIndicator(
+              onRefresh: () async => _fetchReminders(forceRefresh: true),
+              color: context.colorScheme.primary,
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
+                    ),
+                    child: EmptyCard(
+                      icon: icon,
+                      message:
+                          'Reminders will appear here when they are due',
+                      expanded: false,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           );
         }
 
@@ -258,27 +258,76 @@ class _NotificationsScreenState
     );
   }
 
+  void _fetchReminders({bool forceRefresh = false}) {
+    context.read<ReminderBloc>().add(
+      FetchRemindersEvent(
+        origin: EventOrigin.subScreen,
+        sent: true,
+        dismissed: false,
+        type: 3,
+        startOfRange: DateTime.now(),
+        forceRefresh: forceRefresh,
+      ),
+    );
+  }
+
   Widget _buildNotificationsList() {
     return Expanded(
-      child: ListView.builder(
-        itemCount: _notifications.length,
-        itemBuilder: (context, index) {
-          final notification = _notifications[index];
-          return _buildNotificationRow(notification);
-        },
+      child: RefreshIndicator(
+        onRefresh: () async => _fetchReminders(forceRefresh: true),
+        color: context.colorScheme.primary,
+        child: ListView.builder(
+          itemCount: _notifications.length,
+          itemBuilder: (context, index) {
+            try {
+              final notification = _notifications[index];
+              return _buildNotificationRow(notification);
+            } catch (e, st) {
+              ErrorHelpers.logAndReport(
+                'Failed to render notification at index $index',
+                e,
+                st,
+              );
+              return const SizedBox.shrink();
+            }
+          },
+        ),
       ),
     );
   }
 
   void _populateInitialStateData(RemindersFetched state) {
     final reminders = state.reminders;
+
+    final unsupported = reminders.where((r) => r.startOfRange == null).toList();
+    for (final r in unsupported) {
+      ErrorHelpers.logAndReport(
+        'Skipping reminder ${r.id} with null startOfRange',
+        Exception('Reminder ${r.id} has null startOfRange'),
+        StackTrace.current,
+        hints: {'reminder_id': r.id},
+      );
+    }
+    reminders.removeWhere((r) => r.startOfRange == null);
+
     Sort.byStartOfRange(reminders, userSettings!.timeZone);
 
-    setState(() {
-      _notifications = reminders
-          .map((r) => _mapReminderToNotification(r))
-          .toList();
+    final notifications = <NotificationModel>[];
+    for (final r in reminders) {
+      try {
+        notifications.add(_mapReminderToNotification(r));
+      } catch (e, st) {
+        ErrorHelpers.logAndReport(
+          'Failed to map reminder ${r.id} to notification',
+          e,
+          st,
+          hints: {'reminder_id': r.id},
+        );
+      }
+    }
 
+    setState(() {
+      _notifications = notifications;
       isLoading = false;
     });
   }
@@ -295,18 +344,74 @@ class _NotificationsScreenState
     });
   }
 
+  Duration _offsetToDuration(ReminderModel reminder) {
+    switch (reminder.offsetType) {
+      case 1:
+        return Duration(hours: reminder.offset);
+      case 2:
+        return Duration(days: reminder.offset);
+      case 3:
+        return Duration(days: reminder.offset * 7);
+      default:
+        return Duration(minutes: reminder.offset);
+    }
+  }
+
+  String _formatCourseScheduleTime(ReminderModel reminder) {
+    final course = reminder.course?.entity;
+
+    // Derive the actual class start by adding the offset back to startOfRange,
+    // matching the backend's class_start = start_of_range + offset logic.
+    final classStartLocal = HeliumDateTime.toLocal(
+      reminder.startOfRange!.add(_offsetToDuration(reminder)),
+      userSettings!.timeZone,
+    );
+
+    if (course == null || course.schedules.isEmpty) {
+      return HeliumDateTime.formatDate(classStartLocal);
+    }
+
+    final dayIndex = HeliumDateTime.getDayIndex(classStartLocal);
+
+    // Search all schedules for one active on this day.
+    final activeSchedule = course.schedules
+        .where((s) => s.isDayActive(dayIndex))
+        .firstOrNull;
+
+    if (activeSchedule == null) {
+      return HeliumDateTime.formatDate(classStartLocal);
+    }
+
+    final startTime = activeSchedule.getStartTimeForDayIndex(dayIndex);
+    final endTime = activeSchedule.getEndTimeForDayIndex(dayIndex);
+    final classStart = DateTime(
+      classStartLocal.year,
+      classStartLocal.month,
+      classStartLocal.day,
+      startTime.hour,
+      startTime.minute,
+    );
+    final classEnd = DateTime(
+      classStartLocal.year,
+      classStartLocal.month,
+      classStartLocal.day,
+      endTime.hour,
+      endTime.minute,
+    );
+    return HeliumDateTime.formatDateTimeRange(classStart, classEnd, true, false);
+  }
+
   NotificationModel _mapReminderToNotification(
     ReminderModel reminder, {
     Color? existingColor,
   }) {
-    final PlannerItemBaseModel? plannerItem;
     final String title;
     final Color? color;
+    final String timestamp;
+
     if (reminder.homework != null) {
-      plannerItem = reminder.homework?.entity;
       final course = reminder.homework?.entity?.course.entity;
       final category = reminder.homework?.entity?.category.entity;
-
       title = reminder.homework?.entity?.title as String;
       color =
           existingColor ??
@@ -314,13 +419,23 @@ class _NotificationsScreenState
               ? category?.color
               : course?.color) ??
           FallbackConstants.fallbackColor;
-    } else {
-      plannerItem = reminder.event?.entity;
+      timestamp = reminder.homework!.entity!.start.toIso8601String();
+    } else if (reminder.event != null) {
       title = reminder.event?.entity?.title as String;
       color =
           existingColor ??
           userSettings?.eventsColor ??
           FallbackConstants.fallbackColor;
+      timestamp = reminder.event!.entity!.start.toIso8601String();
+    } else if (reminder.course != null) {
+      final course = reminder.course?.entity;
+      title = course?.title ?? '';
+      color = existingColor ?? course?.color ?? FallbackConstants.fallbackColor;
+      timestamp = reminder.startOfRange!.toIso8601String();
+    } else {
+      title = reminder.title;
+      color = existingColor ?? FallbackConstants.fallbackColor;
+      timestamp = reminder.startOfRange!.toIso8601String();
     }
 
     return NotificationModel(
@@ -328,19 +443,20 @@ class _NotificationsScreenState
       title: title,
       body: reminder.title,
       color: color,
-      timestamp: plannerItem!.start.toIso8601String(),
+      timestamp: timestamp,
       isRead: _readNotificationIds.contains(reminder.id),
       reminder: reminder,
     );
   }
 
   Widget _buildNotificationRow(NotificationModel notification) {
-    final PlannerItemBaseModel plannerItem;
+    final PlannerItemBaseModel? plannerItem;
     if (notification.reminder.homework != null) {
-      plannerItem =
-          notification.reminder.homework?.entity as PlannerItemBaseModel;
+      plannerItem = notification.reminder.homework?.entity;
+    } else if (notification.reminder.event != null) {
+      plannerItem = notification.reminder.event?.entity;
     } else {
-      plannerItem = notification.reminder.event?.entity as PlannerItemBaseModel;
+      plannerItem = null;
     }
 
     final isTouchDevice = Responsive.isTouchDevice(context);
@@ -350,7 +466,7 @@ class _NotificationsScreenState
       child: InkWell(
         onTap: () => _openNotification(notification),
         child: Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(12.0),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
@@ -362,9 +478,9 @@ class _NotificationsScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 8,
-                height: 8,
-                margin: const EdgeInsets.only(top: 6, right: 12),
+                width: 8.0,
+                height: 8.0,
+                margin: const EdgeInsets.only(top: 6, right: 12.0),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: notification.isRead
@@ -374,12 +490,12 @@ class _NotificationsScreenState
               ),
               if (notification.color != null)
                 Container(
-                  width: 4,
-                  height: 48,
-                  margin: const EdgeInsets.only(right: 12),
+                  width: 4.0,
+                  height: 48.0,
+                  margin: const EdgeInsets.only(right: 12.0),
                   decoration: BoxDecoration(
                     color: notification.color,
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(2.0),
                   ),
                 ),
               Expanded(
@@ -388,10 +504,13 @@ class _NotificationsScreenState
                   children: [
                     Row(
                       children: [
-                        // When course label follows, Text hugs content;
+                        // When a badge follows, Text hugs content;
                         // when alone, Flexible allows ellipsis
                         if (plannerItem is HomeworkModel &&
-                            plannerItem.course.entity != null)
+                                plannerItem.course.entity != null ||
+                            notification.reminder.course?.entity != null &&
+                                notification
+                                    .reminder.course!.entity!.room.isNotEmpty)
                           Text(
                             notification.title,
                             style: AppStyles.standardBodyText(context).copyWith(
@@ -428,9 +547,28 @@ class _NotificationsScreenState
                               ),
                             ),
                           ),
+                        ] else if (notification.reminder.course?.entity !=
+                                null &&
+                            notification
+                                .reminder.course!.entity!.room.isNotEmpty) ...[
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: GenericLabel(
+                                label:
+                                    notification.reminder.course!.entity!.room,
+                                color:
+                                    notification.reminder.course!.entity!.color,
+                                icon: Icons.pin_drop_outlined,
+                                compact: true,
+                              ),
+                            ),
+                          ),
                         ],
                       ],
                     ),
+
                     const SizedBox(height: 4),
                     NonTouchSelectableText(
                       notification.body,
@@ -445,25 +583,25 @@ class _NotificationsScreenState
                     Row(
                       children: [
                         NonTouchSelectableText(
-                          HeliumDateTime.formatDateTimeRange(
-                            HeliumDateTime.toLocal(
-                              plannerItem.start,
-                              userSettings!.timeZone,
-                            ),
-                            HeliumDateTime.toLocal(
-                              plannerItem.end,
-                              userSettings!.timeZone,
-                            ),
-                            plannerItem.showEndTime,
-                            plannerItem.allDay,
-                          ),
-                          style: AppStyles.standardBodyTextLight(context)
-                              .copyWith(
-                                fontSize: 12,
-                                color: context.colorScheme.onSurface.withValues(
-                                  alpha: 0.5,
+                          plannerItem != null
+                              ? HeliumDateTime.formatDateTimeRange(
+                                  HeliumDateTime.toLocal(
+                                    plannerItem.start,
+                                    userSettings!.timeZone,
+                                  ),
+                                  HeliumDateTime.toLocal(
+                                    plannerItem.end,
+                                    userSettings!.timeZone,
+                                  ),
+                                  plannerItem.showEndTime,
+                                  plannerItem.allDay,
+                                )
+                              : _formatCourseScheduleTime(
+                                  notification.reminder,
                                 ),
-                              ),
+                          style: AppStyles.smallSecondaryTextLight(context).copyWith(
+                            color: context.colorScheme.onSurface.withValues(alpha: 0.5),
+                          ),
                           maxLines: 1,
                         ),
                       ],
@@ -521,73 +659,74 @@ class _NotificationsScreenState
     if (_isOpeningEntity) return;
     _isOpeningEntity = true;
 
-    _readNotificationIds.add(notification.id);
+    try {
+      _readNotificationIds.add(notification.id);
 
-    await _storeReadNotifications();
+      await _storeReadNotifications();
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    setState(() {
-      _notifications = _notifications.map((n) {
-        if (n.id == notification.id) {
-          return NotificationModel(
-            id: n.id,
-            title: n.title,
-            body: n.body,
-            color: n.color,
-            timestamp: n.timestamp,
-            isRead: true,
-            reminder: n.reminder,
+      setState(() {
+        _notifications = _notifications.map((n) {
+          if (n.id == notification.id) {
+            return NotificationModel(
+              id: n.id,
+              title: n.title,
+              body: n.body,
+              color: n.color,
+              timestamp: n.timestamp,
+              isRead: true,
+              reminder: n.reminder,
+            );
+          }
+          return n;
+        }).toList();
+      });
+
+      if (!mounted) return;
+
+      // Course reminders: navigate to /classes and open the course editor there.
+      final courseId = notification.reminder.course?.id;
+      if (courseId != null) {
+        context.pop();
+        // Defer navigation so the pop completes and GoRouter processes the stack
+        // change before we push the next route; calling router.go synchronously
+        // after pop can conflict with GoRouter's async redirect handling
+        Future.delayed(Duration.zero, () {
+          router.go(
+            '${AppRoute.coursesScreen}/$courseId/${courseDialogSteps.first}',
           );
-        }
-        return n;
-      }).toList();
-    });
+        });
+        return;
+      }
 
-    if (!mounted) return;
-
-    // Desktop: close dialog, then set entity param so shell opens the editor.
-    if (DialogModeProvider.isDialogMode(context)) {
+      // Homework / event reminders: close the notifications overlay, then
+      // open the planner item editor on the originating shell so the
+      // dialog stays anchored where the user was.
       final homeworkId = notification.reminder.homework?.id;
       final eventId = notification.reminder.event?.id;
-      final basePath = router.routerDelegate.currentConfiguration.uri.path;
-      Navigator.of(context).pop();
-      Future.delayed(Duration.zero, () {
-        if (homeworkId != null) {
-          router.replace(
-            '$basePath?${DeepLinkParam.homeworkId}=$homeworkId',
-          );
-        } else if (eventId != null) {
-          router.replace(
-            '$basePath?${DeepLinkParam.eventId}=$eventId',
-          );
-        }
-      });
-      return;
-    }
+      if (homeworkId == null && eventId == null) return;
 
-    await showPlannerItemAdd(
-      context,
-      eventId: notification.reminder.event?.id,
-      homeworkId: notification.reminder.homework?.id,
-      isEdit: true,
-      isNew: false,
-    );
-    _isOpeningEntity = false;
+      final entityPath =
+          homeworkId != null ? plannerItemHomeworkPath : plannerItemEventPath;
+      final entityId = homeworkId ?? eventId!;
+      final shellPath = widget.shellPath;
+      context.pop();
+      // Defer navigation so the pop completes and GoRouter processes the
+      // stack change before we push the next route.
+      Future.delayed(Duration.zero, () {
+        router.go(
+          '$shellPath/$entityPath/$entityId/'
+          '${plannerItemDialogSteps.first}',
+        );
+      });
+    } finally {
+      _isOpeningEntity = false;
+    }
   }
 
   Future<void> _dismissReminder(NotificationModel notification) async {
-    final req = ReminderRequestModel(
-      dismissed: true,
-      title: notification.title,
-      message: notification.body,
-      offset: notification.reminder.offset,
-      offsetType: notification.reminder.offsetType,
-      type: notification.reminder.type,
-      sent: notification.reminder.sent,
-      homework: notification.reminder.homework?.id,
-      event: notification.reminder.event?.id,
-    );
+    final req = ReminderRequestModel(dismissed: true);
 
     context.read<ReminderBloc>().add(
       UpdateReminderEvent(

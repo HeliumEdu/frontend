@@ -5,6 +5,7 @@
 //
 // For details regarding the license, please refer to the LICENSE file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io'
     if (dart.library.html) 'package:heliumapp/core/platform_stub.dart';
@@ -13,9 +14,11 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/pref_service.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/fcm_web_notifications_stub.dart'
     if (dart.library.html) 'package:heliumapp/core/fcm_web_notifications_web.dart'
@@ -27,7 +30,6 @@ import 'package:heliumapp/data/repositories/push_notification_repository_impl.da
 import 'package:heliumapp/data/sources/push_notification_remote_data_source.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
 import 'package:logging/logging.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
 
 final _log = Logger('core');
 
@@ -39,6 +41,8 @@ class FcmService {
 
   final Map<String, DateTime> _recentMessageIds = {};
   static const Duration _dedupeWindow = Duration(seconds: 30);
+
+  static void Function(String route)? _onForegroundTap;
 
   bool _isInitialized = false;
   bool _isSupported = true;
@@ -79,6 +83,10 @@ class FcmService {
   @visibleForTesting
   static void setInstanceForTesting(FcmService instance) {
     _instance = instance;
+  }
+
+  static void setForegroundTapCallback(void Function(String route) callback) {
+    _onForegroundTap = callback;
   }
 
   @visibleForTesting
@@ -123,6 +131,8 @@ class FcmService {
       await _getFCMToken();
 
       _configureMessageHandlers();
+
+      await _handleInitialMessage();
 
       await _registerToken();
 
@@ -285,10 +295,9 @@ class FcmService {
               _log.info(
                 'Removed stale push token ID: ${token.id} from this device',
               );
-              Sentry.metrics.count('fcm.push_token.stale_removed', 1);
             } catch (e) {
               _log.warning('Failed to delete stale push token ${token.id}', e);
-            Sentry.metrics.count('fcm.push_token.stale_delete_failed', 1);
+              unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.debugFcmTokenStaleFail, parameters: {'category': AnalyticsCategory.operational.value}));
             }
           }
         } catch (e) {
@@ -338,7 +347,6 @@ class FcmService {
 
     FirebaseMessaging.onMessage.listen(_onForegroundMessage);
     FirebaseMessaging.onMessageOpenedApp.listen(_onNotificationTap);
-    _handleInitialMessage();
 
     // iOS: APN token may become available after initial FCM setup
     _firebaseMessaging?.onTokenRefresh.listen((newToken) {
@@ -356,24 +364,19 @@ class FcmService {
       if (await _handleTestMessages(message, messageId)) return;
     }
 
-    final payload = json.decode(message.data['json_payload']);
+    final notification = _messageToNotification(message);
 
     final now = DateTime.now();
     _recentMessageIds.removeWhere(
       (_, ts) => now.difference(ts) > _dedupeWindow,
     );
 
-    if (_recentMessageIds.containsKey(payload['id'].toString())) {
+    if (_recentMessageIds.containsKey(notification.id.toString())) {
       _log.info('Foreground message $messageId within dedupe window, skipping');
-      Sentry.metrics.count('fcm.message.deduplicated', 1);
+      unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.debugFcmMessageDeduplicate, parameters: {'category': AnalyticsCategory.operational.value}));
       return;
     }
-    _recentMessageIds[payload['id'].toString()] = now;
-
-    final notification = PlannerHelper.mapPayloadToNotification(
-      message,
-      payload,
-    );
+    _recentMessageIds[notification.id.toString()] = now;
 
     await showLocalNotification(notification);
     _log.info('Foreground message $messageId notification displayed');
@@ -382,7 +385,7 @@ class FcmService {
   Future<void> _onNotificationTap(RemoteMessage message) async {
     final messageId = message.messageId;
     _log.info('Notification $messageId tapped');
-    await router.push(AppRoute.notificationsScreen);
+    await router.push(notificationsRoute);
   }
 
   /// Pending route to navigate to once the router is initialized.
@@ -392,6 +395,21 @@ class FcmService {
   Future<void> _handleInitialMessage() async {
     if (_firebaseMessaging == null) return;
 
+    // On web, cold-start URL is set by the service worker (openWindow) or
+    // external deep link. Capture it generically — getInitialMessage() is not
+    // reliable on web.
+    if (kIsWeb) {
+      final initialUri = Uri.base;
+      if (initialUri.queryParameters.isNotEmpty) {
+        _log.info('App cold-started at $initialUri');
+        pendingRoute = Uri(
+          path: initialUri.path,
+          queryParameters: initialUri.queryParameters,
+        ).toString();
+      }
+      return;
+    }
+
     final RemoteMessage? initialMessage = await _firebaseMessaging!
         .getInitialMessage();
 
@@ -399,7 +417,7 @@ class FcmService {
       _log.info('App opened from terminated state via notification');
       // Defer navigation - router may not be initialized yet during cold start.
       // The app's main widget should check pendingRoute after router is ready.
-      pendingRoute = AppRoute.notificationsScreen;
+      pendingRoute = notificationsRoute;
     }
   }
 
@@ -409,7 +427,14 @@ class FcmService {
     if (pendingRoute != null) {
       final route = pendingRoute!;
       pendingRoute = null;
-      router.push(route);
+      // On web, go() re-establishes the full intended URL after auth may have
+      // cleared query params during initialization. On mobile, push() preserves
+      // the back stack for the cold-start FCM tap case.
+      if (kIsWeb) {
+        router.go(route);
+      } else {
+        router.push(route);
+      }
     }
   }
 
@@ -418,7 +443,13 @@ class FcmService {
       if (await web_notifications.requestWebNotificationPermission()) {
         web_notifications.showWebNotification(
           notification,
-          (_) => router.push(AppRoute.notificationsScreen),
+          (_) {
+            if (_onForegroundTap != null) {
+              _onForegroundTap!(notificationsRoute);
+            } else {
+              router.go(notificationsRoute);
+            }
+          },
         );
       }
       return;
@@ -457,7 +488,7 @@ class FcmService {
 
   void _onNotificationTapped(NotificationResponse response) {
     _log.info('Local notification tapped: ${response.id}');
-    router.push(AppRoute.notificationsScreen);
+    router.push(notificationsRoute);
   }
 
   Future<void> registerToken({bool force = false}) async {
@@ -497,6 +528,15 @@ class FcmService {
 
   bool get isInitialized => _isInitialized;
 
+  @visibleForTesting
+  static String get notificationsRoute =>
+      '${AppRoute.plannerScreen}${AppRoute.notificationsScreen}';
+
+  static NotificationModel _messageToNotification(RemoteMessage message) {
+    final payload = json.decode(message.data['json_payload']);
+    return PlannerHelper.mapPayloadToNotification(payload);
+  }
+
   Future<bool> _handleTestMessages(
     RemoteMessage message,
     String messageId,
@@ -514,22 +554,10 @@ class FcmService {
 
         final body = message.notification?.body ?? '';
 
-        // Log to Sentry if we had to use fallback values
-        if (message.notification?.title == null && message.notification?.body == null) {
-          const msg = 'FCM notification has null title and body in test message handler';
-          _log.severe(msg);
-          Sentry.metrics.count('fcm.notification.null_title_and_body', 1);
-        }
-
-        final messageMap = message.toMap();
-        messageMap['notification']['title'] = title;
-
-        final remoteMessage = RemoteMessage.fromMap(messageMap);
-
         final payload = {
           'id': 1,
-          'title': title,
-          'message': body,
+          'notification_title': title,
+          'notification_body': body,
           'start_of_range': DateTime.now().toString(),
           'offset': 30,
           'offset_type': 0,
@@ -539,7 +567,7 @@ class FcmService {
         };
 
         await showLocalNotification(
-          PlannerHelper.mapPayloadToNotification(remoteMessage, payload),
+          PlannerHelper.mapPayloadToNotification(payload),
         );
       } else {
         _log.warning(
@@ -556,30 +584,15 @@ class FcmService {
 
 @pragma('vm:entry-point')
 Future<void> _onBackgroundMessage(RemoteMessage message) async {
+  // The OS displays the notification natively via AndroidConfig/APNSConfig.
+  // No display logic needed here; this handler exists to satisfy Firebase's
+  // background message registration requirement.
   try {
     await Firebase.initializeApp();
   } catch (e) {
-    _log.severe('Fireback may fail on devices without Google Play Service', e);
-    // Firebase may fail on devices without Google Play Services
+    _log.severe('Firebase initialization failed in background isolate', e);
     return;
   }
 
-  try {
-    final messageId = message.messageId ?? 'unknown';
-    _log.info('Background message $messageId received from FCM');
-
-    // Parse the reminder data from the message
-    final payload = json.decode(message.data['json_payload']);
-
-    final notification = PlannerHelper.mapPayloadToNotification(
-      message,
-      payload,
-    );
-
-    final fcmService = FcmService();
-    await fcmService.showLocalNotification(notification);
-    _log.info('Background message $messageId notification displayed');
-  } catch (e) {
-    _log.severe('Background message processing failed', e);
-  }
+  _log.info('Background message ${message.messageId ?? 'unknown'} received from FCM');
 }
