@@ -34,6 +34,7 @@ class AppleLoginEvent extends AuthEvent {}
 
 class MicrosoftLoginEvent extends AuthEvent {}
 
+
 class LogoutEvent extends AuthEvent {}
 
 class CheckAuthEvent extends AuthEvent {}
@@ -70,6 +71,18 @@ class ForgotPasswordEvent extends AuthEvent {
   final String email;
 
   ForgotPasswordEvent({required this.email});
+}
+
+class ResetPasswordEvent extends AuthEvent {
+  final String uid;
+  final String token;
+  final String password;
+
+  ResetPasswordEvent({
+    required this.uid,
+    required this.token,
+    required this.password,
+  });
 }
 
 class DeleteAccountEvent extends AuthEvent {

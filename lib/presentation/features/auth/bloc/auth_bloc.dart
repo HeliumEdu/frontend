@@ -19,9 +19,12 @@ import 'package:heliumapp/data/models/auth/request/change_password_request_model
 import 'package:heliumapp/data/models/auth/request/delete_account_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/forgot_password_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/refresh_token_request_model.dart';
+import 'package:heliumapp/data/models/auth/request/reset_password_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/core/analytics_service.dart';
+import 'package:heliumapp/core/jwt_utils.dart';
+import 'package:heliumapp/core/sentry_service.dart';
 import 'package:heliumapp/domain/repositories/auth_repository.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
@@ -42,6 +45,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<GoogleLoginEvent>(_onGoogleLogin);
     on<AppleLoginEvent>(_onAppleLogin);
     on<MicrosoftLoginEvent>(_onMicrosoftLogin);
+
     on<LogoutEvent>(_onLogout);
     on<CheckAuthEvent>(_onCheckAuth);
     on<RefreshTokenEvent>(_onRefreshToken);
@@ -52,6 +56,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<ChangePasswordEvent>(_onChangePassword);
     on<ChangeEmailEvent>(_onChangeEmail);
     on<ForgotPasswordEvent>(_onForgotPassword);
+    on<ResetPasswordEvent>(_onResetPassword);
     on<DeleteAccountEvent>(_onDeleteAccount);
     on<DeleteExampleScheduleEvent>(_onDeleteExampleSchedule);
     on<RefreshScheduleDataEvent>(_onRefreshScheduleData);
@@ -212,6 +217,32 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     }
   }
 
+  Future<void> _onResetPassword(
+    ResetPasswordEvent event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(AuthLoading());
+
+    try {
+      final request = ResetPasswordRequestModel(
+        uid: event.uid,
+        token: event.token,
+        password: event.password,
+      );
+      await authRepository.confirmPasswordReset(request);
+      emit(AuthLoggedIn());
+    } on HeliumException catch (e) {
+      emit(AuthError(
+        message: e.displayMessage,
+        code: e.code,
+        httpStatusCode: e.httpStatusCode,
+        parsedError: e.parsedError,
+      ));
+    } catch (e) {
+      emit(AuthError(message: HeliumException.unexpectedError));
+    }
+  }
+
   Future<void> _onLogin(LoginEvent event, Emitter<AuthState> emit) async {
     emit(AuthLoading());
 
@@ -282,7 +313,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       );
     } catch (e, s) {
       _log.severe('$provider Sign-In error', e, s);
-      emit(AuthError(message: '$provider Sign-In failed: $e'));
+      emit(AuthError(message: '$provider Sign In failed: $e'));
     }
   }
 
@@ -324,6 +355,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       emit,
     );
   }
+
 
   Future<void> _onLogout(LogoutEvent event, Emitter<AuthState> emit) async {
     emit(AuthLoading());
@@ -379,6 +411,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       if (accessToken?.isNotEmpty ?? false) {
         try {
           await dioClient.fetchSettings();
+
+          final userId = JwtUtils.getUserId(accessToken!);
+          SentryService().setUser(userId?.toString());
 
           emit(AuthAuthenticated());
         } catch (e) {

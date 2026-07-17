@@ -57,6 +57,27 @@
 		<false/>
 		<key>ITSAppUsesNonExemptEncryption</key>
 		<false/>
+		<key>UIApplicationSceneManifest</key>
+		<dict>
+			<key>UIApplicationSupportsMultipleScenes</key>
+			<false/>
+			<key>UISceneConfigurations</key>
+			<dict>
+				<key>UIWindowSceneSessionRoleApplication</key>
+				<array>
+					<dict>
+						<key>UISceneClassName</key>
+						<string>UIWindowScene</string>
+						<key>UISceneDelegateClassName</key>
+						<string>FlutterSceneDelegate</string>
+						<key>UISceneConfigurationName</key>
+						<string>flutter</string>
+						<key>UISceneStoryboardFile</key>
+						<string>Main</string>
+					</dict>
+				</array>
+			</dict>
+		</dict>
 		<key>CFBundleURLTypes</key>
 		<array>
 			<dict>
@@ -65,6 +86,8 @@
 				<key>CFBundleURLSchemes</key>
 				<array>
 					<string>com.googleusercontent.apps.643279973445-jfl7v2elnh84ld4drtlkekt5b8e5llg0</string>
+					<!-- Required for Firebase Auth signInWithProvider (Microsoft) ASWebAuthenticationSession callback -->
+					<string>com.heliumedu.heliumapp</string>
 				</array>
 			</dict>
 		</array>

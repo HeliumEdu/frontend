@@ -75,8 +75,10 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
 
   List<AttachmentFile> filesToUpload = [];
   List<AttachmentModel> attachments = [];
+  Set<String> _failedFileTitles = {};
   bool isLoading = true;
   bool isSubmitting = false;
+  bool _initialFetchComplete = false;
 
   @mustBeOverridden
   FetchAttachmentsEvent createFetchAttachmentsEvent({
@@ -99,6 +101,7 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
     } else {
       setState(() {
         isLoading = false;
+        _initialFetchComplete = true;
       });
     }
   }
@@ -112,12 +115,18 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
     return BlocListener<AttachmentBloc, AttachmentState>(
       listener: (context, state) {
         if (state is AttachmentsError) {
-          SnackBarHelper.show(context, state.message!, type: SnackType.error, seconds: 4);
+          if (!_initialFetchComplete) {
+            setState(() => isLoading = false);
+          } else {
+            setState(() => _failedFileTitles = state.failedFilenames);
+            SnackBarHelper.show(context, state.message!, type: SnackType.error, seconds: 4);
+          }
         } else if (state is AttachmentsFetched) {
           setState(() {
             attachments = state.attachments;
             Sort.byTitle(attachments);
             isLoading = false;
+            _initialFetchComplete = true;
           });
         } else if (state is AttachmentsCreated) {
           SnackBarHelper.show(
@@ -161,7 +170,7 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
                         );
                       }
 
-                      if (state is AttachmentsError) {
+                      if (state is AttachmentsError && !_initialFetchComplete) {
                         return ErrorCard(
                           message: state.message!,
                           source: 'attachments_widget',
@@ -252,6 +261,7 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
       filesToUpload = result.files
           .map((f) => AttachmentFile(bytes: f.bytes, title: f.name))
           .toList();
+      _failedFileTitles = {};
     });
   }
 
@@ -268,6 +278,7 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
 
     setState(() {
       isSubmitting = true;
+      _failedFileTitles = {};
     });
 
     context.read<AttachmentBloc>().add(createCreateAttachmentsEvent());
@@ -291,6 +302,7 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
     AttachmentFile file,
     int index,
   ) {
+    final hasFailed = _failedFileTitles.contains(file.title);
     return Card(
       key: ValueKey('file_upload_$index'),
       child: Padding(
@@ -298,8 +310,8 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
         child: Row(
           children: [
             Icon(
-              Icons.insert_drive_file_outlined,
-              color: context.colorScheme.primary,
+              hasFailed ? Icons.error_outline : Icons.insert_drive_file_outlined,
+              color: hasFailed ? context.colorScheme.error : context.colorScheme.primary,
               size: Responsive.getIconSize(
                 context,
                 mobile: 20,
@@ -307,7 +319,7 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
                 desktop: 24,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -324,6 +336,9 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
               label: 'Remove from upload',
               button: true,
               child: IconButton(
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: () {
                   if (index < filesToUpload.length) {
                     // Defer setState so any in-progress frame caused by the tap
@@ -383,7 +398,7 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
                 desktop: 24,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               child: SelectableText(
                 attachment.title,
@@ -436,7 +451,7 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
       isLoading = true;
     });
 
-    final success = await HeliumStorage.downloadFile(
+    final errorMessage = await HeliumStorage.downloadFile(
       attachment.attachment,
       attachment.title,
     );
@@ -446,14 +461,11 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
     setState(() {
       isLoading = false;
     });
-    if (success) {
+
+    if (errorMessage == null) {
       SnackBarHelper.show(context, '"${attachment.title}" downloaded.');
     } else {
-      SnackBarHelper.show(
-        context,
-        'Failed to download "${attachment.title}".',
-        type: SnackType.error,
-      );
+      SnackBarHelper.show(context, errorMessage, type: SnackType.error);
     }
   }
 }

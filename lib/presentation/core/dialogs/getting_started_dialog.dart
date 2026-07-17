@@ -19,6 +19,7 @@ import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
+import 'package:heliumapp/core/motion_service.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
@@ -32,6 +33,7 @@ class _OnboardingCard {
   final IconData icon;
   final List<String> imagePaths;
   final bool stackedDevices;
+  final String? overlayImagePath;
 
   const _OnboardingCard({
     required this.title,
@@ -39,6 +41,7 @@ class _OnboardingCard {
     required this.icon,
     this.imagePaths = const [],
     this.stackedDevices = false,
+    this.overlayImagePath,
   });
 }
 
@@ -50,7 +53,7 @@ const _cards = [
         'see Helium in action. Take your time exploring — click through '
         'to see what you can do.',
     icon: Icons.rocket_launch_outlined,
-    imagePaths: ['assets/img/onboarding_welcome.png'],
+    imagePaths: ['assets/img/onboarding_month_view.png'],
   ),
   _OnboardingCard(
     title: 'One Planner, every view',
@@ -61,7 +64,7 @@ const _cards = [
         'schedule.',
     icon: Icons.calendar_month_outlined,
     imagePaths: [
-      'assets/img/onboarding_planner.png',
+      'assets/img/onboarding_week_view.png',
       'assets/img/onboarding_todos.png',
     ],
   ),
@@ -72,7 +75,7 @@ const _cards = [
         'assignments connect. Track deadlines, class times, locations, '
         'and Resources — all in one place.',
     icon: Icons.school_outlined,
-    imagePaths: ['assets/img/onboarding_classes.png'],
+    imagePaths: ['assets/img/onboarding_class_manager.png'],
   ),
   _OnboardingCard(
     title: 'Know your grades',
@@ -81,7 +84,11 @@ const _cards = [
         'and term in real time. Know where to focus, what is '
         'piling up, and calculate what you need to score on the final.',
     icon: Icons.bar_chart_outlined,
-    imagePaths: ['assets/img/onboarding_grades.png'],
+    imagePaths: [
+      'assets/img/onboarding_grades_dashboard.png',
+      'assets/img/onboarding_grades_breakdown.png',
+    ],
+    overlayImagePath: 'assets/img/onboarding_grade_calculator_square.png',
   ),
   _OnboardingCard(
     title: 'Notes for anything',
@@ -100,7 +107,7 @@ const _cards = [
         'Apple, or other calendars. Enable Feeds to share your Helium '
         'schedule back to those other apps.',
     icon: Icons.sync_outlined,
-    imagePaths: ['assets/img/onboarding_sync.png'],
+    imagePaths: ['assets/img/onboarding_external_calendars.png'],
   ),
   _OnboardingCard(
     title: 'Available everywhere',
@@ -114,9 +121,9 @@ const _cards = [
   _OnboardingCard(
     title: 'Ready when you are',
     description:
-        "You'll see this welcome screen each time you open Helium or "
-        'return after a break, so you can keep exploring. Once you '
-        'clear the example data, it will go away.',
+        "You'll see this welcome screen periodically until you clear the "
+        'example data, and until then, feel free to explore it and get a feel '
+        'for everything Helium has to offer.',
     icon: Icons.auto_delete_outlined,
     imagePaths: ['assets/img/onboarding_reminders.png'],
   ),
@@ -166,7 +173,7 @@ class _GettingStartedDialogWidgetState
     final path = router.routerDelegate.currentConfiguration.uri.path;
     final onShellTab =
         NavigationPage.values.any((page) => page.route == path);
-    if (!onShellTab) {
+    if (!onShellTab && Navigator.canPop(context)) {
       Navigator.of(context).pop();
     }
   }
@@ -268,7 +275,10 @@ class _GettingStartedDialogWidgetState
       imageWidget = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24.0),
         child: card.imagePaths.length > 1
-            ? _CyclingImage(imagePaths: card.imagePaths)
+            ? _CyclingImage(
+                imagePaths: card.imagePaths,
+                overlayImagePath: card.overlayImagePath,
+              )
             : Image.asset(
                 card.imagePaths.first,
                 fit: BoxFit.contain,
@@ -336,20 +346,29 @@ class _GettingStartedDialogWidgetState
       child: Row(
         children: [
           SizedBox(
-            width: 40,
+            width: 36,
             child: isFirst
                 ? const SizedBox.shrink()
                 : Semantics(
                     label: 'Previous',
                     button: true,
                     child: IconButton(
-                      onPressed: () => _pageController.previousPage(
-                        duration: AppConstants.uiAnimationDuration,
-                        curve: Curves.easeInOut,
-                      ),
+                      onPressed: () => MotionService().reduceMotion
+                          ? _pageController.jumpToPage(_currentPage - 1)
+                          : _pageController.previousPage(
+                              duration: AppConstants.uiAnimationDuration,
+                              curve: Curves.easeInOut,
+                            ),
                       icon: const Icon(Icons.chevron_left),
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
+                      constraints: const BoxConstraints(
+                        minWidth: 36,
+                        minHeight: 36,
+                      ),
+                      visualDensity: context.theme.visualDensity,
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                     ),
                   ),
           ),
@@ -361,26 +380,38 @@ class _GettingStartedDialogWidgetState
                 return MouseRegion(
                   cursor: SystemMouseCursors.click,
                   child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: () {
                       Feedback.forTap(context);
-                      _pageController.animateToPage(
-                        index,
-                        duration: AppConstants.uiAnimationDuration,
-                        curve: Curves.easeInOut,
-                      );
+                      if (MotionService().reduceMotion) {
+                        _pageController.jumpToPage(index);
+                      } else {
+                        _pageController.animateToPage(
+                          index,
+                          duration: AppConstants.uiAnimationDuration,
+                          curve: Curves.easeInOut,
+                        );
+                      }
                     },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      margin: const EdgeInsets.symmetric(horizontal: 4.0),
-                      width: isActive ? _activeDotSize : _dotSize,
-                      height: isActive ? _activeDotSize : _dotSize,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: isActive
-                            ? context.colorScheme.primary
-                            : context.colorScheme.onSurface.withValues(
-                                alpha: 0.25,
-                              ),
+                    child: SizedBox(
+                      width: 24,
+                      height: 36,
+                      child: Center(
+                        child: AnimatedContainer(
+                          duration: MotionService().effectiveDuration(
+                            const Duration(milliseconds: 200),
+                          ),
+                          width: isActive ? _activeDotSize : _dotSize,
+                          height: isActive ? _activeDotSize : _dotSize,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: isActive
+                                ? context.colorScheme.primary
+                                : context.colorScheme.onSurface.withValues(
+                                    alpha: 0.25,
+                                  ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -389,20 +420,29 @@ class _GettingStartedDialogWidgetState
             ),
           ),
           SizedBox(
-            width: 40,
+            width: 36,
             child: isLast
                 ? const SizedBox.shrink()
                 : Semantics(
                     label: 'Next',
                     button: true,
                     child: IconButton(
-                      onPressed: () => _pageController.nextPage(
-                        duration: AppConstants.uiAnimationDuration,
-                        curve: Curves.easeInOut,
-                      ),
+                      onPressed: () => MotionService().reduceMotion
+                          ? _pageController.jumpToPage(_currentPage + 1)
+                          : _pageController.nextPage(
+                              duration: AppConstants.uiAnimationDuration,
+                              curve: Curves.easeInOut,
+                            ),
                       icon: const Icon(Icons.chevron_right),
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
+                      constraints: const BoxConstraints(
+                        minWidth: 36,
+                        minHeight: 36,
+                      ),
+                      visualDensity: context.theme.visualDensity,
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                     ),
                   ),
           ),
@@ -458,15 +498,16 @@ class _GettingStartedDialogWidgetState
 
 class _CyclingImage extends StatefulWidget {
   final List<String> imagePaths;
+  final String? overlayImagePath;
 
-  const _CyclingImage({required this.imagePaths});
+  const _CyclingImage({required this.imagePaths, this.overlayImagePath});
 
   @override
   State<_CyclingImage> createState() => _CyclingImageState();
 }
 
 class _CyclingImageState extends State<_CyclingImage> {
-  static const _cycleDuration = Duration(milliseconds: 2500);
+  static const _cycleDuration = Duration(milliseconds: 3500);
   static const _fadeDuration = Duration(milliseconds: 600);
 
   int _currentIndex = 0;
@@ -490,14 +531,48 @@ class _CyclingImageState extends State<_CyclingImage> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: _fadeDuration,
-      child: Image.asset(
-        widget.imagePaths[_currentIndex],
-        key: ValueKey(_currentIndex),
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.high,
-      ),
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        AnimatedSwitcher(
+          duration: MotionService().effectiveDuration(_fadeDuration),
+          child: Image.asset(
+            widget.imagePaths[_currentIndex],
+            key: ValueKey(_currentIndex),
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.high,
+          ),
+        ),
+        if (widget.overlayImagePath != null)
+          AnimatedOpacity(
+            opacity: _currentIndex == 1 ? 1.0 : 0.0,
+            duration: MotionService().effectiveDuration(_fadeDuration),
+            child: FractionallySizedBox(
+              widthFactor: 0.40,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.25),
+                      blurRadius: 50,
+                      spreadRadius: -12,
+                      offset: const Offset(0, 25),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Image.asset(
+                    widget.overlayImagePath!,
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.high,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

@@ -47,7 +47,8 @@ import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:sign_in_button/sign_in_button.dart';
+import 'package:heliumapp/utils/url_helpers.dart';
 
 enum SettingsSubScreen {
   preferences,
@@ -113,6 +114,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
   String _version = '';
   bool _hasUsablePassword = true;
   bool _hasOAuthProviders = false;
+  List<String> _oauthProviders = [];
   bool _dangerZoneExpanded = false;
   Timer? _dangerZoneTimer;
   // Cached at sub-screen entry so title/form don't flash if _hasUsablePassword
@@ -333,6 +335,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
           if (state is AuthError) {
             // Only handle on the main settings page; sub-screens handle their own errors.
             if (_activeSubScreen == null) {
+              setState(() => isLoading = false);
               showSnackBar(context, state.message!, type: SnackType.error);
             }
           } else if (state is AuthProfileFetched) {
@@ -345,6 +348,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
               _emailChanging = state.user.emailChanging;
               _hasUsablePassword = state.user.hasUsablePassword;
               _hasOAuthProviders = state.user.hasOAuthProviders;
+              _oauthProviders = state.user.oauthProviders;
 
               isLoading = false;
             });
@@ -467,6 +471,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
   Widget _buildSettingsPage() {
     return Expanded(
       child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         child: Column(
           children: [
             _buildProfileArea(),
@@ -498,7 +503,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
                     const SizedBox(height: 4),
                     TextButton(
                       onPressed: () =>
-                          launchUrl(Uri.parse(AppConstants.githubUrl)),
+                          UrlHelpers.launchWebUrl(AppConstants.githubUrl),
                       child: Text(
                         'Open Source on GitHub',
                         style: AppStyles.smallSecondaryText(context).copyWith(
@@ -563,10 +568,12 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
               ),
               HeliumIconButton(
                 onPressed: () =>
-                    launchUrl(Uri.parse(AppConstants.supportPortalUrl)),
+                    UrlHelpers.launchWebUrl(AppConstants.supportPortalUrl),
                 icon: Icons.menu_book_outlined,
                 backgroundColor: context.colorScheme.onSurfaceVariant,
                 tooltip: 'Support Portal',
+                minimumSize: 40,
+                visualDensity: context.theme.visualDensity,
               ),
             ],
           ),
@@ -574,17 +581,31 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: LabelAndTextFormField(
-                      initialValue: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      readOnly: true,
-                      prefixIcon: Icons.email_outlined,
-                    ),
-                  ),
-                ],
+              LabelAndTextFormField(
+                initialValue: _email,
+                keyboardType: TextInputType.emailAddress,
+                readOnly: true,
+                prefixIcon: Icons.email_outlined,
+                inlineSuffix: _hasOAuthProviders
+                    ? Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final provider in _oauthProviders)
+                              if (_buildProviderBadge(provider) case final badge?) ...[
+                                const SizedBox(width: 6),
+                                Theme(
+                                  data: Theme.of(context).copyWith(
+                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: badge,
+                                ),
+                              ],
+                          ],
+                        ),
+                      )
+                    : null,
               ),
               if (_emailChanging != null && _emailChanging!.isNotEmpty) ...[
                 const SizedBox(height: 8),
@@ -598,6 +619,36 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget? _buildProviderBadge(String provider) {
+    // Google's SignInButton asserts mini != true; use SignInButtonBuilder
+    // directly with the package's own Google G image asset to match the mini
+    // style that Apple and Microsoft render via SignInButton(mini: true).
+    if (provider == 'google') {
+      return IgnorePointer(
+        child: SignInButtonBuilder(
+          text: '',
+          mini: true,
+          backgroundColor: Colors.white,
+          onPressed: () {},
+          image: Image.asset(
+            'assets/logos/google_light.png',
+            package: 'sign_in_button',
+            height: 24,
+          ),
+        ),
+      );
+    }
+    final button = switch (provider) {
+      'apple' => Buttons.apple,
+      'microsoft' => Buttons.microsoft,
+      _ => null,
+    };
+    if (button == null) return null;
+    return IgnorePointer(
+      child: SignInButton(button, mini: true, onPressed: () {}),
     );
   }
 
@@ -1164,6 +1215,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
             content: SizedBox(
               width: Responsive.getDialogWidth(context),
               child: SingleChildScrollView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 child: Form(
                   key: _deleteAccountFormController.formKey,
                   child: Column(

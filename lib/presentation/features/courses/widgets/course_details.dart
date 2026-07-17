@@ -110,6 +110,7 @@ class CourseDetailsState extends State<CourseDetails> {
       children: [
         Expanded(
           child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: Form(
               key: formController.formKey,
               child: Column(
@@ -394,7 +395,7 @@ class CourseDetailsState extends State<CourseDetails> {
 
       final request = CourseRequestModel(
         title: formController.titleController.text.trim(),
-        room: formController.roomController.text.trim(),
+        room: formController.isOnline ? '' : formController.roomController.text.trim(),
         credits: formController.creditsController.text.trim().isEmpty
             ? '0'
             : formController.creditsController.text.trim(),

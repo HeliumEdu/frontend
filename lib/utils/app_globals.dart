@@ -26,7 +26,8 @@ class AppConstants {
   static const supportWhereToStartUrl = '$_heliumBaseUrl/support/getting-started/where-to-start-with-helium';
   static const supportExternalCalendarsUrl = '$_heliumBaseUrl/support/sync-and-integration/how-to-sync-google-apple-or-other-calendars-into-helium-using-external-calendars';
   static const supportFeedsUrl = '$_heliumBaseUrl/support/sync-and-integration/how-to-sync-helium-out-to-google-apple-or-other-calendars-using-feeds';
-  static const supportImportExportUrl = '$_heliumBaseUrl/support/import-export-and-backup/using-exports-to-backup-data-move-between-accounts';
+  static const supportImportExportUrl = '$_heliumBaseUrl/support/import-export-and-backup/importing-and-exporting-your-data';
+  static const supportGradesDashboardUrl = '$_heliumBaseUrl/support/grades-and-progress/understanding-the-grades-dashboard/';
 
   static const assignmentIcon = Icons.assignment_outlined;
   static const eventIcon = Icons.event_outlined;
@@ -34,6 +35,7 @@ class AppConstants {
   static const externalCalendarIcon = Icons.hub;
 
   static const uiAnimationDuration = Duration(milliseconds: 300);
+  static const bottomSheetMaxHeightFactor = 0.5;
 
   static const authContainerSize = 120.0;
   static const minHeightForTrailingNav = 620.0;
@@ -45,7 +47,7 @@ class AppConstants {
 class FallbackConstants {
   static const fallbackColor = seedColor;
 
-  static const defaultViewIndex = 2;
+  static const defaultViewIndex = 0;
   static const defaultWeekStartsOn = 0;
   static const defaultTimeZone = 'UTC';
   static const defaultReminderType = 3;

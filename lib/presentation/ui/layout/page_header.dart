@@ -16,6 +16,7 @@ import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
+import 'package:heliumapp/utils/url_helpers.dart';
 
 enum ScreenType { page, subPage, entityPage }
 
@@ -30,7 +31,9 @@ class PageHeader extends StatelessWidget {
   final Function? saveAction;
   final IconData cancelIcon;
   final List<BlocProvider>? inheritableProviders;
-  final List<Widget> additionalButtons;
+  final List<Widget> additionalLeftButtons;
+  final List<Widget> additionalRightButtons;
+  final String? helpUrl;
 
   const PageHeader({
     super.key,
@@ -42,7 +45,9 @@ class PageHeader extends StatelessWidget {
     this.saveAction,
     this.cancelIcon = Icons.close,
     this.inheritableProviders,
-    this.additionalButtons = const [],
+    this.additionalLeftButtons = const [],
+    this.additionalRightButtons = const [],
+    this.helpUrl,
   });
 
   /// Returns true if the settings button should appear in the page header
@@ -70,6 +75,9 @@ class PageHeader extends StatelessWidget {
                   label: cancelIcon == Icons.close ? 'Close' : 'Back',
                   button: true,
                   child: IconButton(
+                    style: IconButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                     onPressed: () {
                       cancelAction?.call();
                     },
@@ -80,8 +88,8 @@ class PageHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              if (additionalButtons.isNotEmpty) const SizedBox(width: 8),
-              ...additionalButtons,
+              if (additionalLeftButtons.isNotEmpty) const SizedBox(width: 8),
+              ...additionalLeftButtons,
             ],
           )
         else if (showSettingsInHeader(context))
@@ -102,11 +110,34 @@ class PageHeader extends StatelessWidget {
 
         Row(
           children: [
+            ...additionalRightButtons,
+            if (additionalRightButtons.isNotEmpty) const SizedBox(width: 8),
+            if (screenType == ScreenType.page && helpUrl != null) ...[
+              Semantics(
+                label: 'Help',
+                button: true,
+                child: IconButton(
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => UrlHelpers.launchWebUrl(helpUrl!),
+                  tooltip: 'Learn more',
+                  icon: Icon(
+                    Icons.menu_book_outlined,
+                    color: context.colorScheme.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
             if (screenType == ScreenType.page)
               Semantics(
                 label: 'Notifications',
                 button: true,
                 child: IconButton(
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   onPressed: () {
                     final shellPath = BranchPathScope.of(context);
                     context.push('$shellPath${AppRoute.notificationsScreen}');
@@ -123,6 +154,9 @@ class PageHeader extends StatelessWidget {
                 button: true,
                 child: IconButton(
                   key: const Key(saveButtonKey),
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   onPressed: isLoading
                       ? null
                       : () {

@@ -69,7 +69,7 @@ class _ForgotPasswordScreenState
           } else if (state is AuthPasswordReset) {
             showSnackBar(
               context,
-              'Almost there! Check your email for a temporary password.',
+              'Check your email for a link to reset your password.',
               seconds: 6,
             );
 
@@ -136,10 +136,20 @@ class _ForgotPasswordScreenState
 
                 Text(
                   _emailSent
-                      ? "You've been emailed a temporary password. Sign in to your account using the temporary password, then change it immediately."
-                      : 'Enter the email associated with your account. We\'ll reset your password and send a temporary one to you.',
+                      ? 'Check your email for a link to reset your password.'
+                      : 'Enter the email associated with your account and we\'ll send you a password reset link.',
                   style: AppStyles.headingText(context),
+                  textAlign: TextAlign.center,
                 ),
+
+                if (_emailSent) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'If an account with a password exists for that address, you\'ll receive a reset link shortly.',
+                    style: AppStyles.smallSecondaryText(context),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
 
                 const SizedBox(height: 25),
 
@@ -157,7 +167,7 @@ class _ForgotPasswordScreenState
                   const SizedBox(height: 25),
 
                   HeliumElevatedButton(
-                    buttonText: 'Reset Password',
+                    buttonText: 'Send Reset Link',
                     isLoading: isSubmitting,
                     onPressed: _onSubmit,
                   ),

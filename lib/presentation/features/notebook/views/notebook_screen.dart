@@ -116,6 +116,8 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen>
       BlocListener<NoteBloc, NoteState>(
         listener: (context, state) {
           if (state is NotesError && state.origin == EventOrigin.screen) {
+            setState(() => isLoading = false);
+          } else if (state is NotesError && state.origin != EventOrigin.screen && state.origin != EventOrigin.subScreen) {
             showSnackBar(context, state.message!, type: SnackType.error);
           } else if (state is NotesFetched) {
             setState(() {
@@ -260,6 +262,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen>
                             focusNode: _searchFocusNode,
                             controller: _searchController,
                             style: AppStyles.formText(context),
+                            textAlignVertical: TextAlignVertical.center,
                             decoration: InputDecoration(
                               hintText: 'Search ...',
                               hintStyle: AppStyles.formHint(context),
@@ -421,7 +424,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen>
   }
 
   void _saveFilterStateIfEnabled() {
-    if (!(userSettings?.rememberFilterState ?? false)) return;
+    if (!(userSettings?.rememberFilterState ?? FallbackConstants.defaultRememberFilterState)) return;
 
     final filterState = {
       'filterEntityTypes': _filterEntityTypes.toList(),
@@ -509,12 +512,20 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen>
           iconWidget: Icon(
             Icons.book_outlined,
             size: 18,
-            color: userSettings?.resourceColor ?? context.colorScheme.secondary,
+            color: userSettings?.resourceColor ?? FallbackConstants.defaultResourceColor,
           ),
         ),
       ];
 
-      return Padding(
+      return Material(
+        color: context.colorScheme.surface,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight:
+                MediaQuery.of(context).size.height * AppConstants.bottomSheetMaxHeightFactor,
+          ),
+          child: SingleChildScrollView(
+            child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -626,6 +637,9 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen>
             ),
           ],
         ),
+            ),
+          ),
+        ),
       );
     }
 
@@ -689,7 +703,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen>
       onDelete: (deletedNote) {
         this.context.read<NoteBloc>().add(
           DeleteNoteEvent(
-            origin: EventOrigin.screen,
+            origin: EventOrigin.dialog,
             noteId: deletedNote.id,
           ),
         );

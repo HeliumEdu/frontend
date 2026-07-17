@@ -29,6 +29,7 @@ import 'package:heliumapp/domain/repositories/event_repository.dart';
 import 'package:heliumapp/domain/repositories/external_calendar_repository.dart';
 import 'package:heliumapp/domain/repositories/homework_repository.dart';
 import 'package:heliumapp/utils/app_globals.dart';
+import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
 import 'package:heliumapp/utils/search_helpers.dart';
@@ -62,10 +63,11 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   final Map<String, List<PlannerItemBaseModel>> _dateRangeCache = {};
 
   bool _hasLoadedInitialData = false;
-  Map<int, bool> _filteredCourses = {};
+  Map<int, bool> _selectedCourses = {};
   List<String> _filterCategories = [];
   List<String> _filterTypes = [];
   Set<String> _filterStatuses = {};
+  Set<int> _selectedExternalCalendarIds = {};
   String _searchQuery = '';
   int _todosItemsPerPage = 10;
   final Map<int, bool> _completedOverrides = {};
@@ -274,13 +276,15 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
 
   bool get hasLoadedInitialData => _hasLoadedInitialData;
 
-  Map<int, bool> get filteredCourses => _filteredCourses;
+  Map<int, bool> get selectedCourses => _selectedCourses;
 
   List<String> get filterCategories => _filterCategories;
 
   List<String> get filterTypes => _filterTypes;
 
   Set<String> get filterStatuses => _filterStatuses;
+
+  Set<int> get selectedExternalCalendarIds => _selectedExternalCalendarIds;
 
   String get searchQuery => _searchQuery;
 
@@ -325,7 +329,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   /// Returns items that occur on [day] from the current filtered appointments.
   /// Recurring schedule items are expanded into day-specific occurrences.
   List<PlannerItemBaseModel> getItemsForDay(DateTime day) {
-    final dayStart = DateTime(day.year, day.month, day.day);
+    final dayStart = HeliumDateTime.dateOnly(day);
     final dayEnd = dayStart.add(const Duration(days: 1));
     final itemsForDay = <PlannerItemBaseModel>[];
 
@@ -633,9 +637,24 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
 
   String _cacheKey(DateTime from, DateTime to) {
     // API query parameters are date-only, so cache keys can be the same
-    final fromKey = DateTime(from.year, from.month, from.day);
-    final toKey = DateTime(to.year, to.month, to.day);
+    final fromKey = HeliumDateTime.dateOnly(from);
+    final toKey = HeliumDateTime.dateOnly(to);
     return '${fromKey.toIso8601String()}_${toKey.toIso8601String()}';
+  }
+
+  bool isOnlineForItem(PlannerItemBaseModel plannerItem) {
+    if (plannerItem is HomeworkModel) {
+      final course = courses?.firstWhereOrNull(
+        (c) => c.id == plannerItem.course.id,
+      );
+      return course?.isOnline ?? false;
+    } else if (plannerItem is CourseScheduleEventModel) {
+      final courseId = int.tryParse(plannerItem.ownerId);
+      final course = courses?.firstWhereOrNull((c) => c.id == courseId);
+      return course?.isOnline ?? false;
+    } else {
+      return false;
+    }
   }
 
   String? getLocationForItem(PlannerItemBaseModel plannerItem) {
@@ -643,10 +662,12 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       final course = courses?.firstWhereOrNull(
         (c) => c.id == plannerItem.course.id,
       );
+      if (course?.isOnline ?? false) return null;
       return course?.room;
     } else if (plannerItem is CourseScheduleEventModel) {
       final courseId = int.tryParse(plannerItem.ownerId);
       final course = courses?.firstWhereOrNull((c) => c.id == courseId);
+      if (course?.isOnline ?? false) return null;
       return course?.room;
     } else {
       return plannerItem.location;
@@ -730,7 +751,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     if (filterDebounceDuration == Duration.zero) {
       _applyFiltersSynchronously();
     } else {
-      await _applyFiltersAsync();
+      await _applyFiltersAsync(showOverlay: false);
     }
 
     if (!_hasLoadedInitialData) {
@@ -811,10 +832,19 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       items.addAll(_applySearchFilterToItems(courseScheduleEvents));
     }
 
-    // ExternalCalendar events - apply search filter only
+    // ExternalCalendar events - apply search and per-calendar filters
     if (includeAllTypes ||
         _filterTypes.contains(PlannerFilterType.externalCalendars.value)) {
-      items.addAll(_applySearchFilterToItems(allExternalCalendarEvents));
+      final externalEvents = _selectedExternalCalendarIds.isEmpty
+          ? allExternalCalendarEvents
+          : allExternalCalendarEvents
+                .where(
+                  (e) => _selectedExternalCalendarIds.contains(
+                    int.tryParse(e.ownerId),
+                  ),
+                )
+                .toList();
+      items.addAll(_applySearchFilterToItems(externalEvents));
     }
 
     // Sort using effective (override-aware) times so drag-drop optimistic
@@ -846,7 +876,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
         .toList();
   }
 
-  void setFilteredCourses(Map<int, bool> courses) {
+  void setSelectedCourses(Map<int, bool> courses) {
     final selectedCourses = courses.entries
         .where((e) => e.value)
         .map((e) => e.key)
@@ -854,7 +884,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     _log.info(
       'Course filter changed: ${selectedCourses.isEmpty ? "all" : selectedCourses.join(", ")}',
     );
-    _filteredCourses = courses;
+    _selectedCourses = courses;
     _saveFiltersIfEnabled();
     _applyFiltersAndNotify();
   }
@@ -886,6 +916,15 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     _applyFiltersAndNotify();
   }
 
+  void setSelectedExternalCalendarIds(Set<int> ids) {
+    _log.info(
+      'External calendar filter changed: ${ids.isEmpty ? "all" : ids.join(", ")}',
+    );
+    _selectedExternalCalendarIds = ids;
+    _saveFiltersIfEnabled();
+    _applyFiltersAndNotify();
+  }
+
   void setSearchQuery(String query) {
     _log.info('Search query changed: "${query.isEmpty ? "(empty)" : query}"');
     _searchQuery = query;
@@ -894,10 +933,11 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
 
   void clearFilters() {
     _log.info('All filters cleared');
-    _filteredCourses = {};
+    _selectedCourses = {};
     _filterCategories = [];
     _filterTypes = [];
     _filterStatuses = {};
+    _selectedExternalCalendarIds = {};
     _saveFiltersIfEnabled();
     _applyFiltersAndNotify();
   }
@@ -906,12 +946,13 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     if (!userSettings.rememberFilterState) return;
 
     final filterState = {
-      'filteredCourses': _filteredCourses.map(
+      'filteredCourses': _selectedCourses.map(
         (key, value) => MapEntry(key.toString(), value),
       ),
       'filterCategories': _filterCategories,
       'filterTypes': _filterTypes,
       'filterStatuses': _filterStatuses.toList(),
+      'selectedExternalCalendars': _selectedExternalCalendarIds.toList(),
     };
 
     PrefService().setString('saved_filter_state', jsonEncode(filterState));
@@ -936,7 +977,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       final savedCourses =
           filterState['filteredCourses'] as Map<String, dynamic>?;
       if (savedCourses != null) {
-        _filteredCourses = savedCourses.map(
+        _selectedCourses = savedCourses.map(
           (key, value) => MapEntry(int.parse(key), value as bool),
         );
       }
@@ -954,6 +995,13 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       final savedStatuses = filterState['filterStatuses'] as List<dynamic>?;
       if (savedStatuses != null) {
         _filterStatuses = savedStatuses.cast<String>().toSet();
+      }
+
+      final savedExternalCalendars =
+          filterState['selectedExternalCalendars'] as List<dynamic>?;
+      if (savedExternalCalendars != null) {
+        _selectedExternalCalendarIds =
+            savedExternalCalendars.map((e) => e as int).toSet();
       }
 
       _log.info('Filter state restored');
@@ -1209,10 +1257,14 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     }
   }
 
-  Future<void> _applyFiltersAsync() async {
+  /// [showOverlay] drives the screen's full-area refresh scrim via
+  /// [isRefreshing]. It's suppressed when called from [handleLoadMore], where
+  /// SfCalendar already shows its own built-in loader — avoiding two
+  /// overlapping spinners on calendar-driven loads.
+  Future<void> _applyFiltersAsync({bool showOverlay = true}) async {
     if (_isFilteringInProgress) return;
     _isFilteringInProgress = true;
-    _isRefreshing = true;
+    if (showOverlay) _isRefreshing = true;
     // Defer notification to avoid triggering rebuild during build phase
     // (handleLoadMore can be called during SfCalendar's layout)
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1234,6 +1286,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
         searchQuery: _searchQuery,
         categoryIdToTitle: _buildCategoryIdToTitleMap(),
         completedOverrides: Map.from(_completedOverrides),
+        selectedExternalCalendarIds: Set.from(_selectedExternalCalendarIds),
       );
 
       final input = FilterComputeInput(items: filterableItems, params: params);
@@ -1260,7 +1313,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       rethrow;
     } finally {
       _isFilteringInProgress = false;
-      _isRefreshing = false;
+      if (showOverlay) _isRefreshing = false;
     }
   }
 
@@ -1319,13 +1372,13 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   }
 
   bool _hasSelectedCourses() {
-    if (_filteredCourses.isEmpty) return false;
-    return _filteredCourses.values.any((isSelected) => isSelected);
+    if (_selectedCourses.isEmpty) return false;
+    return _selectedCourses.values.any((isSelected) => isSelected);
   }
 
   Set<int> _getSelectedCourseIds() {
-    if (_filteredCourses.isEmpty) return {};
-    return _filteredCourses.entries
+    if (_selectedCourses.isEmpty) return {};
+    return _selectedCourses.entries
         .where((entry) => entry.value)
         .map((entry) => entry.key)
         .toSet();

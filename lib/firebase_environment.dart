@@ -23,7 +23,6 @@ String get firebaseAuthDomain {
       return 'auth.heliumedu.com';
     }
 
-    // Derives auth domain from app host: app.{env.}heliumedu.com -> auth.{env.}heliumedu.com
     return host.replaceFirst('app.', 'auth.');
   }
 
@@ -31,9 +30,7 @@ String get firebaseAuthDomain {
 }
 
 FirebaseOptions firebaseOptionsWithOverrides() {
-  final base = DefaultFirebaseOptions.currentPlatform;
-  if (kIsWeb) {
-    return base.copyWith(authDomain: firebaseAuthDomain);
-  }
-  return base;
+  return DefaultFirebaseOptions.currentPlatform.copyWith(
+    authDomain: firebaseAuthDomain,
+  );
 }

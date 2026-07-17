@@ -7,6 +7,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +23,7 @@ import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/dirty_dialog_registry.dart';
 import 'package:heliumapp/core/analytics_service.dart';
+import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
@@ -36,22 +38,28 @@ import 'package:heliumapp/presentation/features/notebook/bloc/note_state.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
+import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/generic_label.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
+import 'package:heliumapp/presentation/ui/components/helium_quill_editor.dart';
+import 'package:heliumapp/presentation/ui/components/helium_quill_toolbar.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/notes_editor.dart';
 import 'package:heliumapp/presentation/ui/components/quill_search_bar.dart';
 import 'package:heliumapp/presentation/ui/components/resource_title_label.dart';
+import 'package:heliumapp/presentation/ui/feedback/discard_changes_scope.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/page_header.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
-import 'package:heliumapp/utils/search_helpers.dart';
 import 'package:heliumapp/utils/deep_link_helpers.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/print_service.dart';
 import 'package:heliumapp/utils/quill_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
+import 'package:heliumapp/utils/date_time_helpers.dart';
+import 'package:heliumapp/utils/search_helpers.dart';
+import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -75,8 +83,7 @@ Future<void> showNoteAdd(
   final queryParameters = <String, String>{
     if (linkHomeworkId != null)
       DeepLinkParam.linkHomeworkId: linkHomeworkId.toString(),
-    if (linkEventId != null)
-      DeepLinkParam.linkEventId: linkEventId.toString(),
+    if (linkEventId != null) DeepLinkParam.linkEventId: linkEventId.toString(),
     if (linkResourceId != null)
       DeepLinkParam.linkResourceId: linkResourceId.toString(),
   };
@@ -124,9 +131,9 @@ class NoteAddScreen extends StatefulWidget {
   State<NoteAddScreen> createState() => _NoteAddScreenState();
 }
 
-class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
-  static const _autoSaveDebounce = Duration(seconds: 5);
-  static const _maxAutoSaveErrors = 3;
+class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
+    with WidgetsBindingObserver {
+  static const _autoSaveDebounce = Duration(seconds: 1);
 
   final BasicFormController _formController = BasicFormController();
   final TextEditingController _titleController = TextEditingController();
@@ -136,11 +143,11 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
   PrintHandler? _printHandler;
 
   NoteModel? _note;
-  int? _currentNoteId;
   String? _linkedEntityType;
   String? _linkedEntityTitle;
   Color? _linkedEntityColor;
   bool? _linkedEntityCompleted;
+  int? _pendingLinkId;
   bool _showSearch = false;
   bool _hasRequestedInitialFocus = false;
   String? _registeredPrefix;
@@ -151,19 +158,21 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
   bool _isLinking = false;
   bool _pendingUnlink = false;
   String _linkPickerType = 'homework';
-  final TextEditingController _linkPickerSearchController = TextEditingController();
+  final TextEditingController _linkPickerSearchController =
+      TextEditingController();
   List<HomeworkModel> _linkableHomework = [];
   List<EventModel> _linkableEvents = [];
   List<ResourceModel> _linkableResources = [];
   List<CourseModel> _linkableCourses = [];
   List<ResourceGroupModel> _linkableResourceGroups = [];
+  List<CategoryModel> _linkableCategories = [];
 
   // Auto-save state
   SaveStatus _saveStatus = SaveStatus.saved;
   Timer? _debounceTimer;
   bool _isAutoSaving = false;
   int _autoSaveErrorCount = 0;
-  bool _autoSaveDisabled = false;
+  bool _isDiscardDialogOpen = false;
   StreamSubscription<DocChange>? _documentSubscription;
 
   String? _pendingRedirectRoute;
@@ -171,12 +180,19 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
   @override
   void initState() {
     super.initState();
-    _currentNoteId = widget.noteId;
-    _quillController = QuillController.basic();
+    WidgetsBinding.instance.addObserver(this);
+    _quillController = heliumQuillController();
     _saveStatus = widget.noteId == null ? SaveStatus.unsaved : SaveStatus.saved;
 
+    if (widget.linkHomeworkId != null) {
+      _pendingLinkId = widget.linkHomeworkId;
+    } else if (widget.linkEventId != null) {
+      _pendingLinkId = widget.linkEventId;
+    } else if (widget.linkResourceId != null) {
+      _pendingLinkId = widget.linkResourceId;
+    }
+
     _titleController.addListener(_onContentChanged);
-    _editorFocusNode.addListener(_onEditorFocusChanged);
     _printHandler = _printNote;
     PrintService().register(_printHandler!);
 
@@ -195,7 +211,19 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (_debounceTimer?.isActive == true) {
+        _debounceTimer!.cancel();
+        _triggerAutoSave();
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     router.routerDelegate.removeListener(_syncFromUrl);
     if (_registeredPrefix != null) {
       DirtyDialogRegistry.unregister(_registeredPrefix!);
@@ -204,7 +232,6 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
     _debounceTimer?.cancel();
     _documentSubscription?.cancel();
     _titleController.removeListener(_onContentChanged);
-    _editorFocusNode.removeListener(_onEditorFocusChanged);
     _titleController.dispose();
     _quillController.dispose();
     _titleFocusNode.dispose();
@@ -217,10 +244,8 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
   /// this dialog with the dirty-dialog guard so URL-driven dismissals can't
   /// silently lose unsaved changes.
   void _registerDirtyGuard() {
-    final prefix =
-        '${widget.shellPath}/notes/${_currentNoteId?.toString() ?? 'new'}';
-    final routerPath =
-        router.routerDelegate.currentConfiguration.uri.path;
+    final prefix = '${widget.shellPath}/${(_note?.id ?? widget.noteId)?.toString() ?? 'new'}';
+    final routerPath = router.routerDelegate.currentConfiguration.uri.path;
     // Prefer the routerDelegate's settled path if it already matches our
     // dialog (e.g. after a new-note save); otherwise fall back to the URL
     // the pageBuilder matched on, which is authoritative for the active
@@ -246,9 +271,14 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
   }
 
   bool get isDirty {
-    if (_autoSaveDisabled) return false;
-    return _saveStatus == SaveStatus.unsaved ||
-        _saveStatus == SaveStatus.error;
+    return _saveStatus == SaveStatus.unsaved || _saveStatus == SaveStatus.error;
+  }
+
+  Duration get _effectiveDebounce {
+    if (_autoSaveErrorCount == 0) return _autoSaveDebounce;
+    return Duration(
+      seconds: math.min(60, 5 * (1 << (_autoSaveErrorCount - 1))),
+    );
   }
 
   @override
@@ -282,6 +312,12 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
     ];
   }
 
+  @override
+  List<Widget> get additionalRightHeaderButtons {
+    if (_note == null && widget.noteId != null) return const [];
+    return [_buildSyncStatusIcon()];
+  }
+
   void _closeImmediately() {
     if (!mounted) return;
     final redirect = _pendingRedirectRoute;
@@ -292,7 +328,11 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
       return;
     }
     DirtyDialogRegistry.releaseActive();
-    context.pop();
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(widget.shellPath);
+    }
   }
 
   void _onDelete() {
@@ -311,23 +351,16 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
     );
   }
 
-  bool _hasContentChangedFromSaved() {
-    final currentTitle = _titleController.text;
-    final currentContent = jsonEncode(
-      _quillController.document.toDelta().toJson(),
-    );
-    return currentTitle != (_note?.title ?? '') ||
-        currentContent != _getSavedContentAsJson();
-  }
-
-  void _cancelAndClose() {
-    if (_pendingUnlink) {
-      setState(() {
-        _pendingUnlink = false;
-        if (!_hasContentChangedFromSaved()) _saveStatus = SaveStatus.saved;
-      });
+  Future<void> _cancelAndClose() async {
+    if ((isDirty && !_isNoteEmpty) || _pendingUnlink) {
+      _debounceTimer?.cancel();
+      _isDiscardDialogOpen = true;
+      final shouldDiscard = await confirmDiscardChanges(context);
+      _isDiscardDialogOpen = false;
+      if (!mounted) return;
+      if (!shouldDiscard) return;
     }
-    _saveAndClose();
+    _closeImmediately();
   }
 
   void _saveAndClose() {
@@ -364,11 +397,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
 
     // New linked note with empty body: skip stub creation
     final bodyIsEmpty = _quillController.document.toPlainText().trim().isEmpty;
-    if (_note?.id == null &&
-        (widget.linkEventId != null ||
-            widget.linkHomeworkId != null ||
-            widget.linkResourceId != null) &&
-        bodyIsEmpty) {
+    if (_note?.id == null && _linkedEntityType != null && bodyIsEmpty) {
       showSnackBar(
         context,
         'Note was empty, so nothing to save.',
@@ -387,43 +416,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
       return;
     }
 
-    _debounceTimer?.cancel();
-    setState(() {
-      isSubmitting = true;
-      _isAutoSaving = false;
-      _saveStatus = SaveStatus.saving;
-    });
-
-    final title = _titleController.text.trim();
-    final content = _quillController.document.toDelta().toJson();
-
-    if (_note?.id == null) {
-      context.read<NoteBloc>().add(
-        CreateNoteEvent(
-          origin: EventOrigin.subScreen,
-          request: NoteRequestModel(
-            title: title,
-            content: {'ops': content},
-            homeworkId: widget.linkHomeworkId,
-            eventId: widget.linkEventId,
-            resourceId: widget.linkResourceId,
-          ),
-        ),
-      );
-    } else {
-      context.read<NoteBloc>().add(
-        UpdateNoteEvent(
-          origin: EventOrigin.subScreen,
-          noteId: _note!.id,
-          request: NoteRequestModel(
-            title: title,
-            content: {'ops': content},
-            clearLinks: _pendingUnlink,
-          ),
-        ),
-      );
-      _pendingUnlink = false;
-    }
+    _performSave(isAutoSave: false);
   }
 
   @override
@@ -432,14 +425,37 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
       BlocListener<NoteBloc, NoteState>(
         listener: (context, state) {
           if (state is NotesError) {
-            if (_isAutoSaving) {
-              _handleAutoSaveError(state.message ?? 'Auto-save failed');
-              _isAutoSaving = false;
-            } else {
+            if (isLoading) {
+              showSnackBar(
+                context,
+                state.message!,
+                type: SnackType.error,
+                useRootMessenger: true,
+              );
+              _closeImmediately();
+            } else if (_isPickerLoading) {
               setState(() {
-                isSubmitting = false;
+                _isPickerLoading = false;
+                _showLinkPicker = false;
               });
               showSnackBar(context, state.message!, type: SnackType.error);
+            } else if (_isAutoSaving) {
+              if (_isLinking) {
+                setState(() { _isLinking = false; isSubmitting = false; });
+              } else if (_note == null) {
+                setState(() => isSubmitting = false);
+              }
+              if (_autoSaveErrorCount == 0) {
+                showSnackBar(context, state.message!, type: SnackType.error);
+              }
+              _handleAutoSaveError(state.message!);
+              _isAutoSaving = false;
+            } else {
+              setState(() => isSubmitting = false);
+              if (_autoSaveErrorCount == 0) {
+                showSnackBar(context, state.message!, type: SnackType.error);
+              }
+              _handleAutoSaveError('Manual save failed');
             }
           } else if (state is NoteScreenDataFetched) {
             setState(() {
@@ -469,13 +485,13 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
             if (_isAutoSaving) {
               // Auto-save created the note - update state but don't close
               setState(() {
+                isSubmitting = false;
                 _note = state.note;
-                _currentNoteId = state.note.id;
                 _saveStatus = SaveStatus.saved;
                 _autoSaveErrorCount = 0;
-                _autoSaveDisabled = false;
               });
               _isAutoSaving = false;
+              _onContentChanged();
               // Auto-save minted a real ID — the URL prefix that the
               // dirty-dialog guard owns has changed (`/notebook/new`
               // → `/notebook/<id>`), so swap the registration before
@@ -487,7 +503,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
               _registerDirtyGuard();
               if (!Responsive.isMobile(context)) {
                 context.go(
-                  '${widget.shellPath}/notes/${state.note.id}',
+                  '${widget.shellPath}/${state.note.id}',
                 );
               }
               showSnackBar(context, 'Note created.');
@@ -504,17 +520,18 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
               _linkableResources = state.resources;
               _linkableCourses = state.courses;
               _linkableResourceGroups = state.resourceGroups;
+              _linkableCategories = state.categories;
             });
           } else if (state is NoteUpdated) {
             if (_isAutoSaving) {
               // Auto-save or link change updated the note - update state but don't close
               setState(() {
+                if (_isLinking) isSubmitting = false;
                 _isLinking = false;
                 _pendingUnlink = false;
                 _note = state.note;
                 _saveStatus = SaveStatus.saved;
                 _autoSaveErrorCount = 0;
-                _autoSaveDisabled = false;
                 _linkedEntityType = state.note.linkedEntityType.isEmpty
                     ? null
                     : state.note.linkedEntityType;
@@ -523,6 +540,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
                 _linkedEntityColor = state.note.courseColor ?? state.note.categoryColor;
               });
               _isAutoSaving = false;
+              _onContentChanged();
             } else {
               // Manual save - close
               _pendingUnlink = false;
@@ -550,7 +568,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
-          _saveAndClose();
+          _cancelAndClose();
         },
         child: isCompact
             ? _buildCompactLayout(context, isCompact)
@@ -567,7 +585,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
   }
 
   void _onContentChanged() {
-    if (isLoading || _autoSaveDisabled || _saveStatus == SaveStatus.saving) {
+    if (isLoading || _saveStatus == SaveStatus.saving || _isDiscardDialogOpen) {
       return;
     }
 
@@ -584,7 +602,8 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
     }
 
     setState(() {
-      _saveStatus = SaveStatus.unsaved;
+      // Preserve error state — icon stays red until a save actually succeeds
+      if (_saveStatus != SaveStatus.error) _saveStatus = SaveStatus.unsaved;
     });
 
     // For new notes, only auto-save once title OR body is non-empty
@@ -596,20 +615,11 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
     }
 
     _debounceTimer?.cancel();
-    _debounceTimer = Timer(_autoSaveDebounce, _triggerAutoSave);
-  }
-
-  void _onEditorFocusChanged() {
-    // Trigger save on blur if there are unsaved changes
-    if (!_editorFocusNode.hasFocus &&
-        _saveStatus == SaveStatus.unsaved &&
-        !_autoSaveDisabled) {
-      _triggerAutoSave();
-    }
+    _debounceTimer = Timer(_effectiveDebounce, _triggerAutoSave);
   }
 
   void _triggerAutoSave() {
-    if (_saveStatus == SaveStatus.saving || _autoSaveDisabled) return;
+    if (_saveStatus == SaveStatus.saving || _isAutoSaving || _isDiscardDialogOpen) return;
 
     final title = _titleController.text.trim();
     final bodyIsEmpty = _quillController.document.toPlainText().trim().isEmpty;
@@ -617,11 +627,6 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
     // Require at least title or body
     if (title.isEmpty && bodyIsEmpty) return;
 
-    _performSave(isAutoSave: true);
-  }
-
-  void _onSaveIconTapped() {
-    if (_saveStatus == SaveStatus.saving) return;
     _performSave(isAutoSave: true);
   }
 
@@ -635,8 +640,9 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
     _debounceTimer?.cancel();
 
     setState(() {
-      _saveStatus = SaveStatus.saving;
+      if (_saveStatus != SaveStatus.error) _saveStatus = SaveStatus.saving;
       _isAutoSaving = isAutoSave;
+      if (!isAutoSave || _note?.id == null) isSubmitting = true;
     });
 
     final title = _titleController.text.trim();
@@ -649,9 +655,9 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
           request: NoteRequestModel(
             title: title,
             content: {'ops': content},
-            homeworkId: widget.linkHomeworkId,
-            eventId: widget.linkEventId,
-            resourceId: widget.linkResourceId,
+            homeworkId: _linkedEntityType == 'homework' ? _pendingLinkId : null,
+            eventId: _linkedEntityType == 'event' ? _pendingLinkId : null,
+            resourceId: _linkedEntityType == 'resource' ? _pendingLinkId : null,
           ),
         ),
       );
@@ -685,23 +691,11 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
           scope.setContexts('autosave_error', {'error': message}),
     );
 
-    if (_autoSaveErrorCount >= _maxAutoSaveErrors) {
-      setState(() {
-        _saveStatus = SaveStatus.error;
-        _autoSaveDisabled = true;
-      });
-      showSnackBar(
-        context,
-        'Auto-save disabled. Connect to the Internet and manually save to re-enable.',
-        type: SnackType.error,
-        seconds: 5,
-      );
-    } else {
-      setState(() {
-        _saveStatus = SaveStatus.error;
-      });
-      showSnackBar(context, message, type: SnackType.error);
-    }
+    setState(() => _saveStatus = SaveStatus.error);
+
+    // Reuse debounce slot to schedule background retry with backoff
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(_effectiveDebounce, _triggerAutoSave);
   }
 
   void _setupDocumentListener() {
@@ -753,6 +747,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
             .clamp(minEditorContainerHeight, double.infinity);
 
         return SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Form(
             key: _formController.formKey,
             child: Column(
@@ -790,7 +785,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
               _buildQuillToolbar(context, isCompact),
               const Divider(height: 1),
               Expanded(
-                child: QuillEditor.basic(
+                child: HeliumQuillEditor(
                   controller: _quillController,
                   focusNode: _editorFocusNode,
                   config: QuillEditorConfig(
@@ -806,7 +801,9 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
                           (HardwareKeyboard.instance.isMetaPressed ||
                               HardwareKeyboard.instance.isControlPressed);
                       if (isFindShortcut) {
-                        setState(() => _showSearch = !_showSearch);
+                        setState(() {
+                _showSearch = !_showSearch;
+              });
                         return KeyEventResult.handled;
                       }
                       return null;
@@ -837,14 +834,11 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
         builder: (context, constraints) {
           const double titleMinWidth = 225;
           const double badgeMaxWidth = 250;
-          const double gap = 4;
-          final hasBadge = _linkedEntityType != null || _note != null;
-          final effectiveBadgeMax = hasBadge
-              ? (constraints.maxWidth - titleMinWidth - gap * 2).clamp(
-                  0.0,
-                  badgeMaxWidth,
-                )
-              : 0.0;
+          const double gap = 8;
+          final effectiveBadgeMax = (constraints.maxWidth - titleMinWidth - gap * 2).clamp(
+            0.0,
+            badgeMaxWidth,
+          );
           return Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -859,15 +853,11 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
                   onFieldSubmitted: (_) => saveAction?.call(),
                 ),
               ),
-              if (hasBadge) ...[
-                const SizedBox(width: gap),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: effectiveBadgeMax),
-                  child: _buildLinkedEntityBadge(),
-                ),
-              ],
               const SizedBox(width: gap),
-              _buildSaveStatusIcon(),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: effectiveBadgeMax),
+                child: _buildLinkedEntityBadge(),
+              ),
             ],
           );
         },
@@ -877,133 +867,79 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
 
   Widget _buildQuillToolbar(BuildContext context, bool isCompact) {
     final isPhoneLandscape = Responsive.isPhoneLandscape(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: QuillSimpleToolbar(
-        controller: _quillController,
-        config: QuillSimpleToolbarConfig(
-          toolbarRunSpacing: 0,
-          customButtons: [
-            QuillToolbarCustomButtonOptions(
-              icon: const Icon(Icons.print_outlined),
-              tooltip: 'Print',
-              onPressed: _printNote,
-            ),
-          ],
-          showDividers: !isCompact,
-          showFontSize: !isCompact,
-          showHeaderStyle: !isCompact,
-          showInlineCode: !isCompact,
-          showClearFormat: !isCompact,
-          showStrikeThrough: !isCompact,
-          showAlignmentButtons: !isCompact,
-          showLeftAlignment: !isCompact,
-          showCenterAlignment: !isCompact,
-          showRightAlignment: !isCompact,
-          showCodeBlock: !isCompact,
-          showUnderLineButton: !isCompact,
-          showIndent: !isCompact,
-          showSubscript: !isCompact,
-          showSuperscript: !isCompact,
-          showBackgroundColorButton: !isCompact,
-          showRedo: !isCompact,
-          showSearchButton: !isPhoneLandscape,
-          buttonOptions: QuillSimpleToolbarButtonOptions(
-            search: QuillToolbarSearchButtonOptions(
-              customOnPressedCallback: (_) async {
-                setState(() {
-                  _showSearch = !_showSearch;
-                });
-              },
-            ),
-            base: QuillToolbarBaseButtonOptions(
-              iconTheme: QuillIconTheme(
-                iconButtonSelectedData: IconButtonData(
-                  style: ButtonStyle(
-                    backgroundColor: WidgetStatePropertyAll(
-                      context.colorScheme.primary,
-                    ),
-                    foregroundColor: WidgetStatePropertyAll(
-                      context.colorScheme.onPrimary,
-                    ),
-                    overlayColor: WidgetStatePropertyAll(
-                      context.colorScheme.onPrimary.withValues(alpha: 0.1),
-                    ),
-                  ),
-                ),
-                iconButtonUnselectedData: IconButtonData(
-                  color: context.colorScheme.onSurface,
-                ),
-              ),
-            ),
-            color: QuillToolbarColorButtonOptions(
-              customOnPressedCallback: (ctrl, isBackground) =>
-                  NotesEditor.showColorPicker(context, ctrl, isBackground),
-            ),
-            backgroundColor: QuillToolbarColorButtonOptions(
-              customOnPressedCallback: (ctrl, isBackground) =>
-                  NotesEditor.showColorPicker(context, ctrl, isBackground),
-            ),
+    final baseOptions = HeliumQuillToolbar.defaultButtonOptions(context);
+    return HeliumQuillToolbar(
+      controller: _quillController,
+      config: QuillSimpleToolbarConfig(
+        toolbarRunSpacing: 0,
+        toolbarSectionSpacing: 8,
+        customButtons: [
+          QuillToolbarCustomButtonOptions(
+            icon: const Icon(Icons.print_outlined),
+            tooltip: 'Print',
+            onPressed: _printNote,
           ),
+        ],
+        showDividers: !isCompact,
+        showFontSize: !isCompact,
+        showHeaderStyle: !isCompact,
+        showInlineCode: !isCompact,
+        showClearFormat: !isCompact,
+        showStrikeThrough: !isCompact,
+        showAlignmentButtons: !isCompact,
+        showLeftAlignment: !isCompact,
+        showCenterAlignment: !isCompact,
+        showRightAlignment: !isCompact,
+        showCodeBlock: !isCompact,
+        showUnderLineButton: !isCompact,
+        showIndent: !isCompact,
+        showSubscript: !isCompact,
+        showSuperscript: !isCompact,
+        showBackgroundColorButton: !isCompact,
+        showRedo: !isCompact,
+        showSearchButton: !isPhoneLandscape,
+        buttonOptions: QuillSimpleToolbarButtonOptions(
+          search: QuillToolbarSearchButtonOptions(
+            customOnPressedCallback: (_) async {
+              setState(() {
+                _showSearch = !_showSearch;
+              });
+            },
+          ),
+          base: baseOptions.base,
+          color: baseOptions.color,
+          backgroundColor: baseOptions.backgroundColor,
         ),
       ),
     );
   }
 
-  Widget _buildSaveStatusIcon() {
+  Widget _buildSyncStatusIcon() {
     final IconData icon;
     final Color color;
     final String tooltip;
-    final bool animate;
 
-    switch (_saveStatus) {
-      case SaveStatus.unsaved:
-        icon = Icons.cloud_outlined;
-        color = context.colorScheme.onSurface.withValues(alpha: 0.5);
-        tooltip = 'Unsaved changes';
-        animate = false;
-      case SaveStatus.saving:
-        icon = Icons.sync;
-        color = context.colorScheme.primary;
-        tooltip = 'Saving ...';
-        animate = true;
-      case SaveStatus.saved:
-        icon = Icons.cloud_done_outlined;
-        color = context.colorScheme.primary;
-        tooltip = 'All changes saved';
-        animate = false;
-      case SaveStatus.error:
-        icon = Icons.cloud_off_outlined;
-        color = context.colorScheme.error;
-        tooltip = _autoSaveDisabled
-            ? 'Auto-save disabled - tap to retry'
-            : 'Save failed - tap to retry';
-        animate = false;
+    if (_saveStatus == SaveStatus.error) {
+      icon = Icons.cloud_off_outlined;
+      color = context.colorScheme.error;
+      tooltip = 'Auto-save failed, will retry';
+    } else if (_note == null) {
+      icon = Icons.cloud_outlined;
+      color = context.colorScheme.onSurface.withValues(alpha: 0.5);
+      tooltip = 'Auto-save not yet active';
+    } else {
+      icon = Icons.cloud_outlined;
+      color = context.colorScheme.primary;
+      tooltip = 'Auto-save active';
     }
 
-    final isEmpty = _isNoteEmpty;
-    final isDisabled = isEmpty || _saveStatus == SaveStatus.saving;
-
-    // Dim the icon when disabled due to empty note
-    final effectiveColor = isEmpty ? color.withValues(alpha: 0.3) : color;
-
-    Widget iconWidget = Icon(icon, size: 18, color: effectiveColor);
-
-    if (animate) {
-      iconWidget = _AnimatedSyncIcon(color: effectiveColor);
-    }
-
-    final button = InkWell(
-      onTap: isDisabled ? null : _onSaveIconTapped,
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(padding: const EdgeInsets.all(8), child: iconWidget),
+    return Tooltip(
+      message: tooltip,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Icon(icon, size: 18, color: color),
+      ),
     );
-
-    if (isEmpty) {
-      return Semantics(label: tooltip, button: true, child: button);
-    }
-
-    return Tooltip(message: tooltip, child: button);
   }
 
   Future<void> _printNote() async {
@@ -1095,8 +1031,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
     // Prefer the loaded note's completion (existing-edit flow) but fall
     // back to the linked-entity fetch's completion (new-note flow).
     final completed = _note?.linkedEntityCompleted ?? _linkedEntityCompleted;
-    final strikethrough =
-        completed == true ? TextDecoration.lineThrough : null;
+    final strikethrough = completed == true ? TextDecoration.lineThrough : null;
 
     // Standalone note: show tappable badge with link icon to open the picker.
     if (entityType.isEmpty) {
@@ -1115,7 +1050,10 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
                     _isPickerLoading = true;
                   });
                   context.read<NoteBloc>().add(
-                    FetchLinkableEntitiesEvent(origin: EventOrigin.subScreen),
+                    FetchLinkableEntitiesEvent(
+                      origin: EventOrigin.subScreen,
+                      currentNoteId: _note?.id,
+                    ),
                   );
                 },
           child: Container(
@@ -1144,8 +1082,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
       );
     }
 
-    final VoidCallback? onDelete =
-        (_note != null && !_isLinking) ? _unlinkNote : null;
+    final VoidCallback? onDelete = !_isLinking ? _unlinkNote : null;
 
     final Widget badge;
     if (entityType == 'resource') {
@@ -1160,7 +1097,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
     } else if (entityType == 'event') {
       badge = GenericLabel(
         label: title,
-        color: userSettings?.eventsColor ?? context.colorScheme.tertiary,
+        color: userSettings?.eventsColor ?? FallbackConstants.defaultEventsColor,
         icon: AppConstants.eventIcon,
         textDecoration: strikethrough,
         onDelete: onDelete,
@@ -1170,12 +1107,12 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
       final courseColor = _note?.courseColor ?? _linkedEntityColor;
       final categoryColor = _note?.categoryColor;
       final badgeColor =
-          (userSettings?.colorByCategory ?? false) && categoryColor != null
+          (userSettings?.colorByCategory ?? FallbackConstants.defaultColorByCategory) && categoryColor != null
           ? categoryColor
           : courseColor;
       badge = GenericLabel(
         label: title,
-        color: badgeColor ?? context.colorScheme.primary,
+        color: badgeColor ?? FallbackConstants.fallbackColor,
         icon: AppConstants.assignmentIcon,
         textDecoration: strikethrough,
         onDelete: onDelete,
@@ -1187,9 +1124,9 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
     // new note being created via the linked-entity flow they come from the
     // widget params (the IDs the route was opened with).
     final entityId = switch (entityType) {
-      'homework' => _note?.homework.firstOrNull ?? widget.linkHomeworkId,
-      'event' => _note?.events.firstOrNull ?? widget.linkEventId,
-      'resource' => _note?.resources.firstOrNull ?? widget.linkResourceId,
+      'homework' => _note?.homework.firstOrNull ?? _pendingLinkId,
+      'event' => _note?.events.firstOrNull ?? _pendingLinkId,
+      'resource' => _note?.resources.firstOrNull ?? _pendingLinkId,
       _ => null,
     };
 
@@ -1230,9 +1167,9 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
   }
 
   void _unlinkNote() {
-    if (_note == null) return;
     setState(() {
-      _pendingUnlink = true;
+      if (_note != null) _pendingUnlink = true;
+      _pendingLinkId = null;
       _saveStatus = SaveStatus.unsaved;
       _linkedEntityType = null;
       _linkedEntityTitle = null;
@@ -1242,10 +1179,46 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
   }
 
   void _linkNoteTo(String type, int id, String title) {
-    if (_note == null) return;
+    if (_note == null) {
+      Color? color;
+      bool? completed;
+      if (type == 'homework') {
+        final homework = _linkableHomework.cast<HomeworkModel?>().firstWhere(
+          (h) => h?.id == id,
+          orElse: () => null,
+        );
+        final course = _linkableCourses.cast<CourseModel?>().firstWhere(
+          (c) => c?.id == homework?.course.id,
+          orElse: () => null,
+        );
+        final category = _linkableCategories.cast<CategoryModel?>().firstWhere(
+          (c) => c?.id == homework?.category.id,
+          orElse: () => null,
+        );
+        color = (userSettings?.colorByCategory ?? FallbackConstants.defaultColorByCategory) && category != null
+            ? category.color
+            : course?.color;
+        completed = homework?.completed;
+      } else if (type == 'event') {
+        color = userSettings?.eventsColor;
+      }
+      setState(() {
+        _pendingLinkId = id;
+        _pendingUnlink = false;
+        _linkedEntityType = type;
+        _linkedEntityTitle = title;
+        _linkedEntityColor = color;
+        _linkedEntityCompleted = completed;
+        _showLinkPicker = false;
+        _linkPickerSearchController.clear();
+      });
+      return;
+    }
+
     setState(() {
       _isAutoSaving = true;
       _isLinking = true;
+      isSubmitting = true;
       _pendingUnlink = false;
       _saveStatus = SaveStatus.saving;
       _showLinkPicker = false;
@@ -1267,7 +1240,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
 
   Widget _buildLinkPicker(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 4),
+      margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
         color: context.colorScheme.surface,
         border: Border.all(
@@ -1279,12 +1252,18 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                  padding: const EdgeInsets.all(8),
                   child: Row(
                     children: [
                       SegmentedButton<String>(
                         selected: {_linkPickerType},
                         showSelectedIcon: false,
+                        style: ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: Responsive.isMobile(context)
+                              ? VisualDensity.compact
+                              : null,
+                        ),
                         onSelectionChanged: (selected) => setState(() {
                           _linkPickerType = selected.first;
                           _linkPickerSearchController.clear();
@@ -1328,6 +1307,12 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
                         label: 'Close',
                         button: true,
                         child: IconButton(
+                          visualDensity: Responsive.isMobile(context)
+                              ? VisualDensity.compact
+                              : context.theme.visualDensity,
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
                           icon: Icon(
                             Icons.close,
                             size: 20,
@@ -1335,7 +1320,6 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
                               alpha: 0.4,
                             ),
                           ),
-                          visualDensity: VisualDensity.compact,
                           onPressed: () => setState(() {
                             _showLinkPicker = false;
                             _linkPickerSearchController.clear();
@@ -1368,6 +1352,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
                           child: TextField(
                             controller: _linkPickerSearchController,
                             style: AppStyles.formText(context),
+                            textAlignVertical: TextAlignVertical.center,
                             decoration: InputDecoration(
                               hintText: 'Search ...',
                               hintStyle: AppStyles.formHint(context),
@@ -1446,7 +1431,8 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
         }
         final sortedCourseIds = byGroup.keys.toList()
           ..sort(
-            (a, b) => (courseIndex[a]?.title ?? '').compareTo(
+            (a, b) => Sort.compareNatural(
+              courseIndex[a]?.title ?? '',
               courseIndex[b]?.title ?? '',
             ),
           );
@@ -1456,16 +1442,33 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
             title: course?.title ?? '',
             color: course?.color,
           ));
-          for (final h in byGroup[courseId]!) {
-            rows.add(_LinkPickerItem(id: h.id, title: h.title));
+          final items = byGroup[courseId]!
+            ..sort((a, b) => a.start.compareTo(b.start));
+          for (final h in items) {
+            rows.add(_LinkPickerItem(
+              id: h.id,
+              title: h.title,
+              date: h.start,
+              allDay: h.allDay,
+              color: course?.color,
+              completed: h.completed,
+            ));
           }
         }
 
       case 'event':
-        for (final e in _linkableEvents) {
-          if (query.isEmpty || SearchHelper.matches(e.title, query)) {
-            rows.add(_LinkPickerItem(id: e.id, title: e.title));
-          }
+        final filteredEvents = _linkableEvents
+            .where((e) => query.isEmpty || SearchHelper.matches(e.title, query))
+            .toList()
+          ..sort((a, b) => a.start.compareTo(b.start));
+        for (final e in filteredEvents) {
+          rows.add(_LinkPickerItem(
+            id: e.id,
+            title: e.title,
+            date: e.start,
+            allDay: e.allDay,
+            color: userSettings?.eventsColor ?? FallbackConstants.defaultEventsColor,
+          ));
         }
 
       default:
@@ -1483,14 +1486,21 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
         }
         final sortedGroupIds = byGroup.keys.toList()
           ..sort(
-            (a, b) => (groupIndex[a]?.title ?? '').compareTo(
+            (a, b) => Sort.compareNatural(
+              groupIndex[a]?.title ?? '',
               groupIndex[b]?.title ?? '',
             ),
           );
         for (final groupId in sortedGroupIds) {
           rows.add(_LinkGroupHeader(title: groupIndex[groupId]?.title ?? ''));
-          for (final r in byGroup[groupId]!) {
-            rows.add(_LinkPickerItem(id: r.id, title: r.title));
+          final items = byGroup[groupId]!
+            ..sort((a, b) => Sort.compareNatural(a.title, b.title));
+          for (final r in items) {
+            rows.add(_LinkPickerItem(
+              id: r.id,
+              title: r.title,
+              color: userSettings?.resourceColor ?? FallbackConstants.defaultResourceColor,
+            ));
           }
         }
     }
@@ -1510,35 +1520,75 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen> {
       );
     }
 
-    return ListView.builder(
+    return Material(
+      type: MaterialType.transparency,
+      child: ListView.builder(
       itemCount: rows.length,
       itemBuilder: (context, index) {
         final row = rows[index];
         if (row is _LinkGroupHeader) {
+          final Widget groupBadge;
+          if (_linkPickerType == 'resource' && userSettings != null) {
+            groupBadge = ResourceTitleLabel(
+              title: row.title,
+              userSettings: userSettings!,
+              compact: true,
+            );
+          } else {
+            groupBadge = CourseTitleLabel(
+              title: row.title,
+              color: row.color ?? FallbackConstants.fallbackColor,
+              compact: true,
+            );
+          }
           return Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-            child: Text(
-              row.title,
-              style: AppStyles.smallSecondaryText(context).copyWith(
-                color: row.color ?? onSurface50,
-                fontWeight: FontWeight.w600,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
+            child: groupBadge,
           );
         }
         final item = row as _LinkPickerItem;
-        return ListTile(
-          dense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-          title: Text(
-            item.title,
-            style: AppStyles.formText(context),
-            overflow: TextOverflow.ellipsis,
+        final accent = item.color ?? FallbackConstants.fallbackColor;
+        final dateText = item.date != null && userSettings != null
+            ? () {
+                final localDate =
+                    HeliumDateTime.toLocal(item.date!, userSettings!.timeZone);
+                return item.allDay
+                    ? HeliumDateTime.formatDateForTodos(localDate)
+                    : HeliumDateTime.formatDateAndTimeForTodos(localDate);
+              }()
+            : null;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: accent, width: 3)),
+            ),
+            child: ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.only(left: 10, right: 4),
+              title: Text(
+                item.title,
+                style: AppStyles.formText(context).copyWith(
+                  decoration:
+                      item.completed ? TextDecoration.lineThrough : null,
+                  decorationColor: context.colorScheme.onSurface,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: dateText != null
+                  ? Text(
+                      dateText,
+                      style: AppStyles.smallSecondaryText(context).copyWith(
+                        color: context.colorScheme.outline,
+                      ),
+                    )
+                  : null,
+              onTap: () => _linkNoteTo(_linkPickerType, item.id, item.title),
+            ),
           ),
-          onTap: () => _linkNoteTo(_linkPickerType, item.id, item.title),
         );
       },
+      ),
     );
   }
 }
@@ -1554,42 +1604,18 @@ class _LinkGroupHeader extends _LinkPickerRow {
 class _LinkPickerItem extends _LinkPickerRow {
   final int id;
   final String title;
-  _LinkPickerItem({required this.id, required this.title});
-}
+  final DateTime? date;
+  final bool allDay;
 
-class _AnimatedSyncIcon extends StatefulWidget {
-  final Color color;
+  final Color? color;
+  final bool completed;
 
-  const _AnimatedSyncIcon({required this.color});
-
-  @override
-  State<_AnimatedSyncIcon> createState() => _AnimatedSyncIconState();
-}
-
-class _AnimatedSyncIconState extends State<_AnimatedSyncIcon>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 1000),
-      vsync: this,
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return RotationTransition(
-      turns: _controller,
-      child: Icon(Icons.sync, size: 18, color: widget.color),
-    );
-  }
+  _LinkPickerItem({
+    required this.id,
+    required this.title,
+    this.date,
+    this.allDay = true,
+    this.color,
+    this.completed = false,
+  });
 }

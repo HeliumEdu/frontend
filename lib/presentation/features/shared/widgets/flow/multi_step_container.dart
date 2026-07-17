@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/dirty_dialog_registry.dart';
+import 'package:heliumapp/core/motion_service.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
@@ -41,12 +42,14 @@ class MultiStepDefinition {
 abstract class MultiStepContainer extends StatefulWidget {
   final bool isEdit;
   final bool isNew;
+  final String shellPath;
   final int initialStep;
 
   const MultiStepContainer({
     super.key,
     required this.isEdit,
     required this.isNew,
+    required this.shellPath,
     this.initialStep = 0,
   });
 }
@@ -115,7 +118,7 @@ abstract class MultiStepContainerState<T extends MultiStepContainer>
           _attemptDismiss();
         },
         child: AnimatedSwitcher(
-          duration: AppConstants.uiAnimationDuration,
+          duration: MotionService().effectiveDuration(AppConstants.uiAnimationDuration),
           transitionBuilder: (child, animation) {
             return SlideTransition(
               position:
@@ -154,7 +157,11 @@ abstract class MultiStepContainerState<T extends MultiStepContainer>
   void closeWithoutPrompt() {
     if (!mounted) return;
     DirtyDialogRegistry.releaseActive();
-    context.pop();
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(widget.shellPath);
+    }
   }
 
   Future<void> _attemptDismiss() async {

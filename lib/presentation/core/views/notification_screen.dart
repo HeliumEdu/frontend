@@ -151,7 +151,10 @@ class _NotificationsScreenState
       BlocListener<ReminderBloc, ReminderState>(
         listener: (context, state) {
           if (state is RemindersError) {
-            showSnackBar(context, state.message!, type: SnackType.error);
+            setState(() => isLoading = false);
+            if (state.origin != EventOrigin.screen) {
+              showSnackBar(context, state.message!, type: SnackType.error);
+            }
           } else if (state is RemindersFetched) {
             _populateInitialStateData(state);
           } else if (state is ReminderUpdated) {
@@ -220,11 +223,17 @@ class _NotificationsScreenState
           return const LoadingIndicator();
         }
 
-        if (state is RemindersError) {
-          return ErrorCard(
-            message: state.message!,
-            source: 'notification_screen',
-            onReload: () => _fetchReminders(forceRefresh: true),
+        if (state is RemindersError && state.origin == EventOrigin.screen) {
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: ErrorCard(
+                message: state.message!,
+                source: 'notification_screen',
+                onReload: () => _fetchReminders(forceRefresh: true),
+                expanded: false,
+              ),
+            ),
           );
         }
 
@@ -261,7 +270,7 @@ class _NotificationsScreenState
   void _fetchReminders({bool forceRefresh = false}) {
     context.read<ReminderBloc>().add(
       FetchRemindersEvent(
-        origin: EventOrigin.subScreen,
+        origin: EventOrigin.screen,
         sent: true,
         dismissed: false,
         type: 3,
@@ -612,6 +621,9 @@ class _NotificationsScreenState
               if (!isTouchDevice) ...[
                 const SizedBox(width: 4),
                 IconButton(
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   onPressed: () => _dismissReminder(notification),
                   icon: Icon(
                     Icons.close,
@@ -688,7 +700,7 @@ class _NotificationsScreenState
       // Course reminders: navigate to /classes and open the course editor there.
       final courseId = notification.reminder.course?.id;
       if (courseId != null) {
-        context.pop();
+        if (context.canPop()) context.pop();
         // Defer navigation so the pop completes and GoRouter processes the stack
         // change before we push the next route; calling router.go synchronously
         // after pop can conflict with GoRouter's async redirect handling
@@ -711,7 +723,7 @@ class _NotificationsScreenState
           homeworkId != null ? plannerItemHomeworkPath : plannerItemEventPath;
       final entityId = homeworkId ?? eventId!;
       final shellPath = widget.shellPath;
-      context.pop();
+      if (context.canPop()) context.pop();
       // Defer navigation so the pop completes and GoRouter processes the
       // stack change before we push the next route.
       Future.delayed(Duration.zero, () {

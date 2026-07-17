@@ -1,4 +1,4 @@
-.PHONY: all env install screenshots clean clean-chrome icons build-android build-android-release build-ios-dev build-ios build-ios-release update-version firebase-config build-web test start-platform stop-platform test-integration test-integration-smoke test-playwright coverage run-devserver build-docker-local build-docker run-docker stop-docker restart-docker publish
+.PHONY: all env install screenshots clean clean-chrome icons build-android build-android-release build-ios-dev build-ios build-ios-release update-version firebase-config build-web test start-platform stop-platform install-chromedriver test-integration test-integration-smoke test-playwright coverage run-devserver build-docker-local build-docker run-docker stop-docker restart-docker publish
 
 SHELL := /usr/bin/env bash
 TAG_VERSION ?= latest
@@ -30,6 +30,14 @@ ifdef SENTRY_DIST
 endif
 ifndef RELEASE_VERSION
     RELEASE_ARGS += --dart-define=PROJECT_API_HOST=$(PROJECT_API_HOST)
+endif
+
+BUILD_OVERRIDE_ARGS :=
+ifdef BUILD_NAME
+    BUILD_OVERRIDE_ARGS += --build-name=$(BUILD_NAME)
+endif
+ifdef BUILD_NUMBER
+    BUILD_OVERRIDE_ARGS += --build-number=$(BUILD_NUMBER)
 endif
 
 RUN_ARGS :=
@@ -120,7 +128,7 @@ build-ios: install
 	flutter build ios --debug --no-codesign
 
 build-ios-release: install
-	flutter build ipa --release --export-options-plist=ios/ExportOptions.plist --obfuscate --split-debug-info=build/symbols $(RELEASE_ARGS)
+	flutter build ipa --release --export-options-plist=ios/ExportOptions.plist --obfuscate --split-debug-info=build/symbols $(RELEASE_ARGS) $(BUILD_OVERRIDE_ARGS)
 
 build-web: install
 	flutter build web --release --source-maps --no-tree-shake-icons --pwa-strategy=none $(RELEASE_ARGS)
@@ -161,6 +169,9 @@ start-platform:
 
 stop-platform:
 	@curl -fsSL "https://raw.githubusercontent.com/HeliumEdu/platform/main/bin/stop-platform.sh?$$(date +%s)" | bash
+
+install-chromedriver:
+	npm install -g chromedriver
 
 test-integration:
 ifeq ($(ENVIRONMENT),dev-local)
