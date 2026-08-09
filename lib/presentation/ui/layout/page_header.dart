@@ -10,6 +10,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/core/notification_count_service.dart';
 import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/presentation/ui/components/settings_button.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
@@ -78,12 +79,16 @@ class PageHeader extends StatelessWidget {
                     style: IconButton.styleFrom(
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    onPressed: () {
-                      cancelAction?.call();
-                    },
+                    onPressed: isLoading
+                        ? null
+                        : () {
+                            cancelAction?.call();
+                          },
                     icon: Icon(
                       cancelIcon,
-                      color: context.colorScheme.secondary,
+                      color: isLoading
+                          ? context.colorScheme.secondary.withValues(alpha: 0.3)
+                          : context.colorScheme.secondary,
                     ),
                   ),
                 ),
@@ -111,7 +116,9 @@ class PageHeader extends StatelessWidget {
         Row(
           children: [
             ...additionalRightButtons,
-            if (additionalRightButtons.isNotEmpty) const SizedBox(width: 8),
+            if (additionalRightButtons.isNotEmpty &&
+                screenType != ScreenType.subPage)
+              const SizedBox(width: 8),
             if (screenType == ScreenType.page && helpUrl != null) ...[
               Semantics(
                 label: 'Help',
@@ -142,9 +149,21 @@ class PageHeader extends StatelessWidget {
                     final shellPath = BranchPathScope.of(context);
                     context.push('$shellPath${AppRoute.notificationsScreen}');
                   },
-                  icon: Icon(
-                    Icons.notifications,
-                    color: context.colorScheme.primary,
+                  icon: ValueListenableBuilder<int>(
+                    valueListenable: NotificationCountService().count,
+                    builder: (context, count, child) {
+                      final bell = Icon(
+                        Icons.notifications,
+                        color: context.colorScheme.primary,
+                      );
+                      if (count == 0) return bell;
+                      return Badge(
+                        backgroundColor: context.colorScheme.primaryContainer,
+                        textColor: context.colorScheme.onPrimaryContainer,
+                        label: Text(count > 99 ? '99+' : '$count'),
+                        child: bell,
+                      );
+                    },
                   ),
                 ),
               )
@@ -176,7 +195,8 @@ class PageHeader extends StatelessWidget {
               ),
 
             // Help keep things centered when no right button
-            if (screenType == ScreenType.subPage)
+            if (screenType == ScreenType.subPage &&
+                additionalRightButtons.isEmpty)
               const Icon(Icons.space_bar, color: Colors.transparent),
           ],
         ),

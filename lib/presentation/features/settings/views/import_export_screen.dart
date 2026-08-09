@@ -17,6 +17,8 @@ import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
+import 'package:heliumapp/core/notification_count_service.dart';
+import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
@@ -36,9 +38,20 @@ import 'package:logging/logging.dart';
 final _log = Logger('presentation.settings');
 
 class ImportExportScreen extends StatefulWidget {
+  final UserSettingsModel? userSettings;
   final void Function(String route)? onNavigateRequested;
+  final VoidCallback? onActionStarted;
+  final VoidCallback? onCompleted;
+  final VoidCallback? onFailed;
 
-  const ImportExportScreen({super.key, this.onNavigateRequested});
+  const ImportExportScreen({
+    super.key,
+    this.userSettings,
+    this.onNavigateRequested,
+    this.onActionStarted,
+    this.onCompleted,
+    this.onFailed,
+  });
 
   @override
   State<ImportExportScreen> createState() => _ImportExportScreenState();
@@ -206,7 +219,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
           buttonText: 'Re-Import Example Schedule',
           icon: Icons.restore_outlined,
           isLoading: _isImportingExample,
-          enabled: !_isImportingExample,
+          enabled: !_isImportingExample && !(widget.userSettings?.showGettingStarted ?? false),
         ),
       ],
     );
@@ -242,6 +255,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     setState(() {
       _isImporting = true;
     });
+    widget.onActionStarted?.call();
 
     try {
       final formData = FormData.fromMap({
@@ -260,6 +274,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
 
       if (response.statusCode == 200) {
         await _dioClient.cacheService.invalidateAll();
+        unawaited(NotificationCountService().refresh());
 
         final data = response.data as Map<String, dynamic>;
         final counts = _formatImportCounts(data);
@@ -289,6 +304,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
         setState(() {
           _isImporting = false;
         });
+        widget.onCompleted?.call();
       }
     }
   }
@@ -344,6 +360,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     setState(() {
       _isExporting = true;
     });
+    widget.onActionStarted?.call();
 
     try {
       final response = await _dioClient.dio.get<Uint8List>(
@@ -397,6 +414,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
         setState(() {
           _isExporting = false;
         });
+        widget.onCompleted?.call();
       }
     }
   }
@@ -405,6 +423,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     setState(() {
       _isImportingExample = true;
     });
+    widget.onActionStarted?.call();
 
     try {
       final response = await _dioClient.dio.post(
@@ -415,6 +434,11 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
 
       if (response.statusCode == 204) {
         await _dioClient.cacheService.invalidateAll();
+        // Warm the settings cache so the router's auth-redirect read is a hit,
+        // not a post-redirect cold fetch that stalls the outgoing screen.
+        await _dioClient.fetchSettings(forceRefresh: true);
+        if (!mounted) return;
+        unawaited(NotificationCountService().refresh());
         if (mounted) {
           unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.exampleScheduleImport, parameters: {'category': AnalyticsCategory.onboarding.value}));
           unawaited(AnalyticsService().setUserProperty(name: 'onboarding_complete', value: 'false'));
@@ -448,6 +472,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
         setState(() {
           _isImportingExample = false;
         });
+        widget.onCompleted?.call();
       }
     }
   }

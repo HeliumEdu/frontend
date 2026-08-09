@@ -12,8 +12,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/analytics_service.dart';
+import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
+import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/data/models/base_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
@@ -46,12 +49,14 @@ import 'package:heliumapp/presentation/ui/layout/mobile_gesture_detector.dart';
 import 'package:heliumapp/presentation/ui/components/pill_badge.dart';
 import 'package:heliumapp/presentation/ui/layout/responsive_card_grid.dart';
 import 'package:heliumapp/utils/app_globals.dart';
+import 'package:heliumapp/utils/course_group_helpers.dart';
 import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
+import 'package:heliumapp/utils/screen_dropdown_filter_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:heliumapp/utils/url_helpers.dart';
 
@@ -104,12 +109,32 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
   String? _screenError;
 
   @override
+  Future<UserSettingsModel?> loadSettings() {
+    return super.loadSettings().then((settings) {
+      if (!mounted || settings == null) return settings;
+      _restoreSelectedGroup(settings);
+      return settings;
+    });
+  }
+
+  @override
   void initState() {
     super.initState();
 
+    DioClient().cacheService.addInactivityResumeListener(
+      _resetSelectedGroupOnResume,
+    );
     context.read<CourseBloc>().add(
       FetchCoursesScreenDataEvent(origin: EventOrigin.screen),
     );
+  }
+
+  @override
+  void dispose() {
+    DioClient().cacheService.removeInactivityResumeListener(
+      _resetSelectedGroupOnResume,
+    );
+    super.dispose();
   }
 
   @override
@@ -135,7 +160,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
           } else if (state is CoursesScreenDataFetched) {
             _populateInitialStateData(state);
           } else if (state is CourseGroupCreated) {
-            showSnackBar(context, 'Class group created.');
+            showSnackBar(context, 'Group created.');
 
             setState(() {
               _courseGroups.add(state.courseGroup);
@@ -143,36 +168,40 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
               _selectedGroupId = state.courseGroup.id;
               _coursesMap[_selectedGroupId!] = [];
             });
+            _saveSelectedGroup();
           } else if (state is CourseGroupUpdated) {
             // No snackbar on updates
 
             setState(() {
-              _courseGroups[_courseGroups.indexWhere(
-                    (g) => g.id == state.courseGroup.id,
-                  )] =
-                  state.courseGroup;
+              final index = _courseGroups.indexWhere(
+                (g) => g.id == state.courseGroup.id,
+              );
+              if (index == -1) return;
+              _courseGroups[index] = state.courseGroup;
               Sort.byStartDate(_courseGroups);
             });
           } else if (state is CourseGroupDeleted) {
-            showSnackBar(context, 'Class group deleted.');
+            showSnackBar(context, 'Group deleted.');
 
             setState(() {
               _courseGroups.removeWhere((g) => g.id == state.id);
+              _coursesMap.remove(state.id);
               if (_courseGroups.isEmpty) {
                 _selectedGroupId = null;
-              } else {
+              } else if (!_courseGroups.any((g) => g.id == _selectedGroupId)) {
                 // Reset if selected group was deleted
-                if (!_courseGroups.any((g) => g.id == _selectedGroupId)) {
-                  _selectedGroupId = _courseGroups.first.id;
-                }
+                _selectedGroupId = CourseGroupHelpers.currentGroupId(
+                  _courseGroups,
+                );
               }
             });
+            _saveSelectedGroup();
           } else if (state is CourseCreated) {
-            if (_selectedGroupId == null) return;
-
             setState(() {
-              _coursesMap[_selectedGroupId]!.add(state.course);
-              Sort.byTitle(_coursesMap[_selectedGroupId]!);
+              _coursesMap
+                  .putIfAbsent(state.course.courseGroup, () => [])
+                  .add(state.course);
+              Sort.byTitle(_coursesMap[state.course.courseGroup]!);
             });
             final totalCourses = _coursesMap.values.fold<int>(0, (sum, c) => sum + c.length);
             unawaited(AnalyticsService().setUserProperty(
@@ -180,25 +209,22 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
               value: _courseLoadBucket(totalCourses),
             ));
           } else if (state is CourseUpdated) {
-            if (_selectedGroupId == null) return;
-
             setState(() {
-              final index = _coursesMap[_selectedGroupId]!.indexWhere(
-                (c) => c.id == state.course.id,
-              );
-              _coursesMap[_selectedGroupId]![index] = state.course;
-              Sort.byTitle(_coursesMap[_selectedGroupId]!);
+              for (final courses in _coursesMap.values) {
+                courses.removeWhere((c) => c.id == state.course.id);
+              }
+              _coursesMap
+                  .putIfAbsent(state.course.courseGroup, () => [])
+                  .add(state.course);
+              Sort.byTitle(_coursesMap[state.course.courseGroup]!);
             });
           } else if (state is CourseDeleted) {
-            if (_selectedGroupId == null) return;
-
             showSnackBar(context, 'Class deleted.');
 
             setState(() {
-              _coursesMap[_selectedGroupId]!.removeWhere(
-                (c) => c.id == state.id,
-              );
-              Sort.byTitle(_coursesMap[_selectedGroupId]!);
+              for (final courses in _coursesMap.values) {
+                courses.removeWhere((c) => c.id == state.id);
+              }
             });
             final totalCourses = _coursesMap.values.fold<int>(0, (sum, c) => sum + c.length);
             unawaited(AnalyticsService().setUserProperty(
@@ -206,15 +232,28 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
               value: _courseLoadBucket(totalCourses),
             ));
           } else if (state is CourseScheduleUpdated) {
-            if (_selectedGroupId == null) return;
-
+            // Find the schedule's course across loaded groups (its group may
+            // differ from the active filter) and replace that schedule by id
+            // rather than assuming a single schedule at index 0.
             setState(() {
-              final index = _coursesMap[_selectedGroupId]!.indexWhere(
-                (c) => c.id == state.schedule.course,
-              );
-              _coursesMap[_selectedGroupId]![index].schedules[0] =
-                  state.schedule;
-              Sort.byTitle(_coursesMap[_selectedGroupId]!);
+              for (final courses in _coursesMap.values) {
+                final courseIndex = courses.indexWhere(
+                  (c) => c.id == state.schedule.course,
+                );
+                if (courseIndex == -1) continue;
+
+                final schedules = courses[courseIndex].schedules;
+                final scheduleIndex = schedules.indexWhere(
+                  (s) => s.id == state.schedule.id,
+                );
+                if (scheduleIndex >= 0) {
+                  schedules[scheduleIndex] = state.schedule;
+                } else {
+                  schedules.add(state.schedule);
+                }
+                Sort.byTitle(courses);
+                break;
+              }
             });
           }
         },
@@ -323,6 +362,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
             setState(() {
               _selectedGroupId = value.id;
             });
+            _saveSelectedGroup();
           },
           onCreate: () {
             showCourseGroupDialog(parentContext: context, isEdit: false);
@@ -473,7 +513,12 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
       }
 
       if (_courseGroups.isNotEmpty) {
-        _selectedGroupId = _courseGroups.first.id;
+        if (_selectedGroupId == null ||
+            !_courseGroups.any((g) => g.id == _selectedGroupId)) {
+          _selectedGroupId = CourseGroupHelpers.currentGroupId(_courseGroups);
+        }
+      } else {
+        _selectedGroupId = null;
       }
 
       isLoading = false;
@@ -960,5 +1005,39 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen>
     if (count <= 3) return '2_3';
     if (count <= 5) return '4_5';
     return '6_plus';
+  }
+
+  void _saveSelectedGroup() {
+    if (_selectedGroupId == null) return;
+
+    ScreenDropdownFilterHelpers.save(
+      ScreensDropdownFilterPrefKey.coursesGroupId,
+      _selectedGroupId!,
+      userSettings,
+    );
+  }
+
+  void _restoreSelectedGroup(UserSettingsModel settings) {
+    final savedGroupId = ScreenDropdownFilterHelpers.restore(
+      ScreensDropdownFilterPrefKey.coursesGroupId,
+      settings,
+    );
+    if (savedGroupId == null) return;
+
+    setState(() {
+      _selectedGroupId = savedGroupId;
+    });
+  }
+
+  /// Fires on the same inactivity-resume threshold that makes the shell clear
+  /// the saved selection — but a screen that's currently mounted (i.e. the
+  /// user was sitting on it when they backgrounded/foregrounded) won't
+  /// otherwise pick that up, since restoring only happens on mount.
+  void _resetSelectedGroupOnResume() {
+    if (!mounted) return;
+
+    setState(() {
+      _selectedGroupId = CourseGroupHelpers.currentGroupId(_courseGroups);
+    });
   }
 }

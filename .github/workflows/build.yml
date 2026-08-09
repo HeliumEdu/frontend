@@ -224,8 +224,22 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pub-
 
+      - name: Compute CI build version
+        id: ci-version
+        run: |
+          CURRENT=$(grep '^version:' pubspec.yaml | cut -d' ' -f2)
+          SEMVER="${CURRENT%%+*}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$SEMVER"
+          CI_VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          BUILD="${CURRENT##*+}"
+
+          sed -i "s/^version:.*/version: ${CI_VERSION}+${BUILD}/" pubspec.yaml
+
+          echo "version=${CI_VERSION}+${BUILD}" >> $GITHUB_OUTPUT
+          echo "CI build: ${CI_VERSION}+${BUILD}"
+
       - name: Build web
-        run: make build-web ENVIRONMENT=prod
+        run: make build-web ENVIRONMENT=prod FIREBASE_AUTH_DOMAIN=auth.heliumedu.com
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
@@ -299,6 +313,7 @@ jobs:
           echo "### CI Preview Deployment Complete" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "- **Commit**: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Version**: ${{ steps.ci-version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
           if [ -n "${{ steps.cloudfront.outputs.domain }}" ]; then
             echo "- **URL**: https://${{ steps.cloudfront.outputs.domain }}" >> $GITHUB_STEP_SUMMARY
           fi
@@ -409,10 +424,20 @@ jobs:
       - name: Build iOS release IPA
         env:
           COCOAPODS_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.ci-version.outputs.build-name }}+${{ steps.ci-version.outputs.build-number }}
         run: |
+          SENTRY_DIST="${RELEASE_VERSION##*+}"
           make build-ios-release ENVIRONMENT=prod \
+            RELEASE_VERSION="$RELEASE_VERSION" SENTRY_DIST="$SENTRY_DIST" \
             BUILD_NAME=${{ steps.ci-version.outputs.build-name }} \
             BUILD_NUMBER=${{ steps.ci-version.outputs.build-number }}
+
+      - name: Upload debug symbols to Sentry
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          npm install -g @sentry/cli@3.6.2
+          SENTRY_PROPERTIES=sentry.properties sentry-cli debug-files upload build/symbols/ build/ios/archive/Runner.xcarchive/dSYMs/
 
       - name: Deploy to TestFlight
         env:

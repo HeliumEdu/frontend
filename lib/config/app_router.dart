@@ -103,11 +103,7 @@ void initializeRouter() {
       GoRoute(
         path: AppRoute.verifyEmailScreen,
         pageBuilder: (context, state) {
-          // `username` accepted as a back-compat alias so verification links
-          // from old emails (sent before the template moved to `?email=`) still
-          // auto-fill the form.
-          final email = state.uri.queryParameters['email']
-              ?? state.uri.queryParameters['username'];
+          final email = state.uri.queryParameters['email'];
           final code = state.uri.queryParameters['code'];
           return MaterialPage(
             child: VerifyEmailScreen(email: email, code: code),
@@ -584,9 +580,10 @@ Page<dynamic> _resourceDialogPage(
 /// refresh — existing-resource edits use [ResourceBloc] state to recover
 /// the group.
 class ResourceDialogExtra {
-  final int resourceGroupId;
+  /// Null when opened without a specific group (e.g. from "Show All").
+  final int? resourceGroupId;
 
-  const ResourceDialogExtra({required this.resourceGroupId});
+  const ResourceDialogExtra({this.resourceGroupId});
 }
 
 /// Step segments for the planner item (homework / event) editor dialog. URL
@@ -604,6 +601,28 @@ const String plannerItemHomeworkPath = 'assignment';
 
 /// URL segment identifying the event variant of the planner item dialog.
 const String plannerItemEventPath = 'event';
+
+/// Builds the deep-link route that opens the entity a reminder is attached to
+/// (course, homework, or event), or null if the reminder has no linked entity.
+/// [shellPath] anchors homework/event dialogs to a shell branch, defaulting to
+/// the planner for entry points without an active shell (e.g. a push tap).
+String? reminderEntityRoute({
+  int? courseId,
+  int? homeworkId,
+  int? eventId,
+  String shellPath = AppRoute.plannerScreen,
+}) {
+  if (courseId != null) {
+    return '${AppRoute.coursesScreen}/$courseId/${courseDialogSteps.first}';
+  }
+  if (homeworkId != null || eventId != null) {
+    final entityPath =
+        homeworkId != null ? plannerItemHomeworkPath : plannerItemEventPath;
+    final entityId = homeworkId ?? eventId!;
+    return '$shellPath/$entityPath/$entityId/${plannerItemDialogSteps.first}';
+  }
+  return null;
+}
 
 /// Page key shared across every variant of the homework / event editor
 /// routes so step and entity-type transitions update the existing dialog in
