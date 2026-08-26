@@ -1,10 +1,6 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
+import 'package:logging/logging.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -21,17 +17,18 @@ import 'package:heliumapp/config/theme_notifier.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/cache_service.dart';
+import 'package:heliumapp/core/retry_evaluator.dart';
+import 'package:heliumapp/core/sentry_service.dart';
 import 'package:heliumapp/data/models/auth/request/refresh_token_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
 import 'package:heliumapp/data/models/auth/token_response_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
-import 'package:logging/logging.dart';
-import 'package:package_info_plus/package_info_plus.dart';
-import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 import 'package:sentry_dio/sentry_dio.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 final _log = Logger('core');
@@ -54,6 +51,11 @@ class DioClient {
        _prefService = prefService,
        _cacheService = cacheService ?? CacheService();
 
+  bool _isRefreshing = false;
+  Completer<void>? _refreshCompleter;
+  String? _clientVersion;
+  String? _clientPlatform;
+
   @visibleForTesting
   static void resetForTesting() {
     _instance = DioClient._internal();
@@ -67,10 +69,8 @@ class DioClient {
   @visibleForTesting
   bool isInvalidTokenError(dynamic data) => _isInvalidTokenError(data);
 
-  bool _isRefreshing = false;
-  Completer<void>? _refreshCompleter;
-  String? _clientVersion;
-  String? _clientPlatform;
+  @visibleForTesting
+  void refreshReplayBody(RequestOptions options) => _refreshReplayBody(options);
 
   Dio get dio => _dio;
 
@@ -99,7 +99,12 @@ class DioClient {
 
           _clientPlatform ??= _resolveClientPlatform();
           options.headers['X-Client-Platform'] = _clientPlatform;
-          options.headers['X-Request-ID'] = const Uuid().v4();
+
+          HeliumRetryEvaluator.deadlineFor(options);
+
+          final requestId = const Uuid().v4();
+          options.headers['X-Request-ID'] = requestId;
+          _addRequestBreadcrumb(requestId, options);
 
           final token = await _prefService.getSecure('access_token');
           if (token?.isNotEmpty ?? false) {
@@ -138,6 +143,7 @@ class DioClient {
                 if (newToken?.isNotEmpty ?? false) {
                   error.requestOptions.headers['Authorization'] =
                       'Bearer $newToken';
+                  _refreshReplayBody(error.requestOptions);
                   final retryResponse = await _dio.fetch(error.requestOptions);
                   return handler.resolve(retryResponse);
                 } else {
@@ -153,6 +159,9 @@ class DioClient {
             _log.info('Got 401 error, attempting to refresh token ...');
             _isRefreshing = true;
             _refreshCompleter = Completer<void>();
+            // Absorb completeError when no request is awaiting, so it can't
+            // escape as an unhandled error.
+            unawaited(_refreshCompleter!.future.catchError((_) {}));
 
             try {
               final refreshToken = await getRefreshToken();
@@ -176,8 +185,26 @@ class DioClient {
                   headers: {
                     'Content-Type': 'application/json',
                     'Accept': 'application/json',
+                    if (_clientVersion != null) 'X-Client-Version': _clientVersion,
+                    'X-Client-Platform':
+                        _clientPlatform ??= _resolveClientPlatform(),
                   },
                   validateStatus: (status) => status != null && status < 500,
+                ),
+              );
+
+              // Mirror _dio's retry so a transient connection blip self-heals.
+              refreshDio.interceptors.add(
+                RetryInterceptor(
+                  dio: refreshDio,
+                  logPrint: (message) => _log.info(message),
+                  retries: 3,
+                  retryDelays: const [
+                    Duration(seconds: 1),
+                    Duration(seconds: 2),
+                    Duration(seconds: 3),
+                  ],
+                  retryEvaluator: HeliumRetryEvaluator().evaluate,
                 ),
               );
 
@@ -216,6 +243,7 @@ class DioClient {
                 error.requestOptions.headers['Authorization'] =
                     'Bearer ${refreshResponse.access}';
 
+                _refreshReplayBody(error.requestOptions);
                 final retryResponse = await _dio.fetch(error.requestOptions);
                 return handler.resolve(retryResponse);
               } else {
@@ -287,13 +315,7 @@ class DioClient {
           Duration(seconds: 2),
           Duration(seconds: 3),
         ],
-        retryEvaluator: DefaultRetryEvaluator({
-          HttpStatus.requestTimeout,
-          HttpStatus.internalServerError,
-          HttpStatus.badGateway,
-          HttpStatus.serviceUnavailable,
-          HttpStatus.gatewayTimeout,
-        }).evaluate,
+        retryEvaluator: HeliumRetryEvaluator().evaluate,
       ),
     );
 
@@ -376,7 +398,7 @@ class DioClient {
         return null;
       }
     } catch (apiError) {
-      _log.severe('Error fetching settings from API: $apiError', apiError);
+      _log.severe('Error fetching settings from API: ${apiError.runtimeType}');
 
       return null;
     }
@@ -519,6 +541,29 @@ class DioClient {
     if (Platform.isIOS) return 'ios';
     if (Platform.isAndroid) return 'android';
     return 'unknown';
+  }
+
+  /// A [FormData] body is consumed when the request is sent, so replaying the
+  /// original [RequestOptions] after a token refresh would finalize it twice.
+  /// Cloning preserves the boundary, so the already-set content-type still matches.
+  void _refreshReplayBody(RequestOptions options) {
+    final data = options.data;
+    if (data is FormData && data.isFinalized) {
+      options.data = data.clone();
+    }
+  }
+
+  void _addRequestBreadcrumb(String requestId, RequestOptions options) {
+    if (!SentryService().isEnabled) return;
+    Sentry.addBreadcrumb(
+      Breadcrumb(
+        message: '${options.method} ${options.path}',
+        category: 'http.request',
+        type: 'http',
+        level: SentryLevel.info,
+        data: {'request_id': requestId},
+      ),
+    );
   }
 
   bool _isInvalidTokenError(dynamic responseData) {

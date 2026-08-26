@@ -1,20 +1,9 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
 
 final _log = Logger('analytics');
-
-/// A no-op navigator observer for use when analytics is disabled
-class _NoOpNavigatorObserver extends NavigatorObserver {}
-
 class AnalyticsService {
   FirebaseAnalytics? _analytics;
 
@@ -63,8 +52,7 @@ class AnalyticsService {
       await analytics.setAnalyticsCollectionEnabled(true);
       _isInitialized = true;
       _log.info('Analytics initialized successfully');
-    } catch (e, s) {
-      _log.severe('Analytics initialization failed', e, s);
+    } catch (_) {
       rethrow;
     }
   }
@@ -145,3 +133,6 @@ class AnalyticsService {
     }
   }
 }
+
+/// A no-op navigator observer for use when analytics is disabled
+class _NoOpNavigatorObserver extends NavigatorObserver {}

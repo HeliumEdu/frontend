@@ -1,13 +1,7 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:heliumapp/core/helium_exception.dart';
+import 'package:heliumapp/core/last_oauth_provider_store.dart';
 import 'package:heliumapp/data/models/auth/token_response_model.dart';
 import 'package:heliumapp/data/models/no_content_response_model.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
@@ -17,6 +11,7 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../../mocks/mock_models.dart';
 import '../../../mocks/mock_repositories.dart';
+import '../../../mocks/mock_services.dart';
 import '../../../mocks/register_fallbacks.dart';
 
 void main() {
@@ -35,10 +30,19 @@ void main() {
       authRepository: mockAuthRepository,
       dioClient: mockDioClient,
     );
+
+    final mockLastOAuthPrefs = MockSharedPreferencesAsync();
+    when(
+      () => mockLastOAuthPrefs.remove(any()),
+    ).thenAnswer((_) async {});
+    LastOAuthProviderStore.setInstanceForTesting(
+      LastOAuthProviderStore.forTesting(prefs: mockLastOAuthPrefs),
+    );
   });
 
   tearDown(() {
     authBloc.close();
+    LastOAuthProviderStore.resetForTesting();
   });
 
   group('AuthBloc', () {

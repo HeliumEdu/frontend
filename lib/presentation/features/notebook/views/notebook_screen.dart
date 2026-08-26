@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -12,7 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/pref_service.dart';
-import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/planner/note_model.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/core/views/deep_link_mixin.dart';
@@ -254,7 +247,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen>
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(8),
-                        child: TapRegion(
+                        child: TextFieldTapRegion(
                           onTapOutside: Responsive.isMobile(context)
                               ? (_) => _searchFocusNode.unfocus()
                               : null,

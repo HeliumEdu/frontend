@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -22,7 +15,7 @@ import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/feedback_service.dart';
 import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/core/motion_service.dart';
-import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/id_or_entity.dart';
 import 'package:heliumapp/data/models/planner/attachment_model.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
@@ -77,6 +70,7 @@ import 'package:heliumapp/presentation/features/planner/widgets/planner_item_met
 import 'package:heliumapp/presentation/features/planner/widgets/todos_data_grid.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
+import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
@@ -2153,17 +2147,13 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen>
       if (isMismatch) {
         _log.warning(
           'Calendar drag mismatch — rejecting: '
-          'sf=${item.id} "${item.title}" '
-          'hover=${hovered.id} "${hovered.title}"',
+          'sf=${item.id} hover=${hovered.id}',
         );
         _dragRejected = true;
         _plannerItemDataSource!.resetAppointments();
         return;
       } else if (hovered == null) {
-        _log.warning(
-          'Calendar drag no hover — '
-          'sf=${item.id} "${item.title}"',
-        );
+        _log.warning('Calendar drag no hover — sf=${item.id}');
       }
       if (_isLockedCalendarInteractionItem(item)) {
         // Locked items are not draggable; triggering a rebuild mid-drag corrupts
@@ -3409,7 +3399,6 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen>
     showSnackBar(
       context,
       'Editing recurring Events in Helium is not yet supported.',
-      seconds: 4,
       type: SnackType.info,
     );
   }
@@ -3432,6 +3421,12 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen>
       occurrenceDate: occurrenceDate,
       actions: CourseScheduleEventActions(
         onSkip: (date) async {
+          if (_courseMeetingCountOnDate(course, date) > 1) {
+            final confirmed = await _confirmSkipAllMeetings(course.title, date);
+            if (!confirmed || !mounted) return;
+          }
+
+          if (!context.mounted) return;
           context.read<PlannerBloc>().add(
             SkipCourseOccurrenceEvent(
               origin: EventOrigin.dialog,
@@ -3450,6 +3445,67 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen>
     );
   }
 
+  /// Meetings [course] has on [date] — more than one means a skip cancels
+  /// siblings too. Reuses the data source's recurrence expansion, which already
+  /// excludes existing exceptions.
+  int _courseMeetingCountOnDate(CourseModel course, DateTime date) {
+    final items = _plannerItemDataSource?.getItemsForDay(date) ?? const [];
+    return items
+        .whereType<CourseScheduleEventModel>()
+        .where((event) => event.ownerId == '${course.id}')
+        .length;
+  }
+
+  /// Warns that skipping cancels every meeting the course has that day, not just
+  /// the tapped one (skipping is a course-level cancellation). Returns `true` to
+  /// skip all.
+  Future<bool> _confirmSkipAllMeetings(String courseTitle, DateTime date) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          'Skip all meetings that day?',
+          style: AppStyles.pageTitle(dialogContext),
+        ),
+        content: SizedBox(
+          width: Responsive.getDialogWidth(dialogContext),
+          child: Text(
+            '$courseTitle meets more than once on '
+            '${HeliumDateTime.formatDate(date)}. Skipping cancels all of its '
+            'meetings that day, not just this one.',
+            style: AppStyles.standardBodyText(dialogContext),
+          ),
+        ),
+        actions: [
+          SizedBox(
+            width: Responsive.getDialogWidth(dialogContext),
+            child: Row(
+              children: [
+                Expanded(
+                  child: HeliumElevatedButton(
+                    buttonText: 'Cancel',
+                    backgroundColor: dialogContext.colorScheme.outline,
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: HeliumElevatedButton(
+                    buttonText: 'Skip all',
+                    backgroundColor: dialogContext.colorScheme.error,
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return confirmed ?? false;
+  }
+
   /// Shows a warning if homework dates fall outside the course's date range
   void _warnIfHomeworkOutsideDateRange(
     HomeworkModel homework,
@@ -3466,7 +3522,6 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen>
       showSnackBar(
         context,
         "This assignment won't appear in the Todos view, since it is now outside the class's date range.",
-        seconds: 5,
         type: SnackType.info,
       );
     }
@@ -3512,6 +3567,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen>
 
     showDialog(
       context: context,
+      useRootNavigator: false,
       builder: (_) => PlannerDayPopOutDialog(
         date: date,
         dataSource: _plannerItemDataSource!,

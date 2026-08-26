@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -102,12 +95,6 @@ class _VerifyEmailScreenState extends BasePageScreenState<VerifyEmailScreen> {
       BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
           if (state is AuthLoggedIn) {
-            showSnackBar(
-              context,
-              'Email verified. Welcome to Helium!',
-              seconds: 4,
-            );
-
             if (!context.mounted) return;
             context.go(AppRoute.setupAccountScreen);
           } else if (state is AuthVerificationResent) {

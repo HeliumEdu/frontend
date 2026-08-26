@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:js_interop';
 
 import 'package:heliumapp/data/models/notification/notification_model.dart';
@@ -106,7 +99,7 @@ void showWebNotification(
       _activeNotifications.remove(webNotification);
     }.toJS;
 
-    _log.info('Web notification displayed: ${notification.title}');
+    _log.info('Web notification displayed');
   } catch (e) {
     _log.warning('Failed to show web notification', e);
   }

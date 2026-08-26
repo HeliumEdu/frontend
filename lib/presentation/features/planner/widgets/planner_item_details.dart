@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 
 import 'package:collection/collection.dart';
@@ -12,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/data/models/drop_down_item.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
@@ -37,6 +29,7 @@ import 'package:heliumapp/presentation/features/shared/controllers/basic_form_co
 import 'package:heliumapp/presentation/features/shared/widgets/flow/multi_step_container.dart';
 import 'package:heliumapp/presentation/ui/components/drop_down.dart';
 import 'package:heliumapp/presentation/ui/components/grade_label.dart';
+import 'package:heliumapp/presentation/ui/components/helium_picker_field.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/notes_editor.dart';
@@ -53,6 +46,7 @@ import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:logging/logging.dart';
 import 'package:timezone/standalone.dart' as tz;
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 
 final _log = Logger('presentation.widgets');
 
@@ -398,52 +392,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
     DateTime date,
     VoidCallback onTap,
   ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: AppStyles.formLabel(context)),
-        const SizedBox(height: 9),
-        Semantics(
-          label: 'Pick $label date',
-          button: true,
-          child: GestureDetector(
-            onTap: () {
-              Feedback.forTap(context);
-              onTap();
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: context.colorScheme.outline.withValues(alpha: 0.2),
-                ),
-                color: context.colorScheme.surface,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    HeliumDateTime.formatDate(date),
-                    style: AppStyles.formText(context),
-                  ),
-                  Icon(
-                    Icons.calendar_today,
-                    color: context.colorScheme.primary,
-                    size: Responsive.getIconSize(
-                      context,
-                      mobile: 18,
-                      tablet: 20,
-                      desktop: 22,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
+    return HeliumDateField(label: label, date: date, onTap: onTap);
   }
 
   Widget _buildTimePicker(
@@ -452,52 +401,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
     TimeOfDay time,
     VoidCallback onTap,
   ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: AppStyles.formLabel(context)),
-        const SizedBox(height: 9),
-        Semantics(
-          label: 'Pick $label time',
-          button: true,
-          child: GestureDetector(
-            onTap: () {
-              Feedback.forTap(context);
-              onTap();
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: context.colorScheme.outline.withValues(alpha: 0.2),
-                ),
-                color: context.colorScheme.surface,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    HeliumTime.format(time),
-                    style: AppStyles.formText(context),
-                  ),
-                  Icon(
-                    Icons.access_time,
-                    color: context.colorScheme.primary,
-                    size: Responsive.getIconSize(
-                      context,
-                      mobile: 18,
-                      tablet: 20,
-                      desktop: 22,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
+    return HeliumTimeField(label: label, time: time, onTap: onTap);
   }
 
   Widget _buildHomeworkFields(
@@ -509,11 +413,9 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
       children: [
         DropDown(
           label: 'Category',
-          initialValue: _categoryItems.isNotEmpty
-              ? _categoryItems.firstWhere(
-                  (c) => c.id == formController.selectedCategory,
-                )
-              : null,
+          initialValue: _categoryItems.firstWhereOrNull(
+            (c) => c.id == formController.selectedCategory,
+          ),
           items: _categoryItems
               .where(
                 (category) =>
@@ -671,7 +573,6 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           SnackBarHelper.show(
             context,
             "This assignment won't appear in the Todos view, since it is now outside the class's date range.",
-            seconds: 5,
             type: SnackType.info,
           );
         }

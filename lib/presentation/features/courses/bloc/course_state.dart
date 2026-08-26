@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:heliumapp/data/models/planner/attachment_model.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
@@ -126,12 +119,6 @@ class CourseDeleted extends CourseState {
   CourseDeleted({required super.origin, required this.id});
 }
 
-class CourseScheduleFetched extends CourseState {
-  final CourseScheduleModel schedule;
-
-  CourseScheduleFetched({required super.origin, required this.schedule});
-}
-
 class CourseScheduleEventsFetched extends CourseState {
   final List<CourseScheduleEventModel> events;
 
@@ -147,4 +134,22 @@ class CourseScheduleUpdated extends CourseState {
     required this.schedule,
     required this.advanceNavOnSuccess,
   });
+}
+
+class CourseSchedulesFetched extends CourseState {
+  final List<CourseScheduleModel> schedules;
+
+  CourseSchedulesFetched({required super.origin, required this.schedules});
+}
+
+class CourseScheduleCreated extends CourseState {
+  final CourseScheduleModel schedule;
+
+  CourseScheduleCreated({required super.origin, required this.schedule});
+}
+
+class CourseScheduleDeleted extends CourseState {
+  final int id;
+
+  CourseScheduleDeleted({required super.origin, required this.id});
 }

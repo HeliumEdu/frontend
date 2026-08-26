@@ -1,23 +1,16 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/dirty_dialog_registry.dart';
 import 'package:heliumapp/core/motion_service.dart';
 import 'package:heliumapp/utils/app_globals.dart';
-import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/ui/feedback/discard_changes_scope.dart';
 import 'package:heliumapp/presentation/ui/layout/page_header.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/flow/stepper_header.dart';
 
-export 'package:heliumapp/data/models/auth/user_model.dart'
+export 'package:heliumapp/data/models/auth/user_settings_model.dart'
     show UserSettingsModel;
 export 'package:heliumapp/presentation/core/views/base_page_screen_state.dart'
     show showScreenAsDialog;
@@ -66,6 +59,8 @@ abstract class MultiStepContainerState<T extends MultiStepContainer>
 
   late int _currentStep;
   int _previousStep = 0;
+
+  bool _isClosing = false;
 
   @override
   void initState() {
@@ -155,7 +150,8 @@ abstract class MultiStepContainerState<T extends MultiStepContainer>
   /// registry slot so the silent guard doesn't fight an intentional close.
   @protected
   void closeWithoutPrompt() {
-    if (!mounted) return;
+    if (!mounted || _isClosing) return;
+    _isClosing = true;
     DirtyDialogRegistry.releaseActive();
     if (context.canPop()) {
       context.pop();

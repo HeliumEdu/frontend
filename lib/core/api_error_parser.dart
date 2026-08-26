@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 /// Parsed API error containing field-specific and general errors
 class ParsedApiError {
   /// Map of field names to their error messages
@@ -99,18 +92,37 @@ class ApiErrorParser {
   ) {
     data.forEach((key, value) {
       if (value is List) {
-        final messages = value.map((v) => v.toString()).toList();
+        final messages = value.expand<String>(_flatten).toList();
         fieldErrors[key] = messages;
         displayMessages.addAll(messages);
       } else if (value is String) {
         fieldErrors[key] = [value];
         displayMessages.add(value);
       } else {
-        final message = value.toString();
-        fieldErrors[key] = [message];
-        displayMessages.add(message);
+        final messages = _flatten(value, key);
+        fieldErrors[key] = messages;
+        displayMessages.addAll(messages);
       }
     });
+  }
+
+  /// Flattens nested DRF errors (`{"courses": {"1": {"start_date": [...]}}}`)
+  /// into lines; without this they reach the user as a raw Dart map.
+  static List<String> _flatten(dynamic value, [String prefix = '']) {
+    if (value is Map) {
+      final lines = <String>[];
+      value.forEach((key, nested) {
+        final label = prefix.isEmpty ? '$key' : '$prefix $key';
+        lines.addAll(_flatten(nested, label));
+      });
+      return lines;
+    }
+
+    if (value is List) {
+      return value.expand((v) => _flatten(v, prefix)).toList();
+    }
+
+    return [prefix.isEmpty ? '$value' : '$prefix: $value'];
   }
 
   static void _parseList(

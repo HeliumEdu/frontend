@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_theme.dart';
@@ -32,6 +25,7 @@ import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 
 final _log = Logger('presentation.widgets');
 
@@ -251,7 +245,7 @@ abstract class BaseReminderWidgetState<T extends BaseRemindersContent>
           child: Row(
             children: [
               Icon(
-                ReminderConstants.typeItems[reminder.type].iconData!,
+                ReminderConstants.itemForType(reminder.type).iconData!,
                 color: context.colorScheme.primary,
                 size: Responsive.getIconSize(
                   context,
@@ -266,7 +260,7 @@ abstract class BaseReminderWidgetState<T extends BaseRemindersContent>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${ReminderConstants.types[reminder.type]} ${reminderOffset(reminder)} before',
+                      '${ReminderConstants.itemForType(reminder.type).value} ${reminderOffset(reminder)} before',
                       style: AppStyles.standardBodyTextLight(context).copyWith(
                         color: context.colorScheme.onSurface.withValues(
                           alpha: 0.9,

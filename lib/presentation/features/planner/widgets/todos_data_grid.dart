@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -13,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/core/analytics_service.dart';
-import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
@@ -252,21 +245,22 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
                           setState(() => _isExporting = true);
                           try {
                             final export = buildExportCsv();
-                            final success = await HeliumStorage.downloadBytes(
+                            final result = await HeliumStorage.downloadBytes(
                               export.bytes,
                               export.filename,
                             );
-                            if (success) {
+                            if (result.saved) {
                               unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.todosExportCsv, parameters: {'category': 'feature_interaction'}));
                             }
-                            if (context.mounted) {
+                            if (context.mounted && !result.cancelled) {
                               SnackBarHelper.show(
                                 context,
-                                success
+                                result.saved
                                     ? 'Exported ${export.filename}'
-                                    : 'Nothing exported',
-                                type:
-                                    success ? SnackType.success : SnackType.error,
+                                    : result.errorMessage ?? 'Nothing exported',
+                                type: result.saved
+                                    ? SnackType.success
+                                    : SnackType.error,
                               );
                             }
                           } finally {

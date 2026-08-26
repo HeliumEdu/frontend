@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -12,6 +5,7 @@ import 'package:heliumapp/data/models/attachment_file.dart';
 import 'package:heliumapp/data/models/auth/private_feed_model.dart';
 import 'package:heliumapp/data/models/auth/token_response_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/id_or_entity.dart';
 import 'package:heliumapp/data/models/no_content_response_model.dart';
 import 'package:heliumapp/data/models/planner/attachment_model.dart';
@@ -19,6 +13,7 @@ import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/course_schedule_model.dart';
+import 'package:heliumapp/data/models/planner/request/course_schedule_request_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/external_calendar_event_model.dart';
 import 'package:heliumapp/data/models/planner/external_calendar_model.dart';
@@ -205,6 +200,32 @@ class MockModels {
       satStartTime: satStartTime ?? const TimeOfDay(hour: 0, minute: 0),
       satEndTime: satEndTime ?? const TimeOfDay(hour: 0, minute: 0),
       course: course,
+    );
+  }
+
+  /// Creates a mock [CourseScheduleRequestModel] with default or custom values.
+  static CourseScheduleRequestModel createCourseScheduleRequest({
+    String daysOfWeek = '0101010',
+  }) {
+    const off = TimeOfDay(hour: 0, minute: 0);
+    const start = TimeOfDay(hour: 9, minute: 0);
+    const end = TimeOfDay(hour: 10, minute: 0);
+    return CourseScheduleRequestModel(
+      daysOfWeek: daysOfWeek,
+      sunStartTime: off,
+      sunEndTime: off,
+      monStartTime: start,
+      monEndTime: end,
+      tueStartTime: off,
+      tueEndTime: off,
+      wedStartTime: start,
+      wedEndTime: end,
+      thuStartTime: off,
+      thuEndTime: off,
+      friStartTime: start,
+      friEndTime: end,
+      satStartTime: off,
+      satEndTime: off,
     );
   }
 

@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 // These tests run on the VM (flutter test), so storage_helpers_mobile.dart is
 // the active platform file and kIsWeb = false throughout.
 //
@@ -283,7 +276,7 @@ void main() {
           _streamFile(name: 'backup.csv', size: 3, bytes: [1, 2, 3]),
         ]));
 
-        final result = await HeliumStorage.pickFiles(maxUploadSize: _testMaxUploadSize, allowedExtension: 'json');
+        final result = await HeliumStorage.pickFiles(maxUploadSize: _testMaxUploadSize, allowedExtensions: ['json']);
 
         expect(result.files, isEmpty);
         expect(result.errors, hasLength(1));
@@ -296,7 +289,7 @@ void main() {
           _streamFile(name: 'backup.json', size: 4, bytes: [1, 2, 3, 4]),
         ]));
 
-        final result = await HeliumStorage.pickFiles(maxUploadSize: _testMaxUploadSize, allowedExtension: 'json');
+        final result = await HeliumStorage.pickFiles(maxUploadSize: _testMaxUploadSize, allowedExtensions: ['json']);
 
         expect(result.files, hasLength(1));
         expect(result.errors, isEmpty);
@@ -309,7 +302,7 @@ void main() {
           _streamFile(name: 'backup.JSON', size: 2, bytes: [1, 2]),
         ]));
 
-        final result = await HeliumStorage.pickFiles(maxUploadSize: _testMaxUploadSize, allowedExtension: 'json');
+        final result = await HeliumStorage.pickFiles(maxUploadSize: _testMaxUploadSize, allowedExtensions: ['json']);
 
         expect(result.files, hasLength(1));
         expect(result.errors, isEmpty);
@@ -335,7 +328,7 @@ void main() {
           ),
         ]));
 
-        final result = await HeliumStorage.pickFiles(maxUploadSize: _testMaxUploadSize, allowedExtension: 'json');
+        final result = await HeliumStorage.pickFiles(maxUploadSize: _testMaxUploadSize, allowedExtensions: ['json']);
 
         expect(result.errors.first.reason, PickedFileErrorReason.wrongFileType);
       });
@@ -377,7 +370,7 @@ void main() {
         const error = PickedFileError(
           name: 'wrong.csv',
           reason: PickedFileErrorReason.wrongFileType,
-          allowedExtension: 'json',
+          allowedExtensions: ['json'],
         );
         expect(error.userMessage, 'Please select a JSON file');
       });

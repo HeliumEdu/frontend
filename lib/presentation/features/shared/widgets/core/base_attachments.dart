@@ -1,14 +1,8 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/data/models/attachment_file.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/planner/attachment_model.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/attachment_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/attachment_event.dart';
@@ -25,11 +19,11 @@ import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
-import 'package:heliumapp/utils/snack_bar_helpers.dart'
-    show SnackBarHelper, SnackType;
 import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:heliumapp/utils/storage_helpers.dart';
 import 'package:meta/meta.dart';
+import 'package:heliumapp/utils/snack_bar_helpers.dart'
+    show SnackBarHelper, SnackType;
 
 abstract class BaseAttachments extends StatelessWidget {
   final int entityId;
@@ -459,7 +453,7 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
       isLoading = true;
     });
 
-    final errorMessage = await HeliumStorage.downloadFile(
+    final result = await HeliumStorage.downloadFile(
       attachment.attachment,
       attachment.title,
     );
@@ -470,10 +464,16 @@ abstract class BaseAttachmentsState extends State<BaseAttachmentsContent> {
       isLoading = false;
     });
 
-    if (errorMessage == null) {
+    if (result.cancelled) return;
+
+    if (result.saved) {
       SnackBarHelper.show(context, '"${attachment.title}" downloaded.');
     } else {
-      SnackBarHelper.show(context, errorMessage, type: SnackType.error);
+      SnackBarHelper.show(
+        context,
+        result.errorMessage!,
+        type: SnackType.error,
+      );
     }
   }
 }

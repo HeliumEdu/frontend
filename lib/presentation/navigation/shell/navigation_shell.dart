@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -13,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/config/donation_config.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/notification_count_service.dart';
@@ -364,7 +358,7 @@ class _NavigationShellState extends State<NavigationShell> {
       if (!mounted || !showGettingStarted) return;
       await _showGettingStartedDialogSafely();
     } catch (e) {
-      _log.warning('Failed to check getting started dialog state: $e');
+      _log.warning('Failed to check getting started dialog state: ${e.runtimeType}');
     }
   }
 
@@ -379,7 +373,7 @@ class _NavigationShellState extends State<NavigationShell> {
           FallbackConstants.defaultShowGettingStarted;
       showWhatsNew = await WhatsNewService().shouldShowWhatsNew();
     } catch (e) {
-      _log.warning('Failed to prepare startup dialogs: $e');
+      _log.warning('Failed to prepare startup dialogs: ${e.runtimeType}');
     }
 
     if (!mounted) return;
@@ -415,7 +409,7 @@ class _NavigationShellState extends State<NavigationShell> {
         try {
           await showWhatsNewDialog(context);
         } catch (e) {
-          _log.warning('Failed to show What\'s New dialog: $e');
+          _log.warning('Failed to show What\'s New dialog: ${e.runtimeType}');
         }
       }
     });
@@ -428,7 +422,7 @@ class _NavigationShellState extends State<NavigationShell> {
     try {
       await showGettingStartedDialog(context);
     } catch (e) {
-      _log.warning('Failed to show getting started dialog: $e');
+      _log.warning('Failed to show getting started dialog: ${e.runtimeType}');
     } finally {
       _isShowingGettingStarted = false;
     }
@@ -502,13 +496,15 @@ class _NavigationShellState extends State<NavigationShell> {
           ],
           if (!PageHeader.showSettingsInHeader(context)) ...[
             if (!Responsive.isPhoneLandscape(context)) ...[
-              _buildAppStoreButton(
-                context: context,
-                icon: Icons.volunteer_activism,
-                tooltip: 'Keep Helium Free',
-                url: AppConstants.patreonUrl,
-              ),
-              const SizedBox(width: 40, child: Divider()),
+              if (showDonationLink) ...[
+                _buildAppStoreButton(
+                  context: context,
+                  icon: Icons.volunteer_activism,
+                  tooltip: 'Keep Helium Free',
+                  url: AppConstants.patreonUrl,
+                ),
+                const SizedBox(width: 40, child: Divider()),
+              ],
             ],
             settingsButton,
           ],

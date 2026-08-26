@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -16,6 +9,7 @@ import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/dirty_dialog_registry.dart';
+import 'package:heliumapp/config/donation_config.dart';
 import 'package:heliumapp/config/theme_notifier.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
@@ -488,9 +482,11 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
           children: [
             _buildProfileArea(),
 
-            const SizedBox(height: 12),
+            if (showDonationLink) ...[
+              const SizedBox(height: 12),
 
-            const SupportHeliumCard(),
+              const SupportHeliumCard(),
+            ],
 
             const SizedBox(height: 12),
 

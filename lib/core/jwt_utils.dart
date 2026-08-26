@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:convert';
 
 import 'package:logging/logging.dart';
@@ -30,7 +23,7 @@ class JwtUtils {
 
       return jsonDecode(decoded) as Map<String, dynamic>;
     } catch (e) {
-      _log.warning('Failed to decode JWT token', e);
+      _log.warning('Failed to decode JWT token: ${e.runtimeType}');
       return null;
     }
   }

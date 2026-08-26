@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_group_request_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_request_model.dart';
@@ -132,17 +125,6 @@ class FetchAllCourseSchedulesEventsEvent extends CourseEvent {
   });
 }
 
-class FetchCourseScheduleEvent extends CourseEvent {
-  final int courseGroupId;
-  final int courseId;
-
-  FetchCourseScheduleEvent({
-    required super.origin,
-    required this.courseGroupId,
-    required this.courseId,
-  });
-}
-
 class UpdateCourseScheduleEvent extends CourseEvent {
   final int courseGroupId;
   final int courseId;
@@ -157,5 +139,44 @@ class UpdateCourseScheduleEvent extends CourseEvent {
     required this.scheduleId,
     required this.request,
     this.advanceNavOnSuccess = false,
+  });
+}
+
+class FetchCourseSchedulesEvent extends CourseEvent {
+  final int courseGroupId;
+  final int courseId;
+  final bool forceRefresh;
+
+  FetchCourseSchedulesEvent({
+    required super.origin,
+    required this.courseGroupId,
+    required this.courseId,
+    this.forceRefresh = false,
+  });
+}
+
+class CreateCourseScheduleEvent extends CourseEvent {
+  final int courseGroupId;
+  final int courseId;
+  final CourseScheduleRequestModel request;
+
+  CreateCourseScheduleEvent({
+    required super.origin,
+    required this.courseGroupId,
+    required this.courseId,
+    required this.request,
+  });
+}
+
+class DeleteCourseScheduleEvent extends CourseEvent {
+  final int courseGroupId;
+  final int courseId;
+  final int scheduleId;
+
+  DeleteCourseScheduleEvent({
+    required super.origin,
+    required this.courseGroupId,
+    required this.courseId,
+    required this.scheduleId,
   });
 }

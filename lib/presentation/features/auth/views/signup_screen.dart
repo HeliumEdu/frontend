@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
@@ -100,8 +93,6 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
             });
 
             if (!context.mounted) return;
-
-            showSnackBar(context, 'Welcome to Helium!', seconds: 3);
 
             // Check if account setup is complete. Default to false for OAuth
             // (new users won't have the pref yet, and the setup screen handles

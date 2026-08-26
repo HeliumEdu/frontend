@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -60,7 +53,7 @@ const _cards = [
     description:
         'Switch between Month, Week, Day, Agenda, and Todos views. '
         'Open for details, drag to reschedule, filter, search, sort '
-        'by priority — everything you need to stay on top of your '
+        '— everything you need to stay on top of your '
         'schedule.',
     icon: Icons.calendar_month_outlined,
     imagePaths: [
@@ -174,6 +167,7 @@ class _GettingStartedDialogWidgetState
     final onShellTab =
         NavigationPage.values.any((page) => page.route == path);
     if (!onShellTab && Navigator.canPop(context)) {
+      router.routerDelegate.removeListener(_dismissIfOverlayActive);
       Navigator.of(context).pop();
     }
   }

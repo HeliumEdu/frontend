@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io'
@@ -13,6 +6,7 @@ import 'dart:io'
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_router.dart';
@@ -34,7 +28,7 @@ import 'package:logging/logging.dart';
 
 final _log = Logger('core');
 
-class FcmService {
+class FcmService with WidgetsBindingObserver {
   late final DioClient _dioClient;
   FirebaseMessaging? _firebaseMessaging;
   late final FlutterLocalNotificationsPlugin _localNotifications;
@@ -49,6 +43,8 @@ class FcmService {
   bool _isSupported = true;
 
   bool _handlersConfigured = false;
+  bool _tokenRegistered = false;
+  bool _observingLifecycle = false;
   String? _fcmToken;
 
   String? _deviceId;
@@ -78,6 +74,7 @@ class FcmService {
 
   @visibleForTesting
   static void resetForTesting() {
+    _instance._stopObservingLifecycle();
     _instance = FcmService._internal();
   }
 
@@ -131,7 +128,13 @@ class FcmService {
     try {
       await _initializeNotifications();
 
-      await _requestPermission();
+      if (!await _requestPermission()) {
+        _log.info(
+          'FCM not supported in this browser (permission API unavailable), skipping initialization',
+        );
+        _isSupported = false;
+        return;
+      }
 
       await _getFCMToken();
 
@@ -139,13 +142,36 @@ class FcmService {
 
       await _handleInitialMessage();
 
-      await _registerToken();
-
       _isInitialized = true;
       _log.info('FCM initialized successfully');
-    } catch (e, s) {
-      _log.severe('FCM initialization failed', e, s);
+
+      _observeLifecycle();
+      unawaited(_registerToken());
+    } catch (_) {
       rethrow;
+    }
+  }
+
+  /// A device that cold-starts without a usable network would otherwise stay
+  /// unregistered until the OS restarts the app, which can be days.
+  void _observeLifecycle() {
+    if (_observingLifecycle) return;
+    _observingLifecycle = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addObserver(this);
+    });
+  }
+
+  void _stopObservingLifecycle() {
+    if (!_observingLifecycle) return;
+    _observingLifecycle = false;
+    WidgetsBinding.instance.removeObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _isSupported && !_tokenRegistered) {
+      unawaited(_registerToken());
     }
   }
 
@@ -193,18 +219,27 @@ class FcmService {
         ?.createNotificationChannel(channel);
   }
 
-  Future<void> _requestPermission() async {
-    if (_firebaseMessaging == null) return;
+  /// Returns false if the browser's notification permission API is
+  /// unavailable (distinct from the user denying permission, which is a
+  /// normal [NotificationSettings] response, not a thrown error).
+  Future<bool> _requestPermission() async {
+    if (_firebaseMessaging == null) return true;
 
-    final settings = await _firebaseMessaging!.requestPermission(
-      alert: true,
-      announcement: false,
-      badge: true,
-      carPlay: false,
-      criticalAlert: false,
-      provisional: false,
-      sound: true,
-    );
+    final NotificationSettings settings;
+    try {
+      settings = await _firebaseMessaging!.requestPermission(
+        alert: true,
+        announcement: false,
+        badge: true,
+        carPlay: false,
+        criticalAlert: false,
+        provisional: false,
+        sound: true,
+      );
+    } catch (e) {
+      _log.info('Notification permission API unavailable', e);
+      return false;
+    }
 
     _log.info(
       'Notification permission status: ${settings.authorizationStatus}',
@@ -219,6 +254,7 @@ class FcmService {
         sound: true,
       );
     }
+    return true;
   }
 
   Future<void> _getFCMToken() async {
@@ -325,6 +361,7 @@ class FcmService {
         final hasCurrentToken = await cleanExistingTokens();
         if (hasCurrentToken && !force) {
           _log.info('FCM token unchanged; skipping push token registration');
+          _tokenRegistered = true;
           return;
         }
         if (hasCurrentToken && force) {
@@ -334,9 +371,7 @@ class FcmService {
         }
       }
 
-      _log.info(
-        'Registering FCM token with for $userId on device $_deviceId ...',
-      );
+      _log.info('Registering FCM token for $userId ...');
 
       await cleanExistingTokens();
 
@@ -349,8 +384,11 @@ class FcmService {
 
       await _prefService.setSecure('pushtoken_device_id', _deviceId!);
       await _prefService.setSecure('last_pushtoken', _fcmToken!);
+
+      _tokenRegistered = true;
     } catch (e, s) {
-      _log.severe('Failed to register FCM token', e, s);
+      // Retried on the next resume, so a single failure isn't actionable.
+      _log.warning('Failed to register FCM token', e, s);
     }
   }
 
@@ -590,9 +628,7 @@ class FcmService {
     for (final token in existingTokens) {
       if (token.deviceId == _deviceId) {
         await pushTokenRepo.deletePushTokenById(token.id);
-        _log.info(
-          'Unregistered push token ID: ${token.id} for device $_deviceId',
-        );
+        _log.info('Unregistered push token ID: ${token.id}');
       }
     }
 

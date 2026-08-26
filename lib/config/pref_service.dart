@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -60,8 +53,29 @@ enum ScreensDropdownFilterPrefKey {
   static Iterable<String> get allKeys => values.map((v) => v.key);
 }
 
+/// Every key `PrefService`'s shared-prefs side manages, so `clear()` can't
+/// reach keys owned by other storage (e.g. `GoogleAccountStore`) that
+/// happens to share the same underlying storage on web. New ad-hoc
+/// `PrefService().set*` keys must be added here or they'll throw on first use.
+Set<String> get _sharedPrefsAllowList => {
+  ...SettingsPrefKey.allKeys,
+  ...ScreensDropdownFilterPrefKey.allKeys,
+  'saved_filter_state',
+  'saved_rows_per_page',
+  'mobile_web_continue',
+  'saved_grades_graph_settings',
+  'saved_notebook_filter_state',
+  'feedback_session_ended_clean',
+  'feedback_clean_session_count',
+};
+
 class PrefService {
   FlutterSecureStorage? _secureStorageOverride;
+  SharedPreferencesWithCache? _sharedStorage;
+
+  bool _isInitialized = false;
+  Completer<void>? _initCompleter;
+
   FlutterSecureStorage get _secureStorage =>
       _secureStorageOverride ??
       const FlutterSecureStorage(
@@ -69,11 +83,6 @@ class PrefService {
           accessibility: KeychainAccessibility.unlocked,
         ),
       );
-
-  SharedPreferencesWithCache? _sharedStorage;
-
-  bool _isInitialized = false;
-  Completer<void>? _initCompleter;
 
   static PrefService _instance = PrefService._internal();
 
@@ -109,7 +118,9 @@ class PrefService {
     _initCompleter = Completer<void>();
     try {
       _sharedStorage = await SharedPreferencesWithCache.create(
-        cacheOptions: const SharedPreferencesWithCacheOptions(),
+        cacheOptions: SharedPreferencesWithCacheOptions(
+          allowList: _sharedPrefsAllowList,
+        ),
       );
       _isInitialized = true;
       _initCompleter!.complete();

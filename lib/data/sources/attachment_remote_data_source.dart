@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -61,7 +54,7 @@ class AttachmentRemoteDataSourceImpl extends AttachmentRemoteDataSource {
               : course != null
                   ? 'Course $course'
                   : 'unknown';
-      _log.info('Creating Attachment "$filename" (${fileSizeKb}KB) for $parentInfo ...');
+      _log.info('Creating Attachment (${fileSizeKb}KB) for $parentInfo ...');
 
       // Create FormData for file upload
       final multipart = MultipartFile.fromBytes(
@@ -84,7 +77,7 @@ class AttachmentRemoteDataSourceImpl extends AttachmentRemoteDataSource {
 
       if (response.statusCode == 201) {
         if (response.data.isEmpty) {
-          throw ValidationException(message: 'Attachment not found in response.');
+          throw ServerException(message: 'Attachment not found in response.');
         }
 
         final attachment = AttachmentModel.fromJson(response.data[0]);
@@ -100,6 +93,9 @@ class AttachmentRemoteDataSourceImpl extends AttachmentRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -147,6 +143,9 @@ class AttachmentRemoteDataSourceImpl extends AttachmentRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -171,6 +170,9 @@ class AttachmentRemoteDataSourceImpl extends AttachmentRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);

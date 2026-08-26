@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -63,16 +56,16 @@ void main() async {
 
   try {
     await AnalyticsService().init();
-  } catch (e) {
-    _log.severe('Analytics initialization failed', e);
+  } catch (e, s) {
+    _log.severe('Analytics initialization failed', e, s);
   }
 
   initializeRouter();
 
   try {
     await FcmService().init();
-  } catch (e) {
-    _log.severe('FCM initialization failed', e);
+  } catch (e, s) {
+    _log.severe('FCM initialization failed', e, s);
   }
 
   FcmService.setForegroundTapCallback((route) {

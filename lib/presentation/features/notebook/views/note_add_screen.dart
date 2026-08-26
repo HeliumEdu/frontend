@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -173,6 +166,8 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
   bool _isAutoSaving = false;
   int _autoSaveErrorCount = 0;
   bool _isDiscardDialogOpen = false;
+
+  bool _isClosing = false;
   StreamSubscription<DocChange>? _documentSubscription;
 
   String? _pendingRedirectRoute;
@@ -319,7 +314,8 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
   }
 
   void _closeImmediately() {
-    if (!mounted) return;
+    if (!mounted || _isClosing) return;
+    _isClosing = true;
     final redirect = _pendingRedirectRoute;
     if (redirect != null) {
       _pendingRedirectRoute = null;
@@ -1352,7 +1348,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(8),
-                        child: TapRegion(
+                        child: TextFieldTapRegion(
                           onTapOutside: Responsive.isMobile(context)
                               ? (_) => FocusScope.of(context).unfocus()
                               : null,

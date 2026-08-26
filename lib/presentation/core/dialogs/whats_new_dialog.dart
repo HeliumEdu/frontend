@@ -1,13 +1,7 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:flutter/material.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/config/donation_config.dart';
 import 'package:heliumapp/core/whats_new_service.dart';
 import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
@@ -46,6 +40,7 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
     final onShellTab =
         NavigationPage.values.any((page) => page.route == path);
     if (!onShellTab && Navigator.canPop(context)) {
+      router.routerDelegate.removeListener(_dismissIfOverlayActive);
       Navigator.of(context).pop();
     }
   }
@@ -99,6 +94,14 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
                     // newest feature first, oldest last.
                     _buildFeatureItem(
                       context,
+                      icon: Icons.autorenew,
+                      title: 'Rotating Schedules',
+                      description:
+                          'A/B Day, Week A/B, and more options for class schedules',
+                    ),
+                    const SizedBox(height: 12),
+                    _buildFeatureItem(
+                      context,
                       icon: Icons.trending_up,
                       title: 'Grade Projection',
                       description:
@@ -120,18 +123,12 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
                       description:
                           'Print anything across the app, including your formatted notes, or export "Todos" to CSV',
                     ),
-                    const SizedBox(height: 12),
-                    _buildFeatureItem(
-                      context,
-                      icon: Icons.school,
-                      title: 'Class Reminders',
-                      description:
-                          "Reminders can be added to a class, so you can now receive push notifications when it's time for class",
-                    ),
-                    const SizedBox(height: 8),
-                    const Divider(),
-                    const SizedBox(height: 8),
-                    const SupportHeliumCard(compact: true),
+                    if (showDonationLink) ...[
+                      const SizedBox(height: 8),
+                      const Divider(),
+                      const SizedBox(height: 8),
+                      const SupportHeliumCard(compact: true),
+                    ],
                   ],
                 ),
               ),

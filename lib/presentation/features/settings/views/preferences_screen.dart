@@ -1,15 +1,8 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
-import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
@@ -59,13 +52,6 @@ class PreferencesScreenState extends State<PreferencesScreen> {
   bool _isChanged = false;
   bool _changeTrackingActive = false;
 
-  bool get isChanged => _isChanged;
-
-  void _markChanged() {
-    if (_isChanged || !_changeTrackingActive) return;
-    setState(() => _isChanged = true);
-  }
-
   Color _selectedEventColor = FallbackConstants.defaultEventsColor;
   Color _selectedResourceColor = FallbackConstants.defaultResourceColor;
   Color _selectedGradeColor = FallbackConstants.defaultGradeColor;
@@ -76,8 +62,9 @@ class PreferencesScreenState extends State<PreferencesScreen> {
   String _selectedTimeZone = FallbackConstants.defaultTimeZone;
   String _selectedReminderOffsetType = ReminderConstants
       .offsetTypes[FallbackConstants.defaultReminderOffsetType];
-  String _selectedReminderType =
-      ReminderConstants.types[FallbackConstants.defaultReminderType];
+  String _selectedReminderType = ReminderConstants.itemForType(
+    FallbackConstants.defaultReminderType,
+  ).value!;
   bool _isShowPlannerTooltips = FallbackConstants.defaultShowPlannerTooltips;
   bool _isDragAndDropOnMobile = FallbackConstants.defaultDragAndDropOnMobile;
   bool _isSelectedColorByCategory = FallbackConstants.defaultColorByCategory;
@@ -85,6 +72,13 @@ class PreferencesScreenState extends State<PreferencesScreen> {
       FallbackConstants.defaultRememberFilterState;
   bool _isCollapseBusyDays = FallbackConstants.defaultCollapseBusyDays;
   bool _isShowWeekNumbers = FallbackConstants.defaultShowWeekNumbers;
+
+  bool get isChanged => _isChanged;
+
+  void _markChanged() {
+    if (_isChanged || !_changeTrackingActive) return;
+    setState(() => _isChanged = true);
+  }
 
   @override
   void initState() {
@@ -377,13 +371,7 @@ class PreferencesScreenState extends State<PreferencesScreen> {
               initialValue: ReminderConstants.typeItems.firstWhere(
                 (rt) => rt.value == _selectedReminderType,
               ),
-              items: ReminderConstants.typeItems
-                  .where(
-                    (t) =>
-                        t.value == _selectedReminderType ||
-                        (t.value != 'Text' && t.value != 'Popup'),
-                  )
-                  .toList(),
+              items: ReminderConstants.typeItems,
               onChanged: (value) {
                 // Delay state update to avoid layout exception when items list changes
                 WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -460,7 +448,7 @@ class PreferencesScreenState extends State<PreferencesScreen> {
       gradeColor = '#${gradeColor.substring(3)}';
     }
     gradeColor = gradeColor.toLowerCase();
-    final reminderType = ReminderConstants.types.indexOf(_selectedReminderType);
+    final reminderType = ReminderConstants.typeForLabel(_selectedReminderType);
     final reminderOffsetType = ReminderConstants.offsetTypes.indexOf(
       _selectedReminderOffsetType,
     );
@@ -528,8 +516,9 @@ class PreferencesScreenState extends State<PreferencesScreen> {
       _selectedTimeZone = state.user.settings.timeZone.toString();
       _selectedReminderOffsetType = ReminderConstants
           .offsetTypes[state.user.settings.defaultReminderOffsetType];
-      _selectedReminderType =
-          ReminderConstants.types[state.user.settings.defaultReminderType];
+      _selectedReminderType = ReminderConstants.itemForType(
+        state.user.settings.defaultReminderType,
+      ).value!;
       _selectedEventColor = state.user.settings.eventsColor;
       _selectedGradeColor = state.user.settings.gradeColor;
       _selectedResourceColor = state.user.settings.resourceColor;

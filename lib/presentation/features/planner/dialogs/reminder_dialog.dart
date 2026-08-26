@@ -1,14 +1,7 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/base_model.dart';
 import 'package:heliumapp/data/models/planner/reminder_model.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
@@ -124,13 +117,7 @@ class _ReminderWidgetState extends BaseDialogState<_ReminderProvidedWidget> {
           initialValue: ReminderConstants.typeItems.firstWhere(
             (rt) => rt.id == _formController.reminderType,
           ),
-          items: ReminderConstants.typeItems
-              .where(
-                (t) =>
-                    t.id == _formController.reminderType ||
-                    (t.id != 2 && t.id != 0),
-              )
-              .toList(),
+          items: ReminderConstants.typeItems,
           onChanged: (value) {
             _formController.markChanged();
             setState(() {

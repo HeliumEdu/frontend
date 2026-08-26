@@ -1,15 +1,9 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/core/dio_client.dart';
+import 'package:heliumapp/core/last_oauth_provider_store.dart';
 import 'package:heliumapp/core/notification_count_service.dart';
 import 'package:heliumapp/core/oauth_sign_in_service.dart';
 import 'package:heliumapp/core/helium_exception.dart';
@@ -255,6 +249,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
       await authRepository.login(request);
 
+      await LastOAuthProviderStore().clearLastUsedProvider();
+
       emit(AuthLoggedIn());
     } on HeliumException catch (e) {
       // Check for inactive account error
@@ -304,7 +300,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       _log.info('$provider Sign-In successful');
       emit(AuthLoggedIn());
     } on HeliumException catch (e) {
-      _log.warning('$provider Sign-In failed: ${e.message}');
+      _log.warning('$provider Sign-In failed: ${e.runtimeType} code=${e.code}');
       emit(
         AuthError(
           message: e.message,
@@ -325,7 +321,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     final oauthSignInService = OAuthSignInService();
     await _onOAuthLogin(
       'Google',
-      oauthSignInService.signInWithGoogle,
+      () => oauthSignInService.signInWithGoogle(
+        onChooseAccount: event.onChooseAccount,
+      ),
       authRepository.loginWithGoogle,
       emit,
     );

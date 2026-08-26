@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:dio/dio.dart';
 import 'package:heliumapp/core/api_error_parser.dart';
 import 'package:heliumapp/core/helium_exception.dart';
@@ -55,7 +48,7 @@ abstract class BaseDataSource {
               ? parsedError.displayMessage
               : 'Unknown validation error occurred.';
 
-          _log.severe('Error message: ${e.message}', e, s);
+          _log.warning('Validation error, status: $statusCode');
 
           return ValidationException(
             message: errorMessage,

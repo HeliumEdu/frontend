@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:flutter/material.dart';
 import 'package:heliumapp/core/motion_service.dart';
 import 'package:heliumapp/utils/app_globals.dart';
@@ -20,15 +13,15 @@ class BasicFormController {
   /// unsaved-changes prompt that should fire only on real user edits.
   bool isUserDirty = false;
 
-  void markChanged({bool userInitiated = true}) {
-    isChanged = true;
-    if (userInitiated) isUserDirty = true;
-  }
-
   /// Map of field names to their GlobalKeys for scroll-to-error functionality.
   /// Fields are registered in order, so iteration preserves form field order.
   final Map<String, GlobalKey<FormFieldState<String>>> _fieldKeys =
       <String, GlobalKey<FormFieldState<String>>>{};
+
+  void markChanged({bool userInitiated = true}) {
+    isChanged = true;
+    if (userInitiated) isUserDirty = true;
+  }
 
   /// Register and return a GlobalKey for a form field.
   /// Call this for each field that has a validator to enable scroll-to-error.

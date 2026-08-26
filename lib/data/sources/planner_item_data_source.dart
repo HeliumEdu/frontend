@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 import 'dart:convert';
 
@@ -12,7 +5,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:heliumapp/config/pref_service.dart';
-import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
@@ -898,7 +891,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
 
   void setFilterCategories(List<String> categories) {
     _log.info(
-      'Category filter changed: ${categories.isEmpty ? "all" : categories.join(", ")}',
+      'Category filter changed: ${categories.isEmpty ? "all" : "${categories.length} selected"}',
     );
     _filterCategories = categories;
     _saveFiltersIfEnabled();
@@ -933,7 +926,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   }
 
   void setSearchQuery(String query) {
-    _log.info('Search query changed: "${query.isEmpty ? "(empty)" : query}"');
+    _log.info('Search query changed (empty: ${query.isEmpty})');
     _searchQuery = query;
     _applyFiltersAndNotify();
   }
@@ -1025,7 +1018,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     }
 
     _log.info(
-      'Calendar item added: ${plannerItem.runtimeType} ${plannerItem.id} "${plannerItem.title}"',
+      'Calendar item added: ${plannerItem.runtimeType} ${plannerItem.id}',
     );
 
     final itemStart = plannerItem.start;
@@ -1067,7 +1060,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
 
     if (updated) {
       _log.info(
-        'Calendar item updated: ${plannerItem.runtimeType} ${plannerItem.id} "${plannerItem.title}"',
+        'Calendar item updated: ${plannerItem.runtimeType} ${plannerItem.id}',
       );
     }
 
@@ -1117,7 +1110,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
 
     if (removedItem != null) {
       _log.info(
-        'Calendar item removed: ${removedItem.runtimeType} $plannerItemId "${removedItem.title}"',
+        'Calendar item removed: ${removedItem.runtimeType} $plannerItemId',
       );
       appointments!.remove(removedItem);
       _completedOverrides.remove(plannerItemId);

@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -28,6 +21,7 @@ import 'package:heliumapp/data/models/auth/request/reset_password_request_model.
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
 import 'package:heliumapp/data/models/auth/token_response_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/no_content_response_model.dart';
 import 'package:heliumapp/data/sources/base_data_source.dart';
 import 'package:logging/logging.dart';
@@ -108,6 +102,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -162,6 +159,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -189,6 +189,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -243,6 +246,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -311,6 +317,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred during $provider login', e, s);
       throw HeliumException(message: 'Sign in failed.');
@@ -350,6 +359,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -381,6 +393,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
           _log.warning('Failed to blacklist token on server', e);
         }
       }
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred during sign-out', e, s);
       // Even if something fails, always clear storage
@@ -404,6 +419,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -426,6 +444,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -446,6 +467,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.feedsDisable, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -475,6 +499,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -509,6 +536,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -533,6 +563,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -563,6 +596,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -589,6 +625,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -626,6 +665,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -652,6 +694,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       unawaited(AnalyticsService().setUserProperty(name: 'onboarding_complete', value: 'true'));
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -675,6 +720,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);

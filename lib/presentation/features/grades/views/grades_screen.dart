@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:async';
 import 'dart:convert';
 
@@ -18,7 +11,7 @@ import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/motion_service.dart';
-import 'package:heliumapp/data/models/auth/user_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/grade_category_model.dart';
 import 'package:heliumapp/data/models/planner/grade_course_group_model.dart';
@@ -308,11 +301,9 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
           );
         }
 
-        final List<GradeCourseModel> courses = _grades.isNotEmpty
-            ? _grades
-            .firstWhere((g) => g.id == _selectedGroupId)
-            .courses
-            : [];
+        final List<GradeCourseModel> courses =
+            _grades.firstWhereOrNull((g) => g.id == _selectedGroupId)?.courses ??
+            [];
 
         if (_grades.isEmpty || courses.isEmpty) {
           return const EmptyCard(

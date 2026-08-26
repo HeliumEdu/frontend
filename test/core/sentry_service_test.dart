@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:heliumapp/core/sentry_service.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -102,6 +95,123 @@ void main() {
 
         expect(SentryService.shouldFilterEvent(event), isTrue,
             reason: 'Verify 400 should be filtered');
+      });
+    });
+
+    group('Offline host-lookup filtering', () {
+      test('Filters uncaught SocketException host-lookup (device offline)', () {
+        final event = SentryEvent(
+          exceptions: [
+            SentryException(
+              type: 'SocketException',
+              value:
+                  "SocketException: Failed host lookup: 'api.heliumedu.com' "
+                  '(OS Error: nodename nor servname provided, errno = 8)',
+            ),
+          ],
+        );
+
+        expect(SentryService.shouldFilterEvent(event), isTrue,
+            reason: 'DNS failure means the device is offline; not actionable');
+      });
+
+      test('Does NOT filter a non-host-lookup socket error', () {
+        final event = SentryEvent(
+          exceptions: [
+            SentryException(
+              type: 'SocketException',
+              value: 'SocketException: Connection reset by peer',
+            ),
+          ],
+        );
+
+        expect(SentryService.shouldFilterEvent(event), isFalse,
+            reason: 'Only host-lookup/DNS failures are filtered, not all socket errors');
+      });
+    });
+
+    group('Dio connectivity failure filtering', () {
+      test('Filters connection timeout that outlived retries (FRONTEND-87)', () {
+        final event = SentryEvent(
+          exceptions: [
+            SentryException(
+              type: 'minified:bx',
+              value:
+                  'DioException [connection timeout]: The request connection took '
+                  'longer than 0:00:30.000000 and it was aborted. To get rid of '
+                  'this exception, try raising the RequestOptions.connectTimeout '
+                  'above the duration of 0:00:30.000000 or improve the response '
+                  'time of the server.',
+            ),
+          ],
+        );
+
+        expect(SentryService.shouldFilterEvent(event), isTrue,
+            reason:
+                'A timeout surviving DioClient retries is a dead network path, '
+                'not a client bug');
+      });
+
+      test('Filters send and receive timeouts', () {
+        for (final type in ['send timeout', 'receive timeout']) {
+          final event = SentryEvent(
+            exceptions: [
+              SentryException(
+                type: 'DioException',
+                value: 'DioException [$type]: The request took too long.',
+              ),
+            ],
+          );
+
+          expect(SentryService.shouldFilterEvent(event), isTrue,
+              reason: 'DioException [$type] should not be an event');
+        }
+      });
+
+      test('Filters connection error', () {
+        final event = SentryEvent(
+          exceptions: [
+            SentryException(
+              type: 'DioException',
+              value:
+                  'DioException [connection error]: The connection errored: '
+                  "Failed host lookup: 'api.heliumedu.com'",
+            ),
+          ],
+        );
+
+        expect(SentryService.shouldFilterEvent(event), isTrue,
+            reason: 'Connection errors mean the device cannot reach the API');
+      });
+
+      test('Does NOT filter bad certificate', () {
+        final event = SentryEvent(
+          exceptions: [
+            SentryException(
+              type: 'DioException',
+              value: 'DioException [bad certificate]: The certificate is bad.',
+            ),
+          ],
+        );
+
+        expect(SentryService.shouldFilterEvent(event), isFalse,
+            reason: 'Bad certificates are actionable, not connectivity noise');
+      });
+
+      test('Does NOT filter a 500 bad response', () {
+        final event = SentryEvent(
+          exceptions: [
+            SentryException(
+              type: 'DioException',
+              value:
+                  'DioException [bad response]: This exception was thrown because '
+                  'the response has a status code of 500.',
+            ),
+          ],
+        );
+
+        expect(SentryService.shouldFilterEvent(event), isFalse,
+            reason: '5xx responses are server bugs we need to triage');
       });
     });
 
@@ -224,6 +334,24 @@ void main() {
       });
     });
 
+    group('Whole 4xx prefix is filtered (client errors are expected flow)', () {
+      for (final code in const [400, 404, 409, 422, 429]) {
+        test('$code client error is filtered', () {
+          final event = SentryEvent(
+            exceptions: [
+              SentryException(
+                type: 'DioException',
+                value:
+                    'DioException [bad response]: /api/planner/courses/ returned status code of $code',
+              ),
+            ],
+          );
+          expect(SentryService.shouldFilterEvent(event), isTrue,
+              reason: '$code is a handled 4xx and should not reach Sentry');
+        });
+      }
+    });
+
     group('Errors that should NOT be filtered', () {
       test('500 server error', () {
         final event = SentryEvent(
@@ -236,46 +364,6 @@ void main() {
         );
         expect(SentryService.shouldFilterEvent(event), isFalse,
             reason: '500 errors are bugs and should NOT be filtered');
-      });
-
-      test('404 not found', () {
-        final event = SentryEvent(
-          exceptions: [
-            SentryException(
-              type: 'DioException',
-              value: 'status code of 404 Not Found',
-            ),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isFalse,
-            reason: '404 errors might indicate bugs');
-      });
-
-      test('400 validation on non-verify endpoint', () {
-        final event = SentryEvent(
-          exceptions: [
-            SentryException(
-              type: 'DioException',
-              value:
-                  'DioException [bad response]: /api/planner/courses/ returned 400',
-            ),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isFalse,
-            reason: 'Validation 400 on non-verify endpoints might be bugs');
-      });
-
-      test('Network timeout', () {
-        final event = SentryEvent(
-          exceptions: [
-            SentryException(
-              type: 'DioException',
-              value: 'DioException [connection timeout]',
-            ),
-          ],
-        );
-        expect(SentryService.shouldFilterEvent(event), isFalse,
-            reason: 'Network timeouts should NOT be filtered');
       });
 
       test('Generic exception', () {

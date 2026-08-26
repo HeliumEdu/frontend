@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'package:dio/dio.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
@@ -36,7 +29,7 @@ class PushTokenRemoteDataSourceImpl extends PushNotificationRemoteDataSource {
     PushTokenRequestModel request,
   ) async {
     try {
-      _log.info('Registering PushToken for device ${request.deviceId} ...');
+      _log.info('Registering PushToken ...');
 
       final response = await dioClient.dio.post(
         ApiUrl.authUserPushTokenUrl,
@@ -45,7 +38,7 @@ class PushTokenRemoteDataSourceImpl extends PushNotificationRemoteDataSource {
 
       if (response.statusCode == 201) {
         final pushToken = PushTokenModel.fromJson(response.data);
-        _log.info('... PushToken ${pushToken.id} registered for device ${request.deviceId}');
+        _log.info('... PushToken ${pushToken.id} registered');
         return pushToken;
       } else {
         throw ServerException(
@@ -55,6 +48,9 @@ class PushTokenRemoteDataSourceImpl extends PushNotificationRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -86,7 +82,7 @@ class PushTokenRemoteDataSourceImpl extends PushNotificationRemoteDataSource {
             errorMessage = response.data as String;
           }
         }
-        _log.severe('API Error: $errorMessage');
+        _log.severe('Failed to delete push token, status: ${response.statusCode}');
         throw ServerException(
           message: errorMessage,
           code: response.statusCode.toString(),
@@ -109,8 +105,13 @@ class PushTokenRemoteDataSourceImpl extends PushNotificationRemoteDataSource {
       } else {
         errorMessage = e.message ?? errorMessage;
       }
-      _log.severe('DioException Error: $errorMessage');
+      _log.severe(
+        'DioException deleting push token, status: ${e.response?.statusCode}',
+      );
       throw HeliumException(message: errorMessage);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -138,6 +139,9 @@ class PushTokenRemoteDataSourceImpl extends PushNotificationRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
@@ -165,6 +169,9 @@ class PushTokenRemoteDataSourceImpl extends PushNotificationRemoteDataSource {
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
+    } on HeliumException catch (e, s) {
+      _log.severe('Data source error', e, s);
+      rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);

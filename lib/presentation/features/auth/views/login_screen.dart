@@ -1,10 +1,3 @@
-// Copyright (c) 2025 Helium Edu
-//
-// This source code is licensed under the MIT license found in the
-// LICENSE file in the root directory of this source tree.
-//
-// For details regarding the license, please refer to the LICENSE file.
-
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
@@ -14,12 +7,14 @@ import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/pref_service.dart';
+import 'package:heliumapp/core/last_oauth_provider_store.dart';
 
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/auth/controllers/credentials_form_controller.dart';
+import 'package:heliumapp/presentation/features/auth/widgets/google_account_confirm_sheet.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_password_field.dart';
@@ -27,6 +22,7 @@ import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.d
 import 'package:heliumapp/presentation/ui/layout/unauthenticated_scaffold.dart';
 import 'package:heliumapp/utils/app_assets.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/google_avatar_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:logging/logging.dart';
 import 'package:sign_in_button/sign_in_button.dart';
@@ -53,6 +49,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
   final CredentialsFormController _formController = CredentialsFormController();
   String? _nextRoute;
   bool _isOAuthLoading = false;
+  String? _lastUsedProvider;
 
   @override
   void initState() {
@@ -75,9 +72,25 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
       }
     });
 
+    LastOAuthProviderStore().getLastUsedProvider().then((provider) {
+      _log.info('Last used OAuth provider loaded: $provider');
+      if (!mounted) return;
+      setState(() {
+        _lastUsedProvider = provider;
+      });
+    });
+
     setState(() {
       isLoading = false;
     });
+  }
+
+  ShapeBorder? _lastUsedShape(String provider) {
+    if (_lastUsedProvider != provider) return null;
+    return RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(6),
+      side: BorderSide(color: context.colorScheme.primary, width: 2),
+    );
   }
 
   @override
@@ -281,11 +294,30 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
                   opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
                   child: SignInButton(
                     Buttons.google,
+                    shape: _lastUsedShape('google'),
                     onPressed: () {
                       setState(() {
                         _isOAuthLoading = true;
                       });
-                      context.read<AuthBloc>().add(GoogleLoginEvent());
+                      context.read<AuthBloc>().add(
+                        GoogleLoginEvent(
+                          onChooseAccount: (account) async {
+                            if (!context.mounted) return null;
+
+                            await GoogleAvatar.precache(
+                              context,
+                              account.photoUrl,
+                            );
+
+                            if (!context.mounted) return null;
+
+                            return showGoogleAccountConfirmSheet(
+                              parentContext: context,
+                              account: account,
+                            );
+                          },
+                        ),
+                      );
                     },
                     text: 'Sign in with Google',
                   ),
@@ -305,6 +337,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
                     opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
                     child: SignInButton(
                       Buttons.apple,
+                      shape: _lastUsedShape('apple'),
                       onPressed: () {
                         setState(() {
                           _isOAuthLoading = true;
@@ -329,6 +362,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
                   opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
                   child: SignInButton(
                     Buttons.microsoft,
+                    shape: _lastUsedShape('microsoft'),
                     onPressed: () {
                       setState(() {
                         _isOAuthLoading = true;
