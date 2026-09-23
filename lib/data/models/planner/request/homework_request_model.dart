@@ -6,7 +6,6 @@ class HomeworkRequestModel {
   final String? start;
   final String? end;
   final int? priority;
-  final String? comments;
   final String? currentGrade;
   final bool? completed;
   final int? category;
@@ -20,7 +19,6 @@ class HomeworkRequestModel {
     this.start,
     this.end,
     this.priority,
-    this.comments,
     this.currentGrade,
     this.completed,
     this.category,
@@ -40,7 +38,7 @@ class HomeworkRequestModel {
     if (currentGrade != null) json['current_grade'] = currentGrade;
     if (completed != null) json['completed'] = completed;
     if (category != null) json['category'] = category;
-    if (resources != null) json['materials'] = resources;
+    if (resources != null) json['resources'] = resources;
 
     return json;
   }

@@ -1,11 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
-import 'package:heliumapp/core/app_version_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
+import 'package:heliumapp/core/helium_exception.dart';
+import 'package:heliumapp/core/time_zone_database_service.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
+import 'package:heliumapp/core/notification_count_service.dart';
+import 'package:heliumapp/presentation/core/views/reload_scope.dart';
+import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
+import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_event.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
@@ -14,13 +21,11 @@ import 'package:heliumapp/presentation/navigation/shell/navigation_shell_title_s
     as title_helper;
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
-import 'package:heliumapp/presentation/ui/feedback/update_required_card.dart';
 import 'package:heliumapp/presentation/ui/layout/page_header.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
-import 'package:heliumapp/utils/version_helpers.dart';
 import 'package:logging/logging.dart';
 
 export 'package:heliumapp/utils/snack_bar_helpers.dart' show SnackType;
@@ -68,13 +73,22 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
 
   UserSettingsModel? userSettings;
   bool settingsLoaded = false;
-  bool settingsError = false;
+
+  String? settingsError;
+  bool _sessionEnded = false;
+
+  @protected
+  String? screenError;
+
   // Default true so authenticated screens never flash unloaded content
   // between mount and the first BLoC fetch completing. Subclasses flip this
   // to false from their own BLoC listeners when their data is ready, since
   // user-settings loading and screen-data loading are independent and the
   // latter is what gates UI readiness.
   bool isLoading = true;
+
+  late final VoidCallback _resumeReload = reloadPage;
+  bool _reloadRequested = false;
   bool isSubmitting = false;
 
   bool get isAuthenticatedScreen => true;
@@ -127,7 +141,11 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
     super.initState();
 
     if (isAuthenticatedScreen) {
+      dioClient.cacheService.addInactivityResumeListener(_resumeReload);
       loadSettings();
+      if (context.read<InfoBloc>().state is InfoLoadFailed) {
+        context.read<InfoBloc>().add(LoadInfoEvent());
+      }
     } else {
       isLoading = false;
     }
@@ -157,38 +175,102 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
     }
   }
 
+  @override
+  @protected
+  @mustCallSuper
+  void dispose() {
+    dioClient.cacheService.removeInactivityResumeListener(_resumeReload);
+    super.dispose();
+  }
+
+  String _blockingErrorSource({
+    required bool settingsFailed,
+    required bool infoFailed,
+  }) {
+    if (settingsFailed && infoFailed) return 'settings+/info/';
+    return settingsFailed ? 'settings' : '/info/';
+  }
+
+  /// Returns the screen to how it looks when first opened, so one tap clears
+  /// every failure rather than revealing the next.
+  @protected
+  void reloadPage() {
+    // App-scoped, so a rebuild leaves its failure in place.
+    context.read<InfoBloc>().add(LoadInfoEvent());
+    unawaited(NotificationCountService().refresh());
+
+    final scope = ReloadScope.maybeOf(context);
+    if (scope != null) {
+      scope.reload();
+      return;
+    }
+
+    // Screens opened as dialogs sit outside a scope, so retry in place.
+    _reloadSettings();
+  }
+
   void _reloadSettings() {
     setState(() {
-      settingsError = false;
+      settingsError = null;
       isLoading = true;
+      _reloadRequested = true;
     });
     loadSettings();
   }
 
+  /// Whether this screen's failure is already handled. Screens check it before
+  /// an error snackbar so the same failure is not reported twice, and so an
+  /// ending session reports nothing at all.
+  bool get isShowingErrorCard {
+    if (_sessionEnded || settingsError != null) return true;
+    if (!mounted || !isAuthenticatedScreen) return false;
+    return context.read<InfoBloc>().state is InfoLoadFailed;
+  }
+
+  /// Warms the time zone database here so a failure lands in [settingsError],
+  /// whose error card unmounts screen content, remounting consumers on retry.
   @mustCallSuper
   Future<UserSettingsModel?> loadSettings() {
+    final timeZoneDatabaseLoaded = TimeZoneDatabaseService().ensureLoaded();
+
     return dioClient
-        .getSettings()
-        .then((settings) {
+        .getSettings(rethrowErrors: true)
+        .then((settings) async {
+          final timeZoneDatabaseReady = await timeZoneDatabaseLoaded;
           if (!mounted) return settings;
           setState(() {
             userSettings = settings;
-            if (userSettings != null) {
-              settingsLoaded = true;
-              settingsError = false;
+            if (userSettings == null || !timeZoneDatabaseReady) {
+              settingsLoaded = false;
+              settingsError = HeliumException.unexpectedError;
             } else {
-              settingsError = true;
+              settingsLoaded = true;
+              settingsError = null;
+            }
+            if (_reloadRequested) {
+              _reloadRequested = false;
+              isLoading = false;
             }
           });
           return settings;
         })
-        .catchError((error) {
+        .catchError((Object error) {
           if (mounted) {
             setState(() {
-              settingsError = true;
+              settingsLoaded = false;
+              _sessionEnded = error is UnauthorizedException;
+              if (!_sessionEnded) {
+                settingsError = error is HeliumException
+                    ? error.displayMessage
+                    : HeliumException.unexpectedError;
+              }
+              if (_reloadRequested) {
+                _reloadRequested = false;
+                isLoading = false;
+              }
             });
           }
-          throw error;
+          return null;
         });
   }
 
@@ -204,7 +286,14 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
       });
     }
 
-    final listeners = buildListeners(context);
+    final listeners = [
+      if (isAuthenticatedScreen)
+        BlocListener<AuthBloc, AuthState>(
+          listenWhen: (_, current) => current is AuthLoggedOut,
+          listener: (_, _) => _sessionEnded = true,
+        ),
+      ...buildListeners(context),
+    ];
     if (listeners.isNotEmpty) {
       return MultiBlocListener(
         listeners: listeners,
@@ -225,9 +314,9 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
 
     final Widget unauthenticatedColumn = Column(
       children: [
-        if (settingsError)
+        if (settingsError != null)
           ErrorCard(
-            message: 'An unknown error occurred',
+            message: settingsError!,
             source: 'settings',
             onReload: _reloadSettings,
           )
@@ -244,30 +333,21 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
           ? BlocBuilder<InfoBloc, InfoState>(
               builder: (context, infoState) {
                 final infoReady = infoState is InfoLoaded;
-                final infoFailed = infoState is InfoLoadFailed;
-                final version = AppVersionService().version;
-                final updateRequired = infoReady &&
-                    version != null &&
-                    VersionHelpers.isBelow(
-                      version,
-                      infoState.info.minimumSupportedVersion,
-                    );
+                final infoFailure =
+                    infoState is InfoLoadFailed ? infoState : null;
                 return Column(
                   children: [
-                    if (updateRequired)
-                      const UpdateRequiredCard()
-                    else if (settingsError)
+                    if (settingsError != null || infoFailure != null)
                       ErrorCard(
-                        message: 'An unknown error occurred',
-                        source: 'settings',
-                        onReload: _reloadSettings,
-                      )
-                    else if (infoFailed)
-                      ErrorCard(
-                        message: 'An unknown error occurred',
-                        source: '/info/',
-                        onReload: () =>
-                            context.read<InfoBloc>().add(LoadInfoEvent()),
+                        message:
+                            settingsError ??
+                            infoFailure?.message ??
+                            HeliumException.unexpectedError,
+                        source: _blockingErrorSource(
+                          settingsFailed: settingsError != null,
+                          infoFailed: infoFailure != null,
+                        ),
+                        onReload: reloadPage,
                       )
                     else if (isLoading || !settingsLoaded || !infoReady)
                       const LoadingIndicator()
@@ -308,7 +388,14 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
             Positioned(
               right: 16,
               bottom: 12,
-              child: buildFloatingActionButton(),
+              child: BlocBuilder<InfoBloc, InfoState>(
+                builder: (context, infoState) =>
+                    settingsLoaded &&
+                        screenError == null &&
+                        infoState is! InfoLoadFailed
+                    ? buildFloatingActionButton()
+                    : const SizedBox.shrink(),
+              ),
             ),
         ],
       );
@@ -410,7 +497,10 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
 
   List<Widget> _buildContent(BuildContext context) {
     if (!enablePrint) {
-      return [buildHeaderArea(context), buildMainArea(context)];
+      return [
+        if (screenError == null) buildHeaderArea(context),
+        buildMainArea(context),
+      ];
     }
     final printTitle = screenTitle.isNotEmpty
         ? screenTitle
@@ -420,7 +510,9 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
         child: PrintableArea(
           title: printTitle,
           flexColumn: enablePrintFlexColumn,
-          header: buildHeaderArea,
+          header: screenError != null
+              ? (_) => const SizedBox.shrink()
+              : buildHeaderArea,
           body: buildMainArea,
         ),
       ),
@@ -429,9 +521,6 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
 }
 
 /// Shows any widget using [BasePageScreenState] as a dialog.
-///
-/// Returns a [Future] that completes when dismissed; chain
-/// `.then((_) => clearRouteQueryParams(basePath))` to clear URL params.
 Future<void> showScreenAsDialog(
     BuildContext context, {
       required Widget child,

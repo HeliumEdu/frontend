@@ -1,10 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 
 extension AppStyles on BuildContext {
-  // Fallback font for characters not in Poppins
+  /// The lightest [ColorScheme.onSurface] alpha that still reads at WCAG AA
+  /// (4.5:1) as text on the surface in both themes.
+  static const double mutedTextAlpha = 0.65;
+
+  /// The lightest [ColorScheme.onSurface] alpha that still reads at WCAG AA
+  /// (3:1) as an icon or control on the surface in both themes.
+  static const double mutedIconAlpha = 0.55;
+
+  // Fallback font for characters missing from the primary family
   static const fallbackFonts = ['Noto Sans'];
+
+  // google_fonts names faces by family+variant (`Poppins_regular`), so the
+  // pubspec family goes first: a failed registration keeps the same typeface.
+  static const poppinsFallbackFonts = ['Poppins', ...fallbackFonts];
+  static const dmSerifDisplayFallbackFonts = [
+    'DM Serif Display',
+    ...fallbackFonts,
+  ];
 
   static TextStyle poppins({
     FontWeight? fontWeight,
@@ -17,7 +34,7 @@ extension AppStyles on BuildContext {
       fontSize: fontSize,
       color: color,
       fontFeatures: fontFeatures,
-    ).copyWith(fontFamilyFallback: fallbackFonts);
+    ).copyWith(fontFamilyFallback: poppinsFallbackFonts);
   }
 
   static TextTheme defaultTextTheme(ColorScheme colorScheme) {
@@ -25,7 +42,7 @@ extension AppStyles on BuildContext {
     return base.apply(
       bodyColor: colorScheme.onSurface,
       displayColor: colorScheme.onSurface,
-      fontFamilyFallback: fallbackFonts,
+      fontFamilyFallback: poppinsFallbackFonts,
     );
   }
 
@@ -72,7 +89,7 @@ extension AppStyles on BuildContext {
         fontSize: Responsive.getFontSize(context, mobile: 18, desktop: 19),
         color: Theme.of(context).colorScheme.onSurface,
         fontFeatures: [const FontFeature.tabularFigures()],
-      ).copyWith(fontFamilyFallback: fallbackFonts);
+      ).copyWith(fontFamilyFallback: dmSerifDisplayFallbackFonts);
 
   // Used for smaller labels, counts, tertiary info
   static TextStyle smallSecondaryText(BuildContext context) => poppins(
@@ -106,7 +123,7 @@ extension AppStyles on BuildContext {
       mobile: 15,
       desktop: 16,
     ),
-    color: Theme.of(context).colorScheme.onPrimary,
+    color: AppTheme.onPrimaryText(Theme.of(context).colorScheme),
     fontFeatures: [const FontFeature.tabularFigures()],
   );
 
@@ -122,7 +139,7 @@ extension AppStyles on BuildContext {
         ),
         color: Theme.of(context).colorScheme.onSurface,
         fontFeatures: [const FontFeature.tabularFigures()],
-      ).copyWith(fontFamilyFallback: fallbackFonts);
+      ).copyWith(fontFamilyFallback: dmSerifDisplayFallbackFonts);
 
   // Used for dropdowns, text fields, and form elements
   static TextStyle formText(BuildContext context) => poppins(
@@ -140,7 +157,7 @@ extension AppStyles on BuildContext {
 
   // Used for form field placeholder/hint text
   static TextStyle formHint(BuildContext context) => formText(context).copyWith(
-    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
+    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: mutedTextAlpha),
   );
 
   // Used for form validation error messages
@@ -160,12 +177,8 @@ extension AppStyles on BuildContext {
   static TextStyle menuItemHint(BuildContext context) =>
       menuItem(context).copyWith(
         fontSize: Responsive.getFontSize(context, mobile: 12, desktop: 13),
-        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
+        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: mutedTextAlpha),
       );
-
-  // Used for active menu items
-  static TextStyle menuItemActive(BuildContext context) =>
-      menuItem(context).copyWith(color: Theme.of(context).colorScheme.primary);
 
   // Used for timeline calendar item text size
   static TextStyle calendarItemText(BuildContext context) {

@@ -9,9 +9,10 @@ import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/core/analytics_service.dart';
-import 'package:heliumapp/core/api_error_parser.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
+import 'package:heliumapp/core/dio_error_mapper.dart';
+import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/core/notification_count_service.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
@@ -460,18 +461,27 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
             : null;
         _isLoadingTargets = false;
       });
+    } on HeliumException catch (e) {
+      _log.warning(
+        'Failed to load import targets: ${e.runtimeType} code=${e.code}',
+      );
+      _failImportTargetsLoad();
     } catch (e) {
       _log.severe('Failed to load import targets.', e);
-      if (!mounted) return;
-      setState(() {
-        _isLoadingTargets = false;
-      });
-      SnackBarHelper.show(
-        context,
-        'Could not load your classes.',
-        type: SnackType.error,
-      );
+      _failImportTargetsLoad();
     }
+  }
+
+  void _failImportTargetsLoad() {
+    if (!mounted) return;
+    setState(() {
+      _isLoadingTargets = false;
+    });
+    SnackBarHelper.show(
+      context,
+      'Could not load your classes.',
+      type: SnackType.error,
+    );
   }
 
   Future<void> _importData() async {
@@ -503,11 +513,22 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       if (!mounted) return;
 
       if (response.statusCode == 200) {
+        final summary = _summarizeImport(
+          response.data as Map<String, dynamic>,
+        );
+
+        // The API answers 200 with zero counts when it recognized nothing.
+        if (summary.importedNothing) {
+          SnackBarHelper.show(
+            context,
+            'Nothing to import from this file.',
+            type: SnackType.error,
+          );
+          return;
+        }
+
         await _dioClient.cacheService.invalidateAll();
         unawaited(NotificationCountService().refresh());
-
-        final data = response.data as Map<String, dynamic>;
-        final counts = _formatImportCounts(data);
 
         if (mounted) {
           context.read<AuthBloc>().add(RefreshScheduleDataEvent());
@@ -521,8 +542,8 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
           );
           SnackBarHelper.show(
             context,
-            'Imported: $counts.',
-            seconds: counts == 'nothing' ? 2 : 7,
+            summary.message,
+            seconds: 7,
             useRootMessenger: true,
           );
           widget.onNavigateRequested?.call(AppRoute.coursesScreen);
@@ -530,20 +551,12 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       } else {
         SnackBarHelper.show(context, 'Import failed.', type: SnackType.error);
       }
-    } on DioException catch (e) {
-      final parsedError = ApiErrorParser.parse(e.response?.data);
-      final message = parsedError.displayMessage.isNotEmpty
-          ? parsedError.displayMessage
-          : null;
-      if (e.response?.statusCode == 400 && message != null) {
-        _log.info('Import rejected: $message');
-      } else {
-        _log.severe('Import failed.', e);
-      }
+    } on DioException catch (e, s) {
+      DioErrorMapper.map(e, s);
       if (mounted) {
         SnackBarHelper.show(
           context,
-          message ?? 'Failed to import file.',
+          DioErrorMapper.clientErrorMessage(e) ?? 'Failed to import file.',
           type: SnackType.error,
         );
       }
@@ -569,51 +582,23 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     }
   }
 
-  String _formatImportCounts(Map<String, dynamic> data) {
+  _ImportSummary _summarizeImport(Map<String, dynamic> data) {
+    var total = 0;
     final parts = <String>[];
 
-    final courses = data['courses'] as int? ?? 0;
-    if (courses > 0) {
-      parts.add('$courses ${courses.plural('class', 'classes')}');
+    for (final entity in _importedEntities) {
+      final count = data[entity.key] as int? ?? 0;
+      if (count == 0) continue;
+
+      total += count;
+
+      final singular = entity.singular;
+      if (singular != null) {
+        parts.add('$count ${count.plural(singular, entity.plural)}');
+      }
     }
 
-    final categories = data['categories'] as int? ?? 0;
-    if (categories > 0) {
-      parts.add('$categories ${categories.plural('category', 'categories')}');
-    }
-
-    final homework = data['homework'] as int? ?? 0;
-    if (homework > 0) {
-      parts.add('$homework ${homework.plural('assignment')}');
-    }
-
-    final events = data['events'] as int? ?? 0;
-    if (events > 0) {
-      parts.add('$events ${events.plural('event')}');
-    }
-
-    final materials = data['materials'] as int? ?? 0;
-    if (materials > 0) {
-      parts.add('$materials ${materials.plural('resource')}');
-    }
-
-    final reminders = data['reminders'] as int? ?? 0;
-    if (reminders > 0) {
-      parts.add('$reminders ${reminders.plural('reminder')}');
-    }
-
-    final externalCalendars = data['external_calendars'] as int? ?? 0;
-    if (externalCalendars > 0) {
-      parts.add(
-        '$externalCalendars ${externalCalendars.plural('external calendar')}',
-      );
-    }
-
-    if (parts.isEmpty) {
-      return 'nothing';
-    }
-
-    return parts.join(', ');
+    return _ImportSummary(total: total, description: parts.join(', '));
   }
 
   Future<void> _exportData() async {
@@ -671,8 +656,8 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       } else {
         SnackBarHelper.show(context, 'Export failed.', type: SnackType.error);
       }
-    } on DioException catch (e) {
-      _log.severe('Export failed.', e);
+    } on DioException catch (e, s) {
+      DioErrorMapper.map(e, s);
       if (mounted) {
         SnackBarHelper.show(context, 'Export failed.', type: SnackType.error);
       }
@@ -703,7 +688,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
         await _dioClient.cacheService.invalidateAll();
         // Warm the settings cache so the router's auth-redirect read is a hit,
         // not a post-redirect cold fetch that stalls the outgoing screen.
-        await _dioClient.fetchSettings(forceRefresh: true);
+        await _dioClient.getSettings(forceRefresh: true);
         if (!mounted) return;
         unawaited(NotificationCountService().refresh());
         if (mounted) {
@@ -735,12 +720,12 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
           type: SnackType.error,
         );
       }
-    } on DioException catch (e) {
-      _log.severe('Example schedule import failed', e);
+    } on DioException catch (e, s) {
+      DioErrorMapper.map(e, s);
       if (mounted) {
         SnackBarHelper.show(
           context,
-          _extractErrorMessage(e) ?? 'Failed to import example schedule.',
+          DioErrorMapper.clientErrorMessage(e) ?? 'Failed to import example schedule.',
           type: SnackType.error,
         );
       }
@@ -752,19 +737,6 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
         widget.onCompleted?.call();
       }
     }
-  }
-
-  String? _extractErrorMessage(DioException e) {
-    final data = e.response?.data;
-    if (data is Map<String, dynamic>) {
-      if (data.containsKey('details')) {
-        return data['details'].toString();
-      }
-      if (data.containsKey('detail')) {
-        return data['detail'].toString();
-      }
-    }
-    return null;
   }
 }
 
@@ -785,4 +757,41 @@ class _ImportTarget {
 
   @override
   int get hashCode => Object.hash(kind, id);
+}
+
+/// Every count the import API returns. Omitting one lets an import that landed
+/// rows summarize as empty.
+const _importedEntities = <_ImportedEntity>[
+  _ImportedEntity('course_groups'),
+  _ImportedEntity('courses', 'class', 'classes'),
+  _ImportedEntity('course_schedules'),
+  _ImportedEntity('categories', 'category', 'categories'),
+  _ImportedEntity('homework', 'assignment'),
+  _ImportedEntity('events', 'event'),
+  _ImportedEntity('resource_groups'),
+  _ImportedEntity('resources', 'resource'),
+  _ImportedEntity('reminders', 'reminder'),
+  _ImportedEntity('notes', 'note'),
+  _ImportedEntity('external_calendars', 'external calendar'),
+];
+
+/// A null [singular] counts toward the total without being named.
+class _ImportedEntity {
+  final String key;
+  final String? singular;
+  final String? plural;
+
+  const _ImportedEntity(this.key, [this.singular, this.plural]);
+}
+
+class _ImportSummary {
+  final int total;
+  final String description;
+
+  const _ImportSummary({required this.total, required this.description});
+
+  bool get importedNothing => total == 0;
+
+  String get message =>
+      description.isEmpty ? 'Import complete.' : 'Imported: $description.';
 }

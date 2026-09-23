@@ -4,15 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/dirty_dialog_registry.dart';
 import 'package:heliumapp/config/donation_config.dart';
 import 'package:heliumapp/config/theme_notifier.dart';
-import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
@@ -54,16 +54,6 @@ enum SettingsSubScreen {
   importExport,
 }
 
-/// Navigates to the settings route (responsive: side panel on desktop,
-/// full-screen on mobile). The route's pageBuilder handles dialog rendering.
-Future<void> showSettings(BuildContext context, {String? initialTab}) async {
-  unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.settingsOpen, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
-  final path = initialTab == null
-      ? AppRoute.settingScreen
-      : '${AppRoute.settingScreen}/$initialTab';
-  await context.push<void>(path);
-}
-
 class SettingsScreen extends StatefulWidget {
   // Field name constants for integration testing
   static const String deleteAccountPasswordField = 'delete_account_password';
@@ -91,6 +81,33 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
+  @override
+  List<Widget> get additionalRightHeaderButtons {
+    final sessionFailed =
+        settingsError != null ||
+        context.watch<InfoBloc>().state is InfoLoadFailed;
+    if (!sessionFailed) {
+      return const [];
+    }
+
+    return [
+      Semantics(
+        label: 'Sign out',
+        button: true,
+        child: IconButton(
+          style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: () => _showLogoutDialog(context, force: true),
+          icon: Icon(
+            Icons.logout_outlined,
+            color: context.semanticColors.warning,
+          ),
+        ),
+      ),
+    ];
+  }
+
   final _preferencesKey = GlobalKey<PreferencesScreenState>();
   final _changeEmailKey = GlobalKey<ChangeEmailScreenState>();
   final _changePasswordKey = GlobalKey<ChangePasswordScreenState>();
@@ -321,7 +338,9 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
             setState(() {
               isLoading = false;
             });
-            showSnackBar(context, state.message!, type: SnackType.error);
+            if (!isShowingErrorCard) {
+              showSnackBar(context, state.message!, type: SnackType.error);
+            }
           }
         },
       ),
@@ -331,7 +350,9 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
             // Only handle on the main settings page; sub-screens handle their own errors.
             if (_activeSubScreen == null) {
               setState(() => isLoading = false);
-              showSnackBar(context, state.message!, type: SnackType.error);
+              if (!isShowingErrorCard) {
+                showSnackBar(context, state.message!, type: SnackType.error);
+              }
             }
           } else if (state is AuthProfileFetched) {
             final platform = await PackageInfo.fromPlatform();
@@ -1102,7 +1123,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
     );
   }
 
-  void _showLogoutDialog(BuildContext parentContext) {
+  void _showLogoutDialog(BuildContext parentContext, {bool force = false}) {
     bool isSubmitting = false;
 
     showDialog(
@@ -1155,6 +1176,11 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
 
                           Navigator.of(dialogContext).pop();
 
+                          if (force) {
+                            unawaited(dioClient.forceLogout());
+                            return;
+                          }
+
                           parentContext.read<AuthBloc>().add(LogoutEvent());
                         },
                       ),
@@ -1180,6 +1206,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
         builder: (context, setState) {
           void handleSubmit() {
             if (_deleteAccountFormController.formKey.currentState!.validate()) {
+              FocusManager.instance.primaryFocus?.unfocus();
               setState(() {
                 isSubmitting = true;
               });

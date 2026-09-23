@@ -1,7 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
@@ -11,10 +10,8 @@ import 'package:heliumapp/data/models/planner/note_model.dart';
 import 'package:heliumapp/data/models/planner/resource_group_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
-import 'package:heliumapp/presentation/core/views/deep_link_mixin.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
-import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
 import 'package:heliumapp/presentation/features/notebook/bloc/note_bloc.dart';
 import 'package:heliumapp/presentation/features/notebook/bloc/note_state.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_bloc.dart';
@@ -59,15 +56,12 @@ class _ResourcesProvidedScreen extends StatefulWidget {
 }
 
 class _ResourcesScreenState
-    extends BasePageScreenState<_ResourcesProvidedScreen>
-    with DeepLinkMixin {
+    extends BasePageScreenState<_ResourcesProvidedScreen> {
   static const int _showAllGroupId = -1;
 
   @override
   bool get enablePrint => true;
 
-  @override
-  String get routePath => AppRoute.resourcesScreen;
 
   @override
   VoidCallback get actionButtonCallback => () {
@@ -92,7 +86,6 @@ class _ResourcesScreenState
   Map<int, CourseModel> _coursesMap = {};
   Map<int, NoteModel> _notesMap = {}; // resourceId -> Note
   int? _selectedGroupId;
-  String? _screenError;
 
   ResourceGroupModel get _showAllGroup => ResourceGroupModel(
     id: _showAllGroupId,
@@ -163,7 +156,7 @@ class _ResourcesScreenState
       BlocListener<ResourceBloc, ResourceState>(
         listener: (context, state) {
           if (state is ResourcesError && state.origin == EventOrigin.screen) {
-            setState(() { isLoading = false; _screenError = state.message; });
+            setState(() { isLoading = false; screenError = state.message; });
           } else if (state is ResourcesScreenDataFetched) {
             _populateInitialStateData(state);
           } else if (state is ResourceGroupCreated) {
@@ -271,18 +264,11 @@ class _ResourcesScreenState
               group: group,
             );
           },
-          onDelete: (g) {
-            context.read<ResourceBloc>().add(
-              DeleteResourceGroupEvent(
-                origin: EventOrigin.screen,
-                resourceGroupId: g.id,
-              ),
-            );
-          },
         ),
       ),
     );
   }
+
 
   @override
   Widget buildMainArea(BuildContext context) {
@@ -292,15 +278,11 @@ class _ResourcesScreenState
           return const Center(child: LoadingIndicator(expanded: false));
         }
 
-        if (_screenError != null) {
+        if (screenError != null) {
           return ErrorCard(
-            message: _screenError!,
+            message: screenError!,
             source: 'resources_screen',
-            onReload: () {
-              context.read<ResourceBloc>().add(
-                FetchResourcesScreenDataEvent(origin: EventOrigin.screen, forceRefresh: true),
-              );
-            },
+            onReload: reloadPage,
           );
         }
 
@@ -423,7 +405,6 @@ class _ResourcesScreenState
         'Failed to render resource card ${resource.id}',
         e,
         st,
-        hints: {'resource_id': resource.id},
       );
       return const SizedBox.shrink();
     }
@@ -450,22 +431,12 @@ class _ResourcesScreenState
         }
       }
 
-      if (_resourceGroups.isNotEmpty) {
-        final isValidSelection =
-            _selectedGroupId == _showAllGroupId ||
-            _resourceGroups.any((g) => g.id == _selectedGroupId);
-        if (_selectedGroupId == null || !isValidSelection) {
-          _selectedGroupId = _resourceGroups.first.id;
-        }
-      } else {
-        _selectedGroupId = null;
-      }
+      _selectedGroupId = _selectableGroupId(_selectedGroupId);
 
       isLoading = false;
-      _screenError = null;
+      screenError = null;
     });
 
-    openFromQueryParams();
   }
 
   Widget _buildResourceCard(BuildContext context, ResourceModel resource) {
@@ -502,7 +473,7 @@ class _ResourcesScreenState
                     ),
                     const SizedBox(width: 8),
                   ],
-                  if (!Responsive.isMobile(context)) ...[
+                  if (Responsive.showItemActions(context))
                     PrintHidden(
                       child: Semantics(
                         label: 'Edit',
@@ -513,35 +484,6 @@ class _ResourcesScreenState
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                  ],
-                  PrintHidden(
-                    child: Semantics(
-                      label: 'Delete',
-                      button: true,
-                      child: HeliumIconButton(
-                        onPressed: () {
-                          showConfirmDeleteDialog(
-                            parentContext: context,
-                            item: resource,
-                            additionalWarning:
-                                'Its associated attachments and note will also be deleted.',
-                            onDelete: (m) {
-                              context.read<ResourceBloc>().add(
-                                DeleteResourceEvent(
-                                  origin: EventOrigin.screen,
-                                  resourceGroupId: m.resourceGroup,
-                                  resourceId: m.id,
-                                ),
-                              );
-                            },
-                          );
-                        },
-                        icon: Icons.delete_outline,
-                        color: context.colorScheme.error,
-                      ),
-                    ),
-                  ),
                 ],
               ),
 
@@ -624,6 +566,13 @@ class _ResourcesScreenState
     );
   }
 
+  int? _selectableGroupId(int? candidate) {
+    if (_resourceGroups.isEmpty) return null;
+    final isSelectable = candidate == _showAllGroupId ||
+        _resourceGroups.any((g) => g.id == candidate);
+    return isSelectable ? candidate : _resourceGroups.first.id;
+  }
+
   void _restoreSelectedGroup(UserSettingsModel settings) {
     final savedGroupId = ScreenDropdownFilterHelpers.restore(
       ScreensDropdownFilterPrefKey.resourcesGroupId,
@@ -632,7 +581,9 @@ class _ResourcesScreenState
     if (savedGroupId == null) return;
 
     setState(() {
-      _selectedGroupId = savedGroupId;
+      _selectedGroupId = _resourceGroups.isEmpty
+          ? savedGroupId
+          : _selectableGroupId(savedGroupId);
     });
   }
 

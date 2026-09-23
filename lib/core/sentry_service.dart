@@ -2,8 +2,8 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 final _log = Logger('core');
@@ -16,6 +16,10 @@ class SentryService {
   SentryService._internal();
 
   static const _nativeChannel = MethodChannel('com.heliumedu.heliumapp/native');
+
+  static const _releaseVersion = String.fromEnvironment('RELEASE_VERSION');
+
+  static const _dsn = String.fromEnvironment('SENTRY_DSN');
 
   /// Matches any HTTP 4xx (client error) status code in free text.
   static final _clientErrorStatusPattern = RegExp(r'\b4\d\d\b');
@@ -37,41 +41,46 @@ class SentryService {
     return _instance._shouldFilter(event);
   }
 
-  bool get isEnabled => !kDebugMode && !kProfileMode;
+  bool get isEnabled =>
+      !kDebugMode &&
+      !kProfileMode &&
+      _releaseVersion.isNotEmpty &&
+      _dsn.isNotEmpty;
 
-  Future<void> init() async {
-    if (!isEnabled) return;
+  /// Initializes Sentry, then runs [appRunner] under it.
+  ///
+  /// [appRunner] must be the app's only entry point — on web the SDK guards it
+  /// with `runZonedGuarded`, which it can only install around a runner it owns —
+  /// and is responsible for initializing the Flutter binding.
+  Future<void> run(AppRunner appRunner) async {
+    if (!isEnabled) {
+      await appRunner();
+      return;
+    }
+
+    // The test farm channel needs a binding. Web doesn't, and initializing
+    // there would take the zone from the SDK.
+    if (!kIsWeb) {
+      WidgetsFlutterBinding.ensureInitialized();
+    }
 
     // Skip Sentry entirely on Google Play pre-launch test farm devices.
     // Native crashes bypass Dart-level filters (sent via captureEnvelope),
     // so we must prevent initialization at the source.
     if (await _isTestFarmDevice()) {
       _log.info('Skipping Sentry initialization (test farm device)');
+      await appRunner();
       return;
     }
 
-
     const environment = String.fromEnvironment('SENTRY_ENVIRONMENT');
-    String release = const String.fromEnvironment('RELEASE_VERSION');
-    String dist = const String.fromEnvironment('SENTRY_DIST');
-    if (release.isEmpty) {
-      final packageInfo = await PackageInfo.fromPlatform();
-      release = '${packageInfo.version}+${packageInfo.buildNumber}';
-      dist = packageInfo.buildNumber;
-    }
+    const dist = String.fromEnvironment('SENTRY_DIST');
 
     await SentryFlutter.init((options) {
-      options.dsn =
-          'https://d6522731f64a56983e3504ed78390601@o4510767194570752.ingest.us.sentry.io/4510767197519872';
+      options.dsn = _dsn;
 
-      if (release.isNotEmpty) {
-        options.release = release;
-        // Default to 'prod' for release builds, but allow override
-        options.environment = environment.isNotEmpty ? environment : 'prod';
-      } else if (environment.isNotEmpty) {
-        // Local builds without a release can still set an environment
-        options.environment = environment;
-      }
+      options.release = _releaseVersion;
+      options.environment = environment.isNotEmpty ? environment : 'prod';
       if (dist.isNotEmpty) {
         options.dist = dist;
       }
@@ -80,8 +89,6 @@ class SentryService {
       options.enableLogs = true;
       options.maxBreadcrumbs = 200;
       options.tracesSampleRate = 0.1;
-      // ignore: experimental_member_use
-      options.profilesSampleRate = 0.1;
       options.enableAutoPerformanceTracing = true;
       options.enableUserInteractionTracing = true;
 
@@ -90,11 +97,16 @@ class SentryService {
       // FCM) we don't control and can't act on, so turn it off.
       options.captureNativeFailedRequests = false;
 
-      // In sentry_flutter, ignoreErrors is a Dart-side filter that runs on the
-      // deserialized SentryEvent; same as beforeSend. For onerror events where
-      // exception.value is null after deserialization, neither filter can match;
-      // those cases are prevented at the source (see _authRedirect in
-      // app_router.dart).
+      // ignoreErrors and beforeSend are both Dart-side filters, applied to the
+      // deserialized SentryEvent. Three things never reach them: onerror events
+      // whose exception.value deserializes to null (prevented at the source, see
+      // _authRedirect in app_router.dart), on web everything the JavaScript SDK
+      // captures through its own global handlers, and native iOS/Android events,
+      // which the SDK delivers on a separate path (getsentry/sentry-dart#3241).
+      // An error or unhandled rejection thrown outside Dart is reported without
+      // passing through here, so the browser entry below only matches when the
+      // same text also surfaces as a Dart error. Noise that never reaches Dart is
+      // consolidated with a server-side fingerprint rule and archived in Sentry.
       options.ignoreErrors = [
         '(?i)(status code of|http status error \\[)4\\d\\d',
         '(?i)dioexception.*bad response.*4\\d\\d',
@@ -103,13 +115,8 @@ class SentryService {
         '(?i)dioexception \\[(connection|send|receive) timeout\\]',
         '(?i)dioexception \\[connection error\\]',
         '(?i)(handshake|tls)exception',
-        '(?i)certificate_verify_failed',
-        '(?i)flutterCanvasKit.*is not a constructor',
-        '(?i)messaging/unsupported-browser',
-        '(?i)watchdogtermination',
         '(?i)database deleted by request of the user',
-        '(?i)script error',
-        '(?i)importing a module script failed',
+        // Browser-level, see above.
         '(?i)failed to fetch dynamically imported module',
       ];
 
@@ -119,7 +126,7 @@ class SentryService {
       ];
 
       options.beforeSend = _beforeSend;
-    });
+    }, appRunner: appRunner);
 
     _log.info('Sentry initialized successfully');
   }
@@ -160,27 +167,10 @@ class SentryService {
     }
   }
 
-  SentryEvent? _beforeSend(SentryEvent event, Hint? hint) {
-    if (_shouldFilter(event)) {
-      return null;
-    }
-
-    // Check hint for original exception - catches browser onerror cases where
-    // the exception value may be null after deserialization
-    if (hint != null) {
-      final originalError = hint.get('originalError');
-      if (originalError != null) {
-        final errorString = originalError.toString().toLowerCase();
-        if (_containsClientErrorStatusCode(errorString) &&
-            _looksLikeHttpError(errorString)) {
-          _log.fine('Filtered event from Sentry (via hint originalError)');
-          return null;
-        }
-      }
-    }
-
-    return event;
-  }
+  /// [hint] is required by `BeforeSendCallback` but carries nothing we act on:
+  /// the SDK only populates the well-known `TypeCheckHint` keys.
+  SentryEvent? _beforeSend(SentryEvent event, Hint hint) =>
+      _shouldFilter(event) ? null : event;
 
   bool _shouldFilter(SentryEvent event) {
     // Note: Emulator/test farm detection is handled natively on Android
@@ -219,41 +209,12 @@ class SentryService {
   /// Check SentryException type and value
   bool _shouldFilterSentryException(SentryException exception,
       {bool backgroundEndpoint = false}) {
-    if (_shouldFilterByStackFrames(exception)) {
-      return true;
-    }
-
-    // Native signal crashes (SIGABRT, SIGSEGV, etc.) with no app code in the
-    // stacktrace are OS/driver-level kills we can't act on (OOM, GPU driver,
-    // ANR). Filter them to reduce noise from low-end devices.
-    if (_isBarNativeSignalCrash(exception)) {
-      return true;
-    }
-
     final type = exception.type?.toLowerCase() ?? '';
     final value = exception.value?.toLowerCase() ?? '';
     final combined = '$type $value';
 
-    // CanvasKit failures are Flutter runtime issues we can't fix
-    if (value.contains('fluttercanvaskit') &&
-        value.contains('is not a constructor')) {
-      return true;
-    }
-
-    // Firebase Messaging on browsers missing IndexedDB / Push APIs (private
-    // mode, older browsers) — user-side capability gap, not actionable.
-    if (value.contains('messaging/unsupported-browser')) {
-      return true;
-    }
-
     // Browser storage writes that fail on a full disk or exhausted quota.
     if (_isDeviceStorageExhausted(combined)) {
-      return true;
-    }
-
-    if (type.contains('unauthorizedexception') ||
-        type.contains('validationexception') ||
-        type.contains('notfoundexception')) {
       return true;
     }
 
@@ -289,41 +250,6 @@ class SentryService {
     return false;
   }
 
-  /// Filter exceptions originating entirely within known third-party packages
-  bool _shouldFilterByStackFrames(SentryException exception) {
-    final frames = exception.stackTrace?.frames ?? [];
-    return frames.any((f) => [f.absPath, f.module, f.fileName, f.package].any(
-        (path) => (path ?? '').toLowerCase().contains('syncfusion_flutter')));
-  }
-
-  /// Native signal crashes (e.g. SIGABRT, SIGSEGV) with only system-level
-  /// frames and no app code are not actionable.
-  bool _isBarNativeSignalCrash(SentryException exception) {
-    final type = exception.type?.toUpperCase() ?? '';
-    if (!type.startsWith('SIG')) {
-      return false;
-    }
-
-    final frames = exception.stackTrace?.frames ?? [];
-    if (frames.isEmpty) {
-      return true;
-    }
-
-    return frames.every((f) {
-      final path = (f.absPath ?? f.module ?? f.fileName ?? '').toLowerCase();
-      return path.isEmpty ||
-          path == '<unknown>' ||
-          path.startsWith('libc.') ||
-          path.startsWith('libc++') ||
-          path.startsWith('libsystem_') ||
-          path.startsWith('/system/') ||
-          path.startsWith('/apex/') ||
-          path.startsWith('/usr/lib/') ||
-          path.startsWith('/system/library/');
-    });
-  }
-
-  /// Text-based filtering as a fallback
   bool _shouldFilterByText(SentryEvent event) {
     final textParts = <String>[
       event.message?.formatted ?? '',

@@ -1,4 +1,5 @@
 import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
@@ -9,29 +10,16 @@ class AnalyticsService {
 
   bool _isStaff = false;
 
-  bool get isEnabled => !kDebugMode && !kProfileMode && !_isStaff;
+  bool get isEnabled =>
+      !kDebugMode && !kProfileMode && !_isStaff && Firebase.apps.isNotEmpty;
 
   bool _isInitialized = false;
 
-  static AnalyticsService _instance = AnalyticsService._internal();
+  static final AnalyticsService _instance = AnalyticsService._internal();
 
   factory AnalyticsService() => _instance;
 
   AnalyticsService._internal();
-
-  @visibleForTesting
-  AnalyticsService.forTesting({required FirebaseAnalytics analytics})
-    : _analytics = analytics;
-
-  @visibleForTesting
-  static void resetForTesting() {
-    _instance = AnalyticsService._internal();
-  }
-
-  @visibleForTesting
-  static void setInstanceForTesting(AnalyticsService instance) {
-    _instance = instance;
-  }
 
   FirebaseAnalytics get analytics {
     _analytics ??= FirebaseAnalytics.instance;
@@ -48,13 +36,9 @@ class AnalyticsService {
   Future<void> init() async {
     if (_isInitialized || !isEnabled) return;
 
-    try {
-      await analytics.setAnalyticsCollectionEnabled(true);
-      _isInitialized = true;
-      _log.info('Analytics initialized successfully');
-    } catch (_) {
-      rethrow;
-    }
+    await analytics.setAnalyticsCollectionEnabled(true);
+    _isInitialized = true;
+    _log.info('Analytics initialized successfully');
   }
 
   Future<void> logScreenView({required String screenName}) async {

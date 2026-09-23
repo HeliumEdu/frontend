@@ -12,6 +12,8 @@ import 'package:heliumapp/utils/planner_helper.dart';
 class HomeworkModel extends PlannerItemBaseModel {
   final bool completed;
   final IdOrEntity<CourseModel> course;
+
+  final int courseGroup;
   final IdOrEntity<CategoryModel> category;
   final List<IdOrEntity<ResourceModel>> resources;
   final List<IdOrEntity<NoteModel>> notes;
@@ -25,11 +27,11 @@ class HomeworkModel extends PlannerItemBaseModel {
     required super.start,
     required super.end,
     required super.priority,
-    required super.comments,
     required super.attachments,
     required super.reminders,
     required this.completed,
     required this.course,
+    required this.courseGroup,
     required this.resources,
     required this.category,
     required this.notes,
@@ -45,7 +47,6 @@ class HomeworkModel extends PlannerItemBaseModel {
       start: DateTime.parse(json['start']),
       end: DateTime.parse(json['end']),
       priority: json['priority'],
-      comments: json['comments'],
       attachments: json['attachments'] != null
           ? idOrEntityListFrom(json['attachments'], AttachmentModel.fromJson)
           : [],
@@ -55,13 +56,14 @@ class HomeworkModel extends PlannerItemBaseModel {
       currentGrade: json['current_grade'],
       completed: json['completed'],
       category: idOrEntityFrom(json['category'], CategoryModel.fromJson),
-      resources: json['materials'] != null
-          ? idOrEntityListFrom(json['materials'], ResourceModel.fromJson)
+      resources: json['resources'] != null
+          ? idOrEntityListFrom(json['resources'], ResourceModel.fromJson)
           : [],
       notes: json['notes'] != null
           ? idOrEntityListFrom(json['notes'], NoteModel.fromJson)
           : [],
       course: idOrEntityFrom(json['course'], CourseModel.fromJson),
+      courseGroup: json['course_group'],
     );
   }
 
@@ -72,7 +74,7 @@ class HomeworkModel extends PlannerItemBaseModel {
     data['completed'] = completed;
     data['course'] = course;
     data['category'] = category;
-    data['materials'] = resources;
+    data['resources'] = resources;
     data['notes'] = notes;
     data['current_grade'] = currentGrade;
 
@@ -87,11 +89,11 @@ class HomeworkModel extends PlannerItemBaseModel {
     DateTime? start,
     DateTime? end,
     int? priority,
-    String? comments,
     List<IdOrEntity<AttachmentModel>>? attachments,
     List<IdOrEntity<ReminderModel>>? reminders,
     bool? completed,
     IdOrEntity<CourseModel>? course,
+    int? courseGroup,
     IdOrEntity<CategoryModel>? category,
     List<IdOrEntity<ResourceModel>>? resources,
     List<IdOrEntity<NoteModel>>? notes,
@@ -105,11 +107,11 @@ class HomeworkModel extends PlannerItemBaseModel {
       start: start ?? this.start,
       end: end ?? this.end,
       priority: priority ?? this.priority,
-      comments: comments ?? this.comments,
       attachments: attachments ?? this.attachments,
       reminders: reminders ?? this.reminders,
       completed: completed ?? this.completed,
       course: course ?? this.course,
+      courseGroup: courseGroup ?? this.courseGroup,
       category: category ?? this.category,
       resources: resources ?? this.resources,
       notes: notes ?? this.notes,

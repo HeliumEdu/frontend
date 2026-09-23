@@ -94,6 +94,14 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
                     // newest feature first, oldest last.
                     _buildFeatureItem(
                       context,
+                      icon: Icons.tune,
+                      title: 'Your Planner, Your Way',
+                      description:
+                          'Choose your date, time, and number formats under Preferences. Search inside your notes.',
+                    ),
+                    const SizedBox(height: 12),
+                    _buildFeatureItem(
+                      context,
                       icon: Icons.autorenew,
                       title: 'Rotating Schedules',
                       description:
@@ -106,14 +114,6 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
                       title: 'Grade Projection',
                       description:
                           '"What Could I Get?" — project your final grade based on how you do on remaining assignments',
-                    ),
-                    const SizedBox(height: 12),
-                    _buildFeatureItem(
-                      context,
-                      icon: Icons.link,
-                      title: 'Link & Unlink Notes',
-                      description:
-                          'Re-link a note to a different item, or turn it standalone, without leaving the editor',
                     ),
                     const SizedBox(height: 12),
                     _buildFeatureItem(

@@ -266,7 +266,9 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
   }
 
   bool get isDirty {
-    return _saveStatus == SaveStatus.unsaved || _saveStatus == SaveStatus.error;
+    final hasUnsavedContent =
+        _saveStatus == SaveStatus.unsaved || _saveStatus == SaveStatus.error;
+    return (hasUnsavedContent && !_isNoteEmpty) || _pendingUnlink;
   }
 
   Duration get _effectiveDebounce {
@@ -336,6 +338,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     showConfirmDeleteDialog<NoteModel>(
       parentContext: context,
       item: _note!,
+      label: _note!.title,
       onDelete: (note) {
         setState(() {
           isSubmitting = true;
@@ -348,7 +351,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
   }
 
   Future<void> _cancelAndClose() async {
-    if ((isDirty && !_isNoteEmpty) || _pendingUnlink) {
+    if (isDirty) {
       _debounceTimer?.cancel();
       _isDiscardDialogOpen = true;
       final shouldDiscard = await confirmDiscardChanges(context);
@@ -434,7 +437,9 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
                 _isPickerLoading = false;
                 _showLinkPicker = false;
               });
-              showSnackBar(context, state.message!, type: SnackType.error);
+              if (!isShowingErrorCard) {
+                showSnackBar(context, state.message!, type: SnackType.error);
+              }
             } else if (_isAutoSaving) {
               if (_isLinking) {
                 setState(() { _isLinking = false; isSubmitting = false; });
@@ -442,18 +447,26 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
                 setState(() => isSubmitting = false);
               }
               if (_autoSaveErrorCount == 0) {
-                showSnackBar(context, state.message!, type: SnackType.error);
+                if (!isShowingErrorCard) {
+                  showSnackBar(context, state.message!, type: SnackType.error);
+                }
               }
               _handleAutoSaveError(state.message!);
               _isAutoSaving = false;
             } else {
               setState(() => isSubmitting = false);
               if (_autoSaveErrorCount == 0) {
-                showSnackBar(context, state.message!, type: SnackType.error);
+                if (!isShowingErrorCard) {
+                  showSnackBar(context, state.message!, type: SnackType.error);
+                }
               }
               _handleAutoSaveError('Manual save failed');
             }
-          } else if (state is NoteScreenDataFetched) {
+          } else if (state is NoteScreenDataFailed &&
+              _isOwnScreenDataRequest(state)) {
+            setState(() => isLoading = false);
+          } else if (state is NoteScreenDataFetched &&
+              _isOwnScreenDataRequest(state)) {
             setState(() {
               _linkedEntityType = state.linkedEntityType;
               _linkedEntityTitle = state.linkedEntityTitle;
@@ -702,6 +715,13 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     });
   }
 
+  bool _isOwnScreenDataRequest(NoteScreenDataIdentity state) => state.matches(
+        noteId: widget.noteId,
+        linkHomeworkId: widget.linkHomeworkId,
+        linkEventId: widget.linkEventId,
+        linkResourceId: widget.linkResourceId,
+      );
+
   void _populateNoteData(NoteModel note) {
     _note = note;
     _titleController.text = note.title;
@@ -928,7 +948,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
       tooltip = 'Auto-save failed, will retry';
     } else if (_note == null) {
       icon = Icons.cloud_outlined;
-      color = context.colorScheme.onSurface.withValues(alpha: 0.5);
+      color = context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha);
       tooltip = 'Auto-save not yet active';
     } else {
       icon = Icons.cloud_outlined;
@@ -1417,7 +1437,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
 
   Widget _buildPickerList(BuildContext context) {
     final query = _linkPickerSearchController.text.trim();
-    final onSurface50 = context.colorScheme.onSurface.withValues(alpha: 0.5);
+    final onSurface50 = context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha);
     final rows = <_LinkPickerRow>[];
 
     switch (_linkPickerType) {

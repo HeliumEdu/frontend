@@ -84,6 +84,12 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
           setState(() {
             _externalCalendars.removeWhere((g) => g.id == state.id);
           });
+        } else if (state is ExternalCalendarsError &&
+            state.origin == EventOrigin.subScreen) {
+          SnackBarHelper.show(context, state.message!, type: SnackType.error);
+          setState(() {
+            _updatingCalendarIds.clear();
+          });
         }
       },
       child: Column(
@@ -197,7 +203,7 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
 
     context.read<ExternalCalendarBloc>().add(
       UpdateExternalCalendarEvent(
-        origin: EventOrigin.screen,
+        origin: EventOrigin.subScreen,
         id: externalCalendar.id,
         request: request,
       ),
@@ -254,7 +260,7 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
                       },
               ),
               const SizedBox(width: 8),
-              if (!Responsive.isMobile(context)) ...[
+              if (Responsive.showItemActions(context)) ...[
                 Semantics(
                   label: 'Edit',
                   button: true,
@@ -273,10 +279,11 @@ class ExternalCalendarsScreenState extends State<ExternalCalendarsScreen> {
                     showConfirmDeleteDialog(
                       parentContext: context,
                       item: externalCalendar,
+                      label: externalCalendar.title,
                       onDelete: (ec) {
                         context.read<ExternalCalendarBloc>().add(
                           DeleteExternalCalendarEvent(
-                            origin: EventOrigin.screen,
+                            origin: EventOrigin.subScreen,
                             id: ec.id,
                           ),
                         );

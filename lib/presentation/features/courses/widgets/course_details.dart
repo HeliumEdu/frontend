@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
+import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_request_model.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_bloc.dart';
+import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_event.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_state.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
@@ -13,12 +16,14 @@ import 'package:heliumapp/presentation/features/courses/controllers/course_form_
 import 'package:heliumapp/presentation/ui/components/color_selector.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
+import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/flow/multi_step_container.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_picker_field.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
+import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/color_helpers.dart' show HeliumColors;
@@ -58,7 +63,9 @@ class CourseDetailsState extends State<CourseDetails> {
 
   bool isLoading = true;
   bool _isSubmitting = false;
+  String? _error;
   CourseGroupModel? _courseGroup;
+  CourseModel? _course;
 
   @override
   void initState() {
@@ -67,6 +74,15 @@ class CourseDetailsState extends State<CourseDetails> {
     if (!widget.isEdit) formController.markChanged(userInitiated: false);
 
     formController.urlFocusNode.addListener(_onUrlFocusChange);
+
+    _fetchScreenData();
+  }
+
+  void _fetchScreenData() {
+    setState(() {
+      isLoading = true;
+      _error = null;
+    });
 
     context.read<CourseBloc>().add(
       FetchCourseScreenDataEvent(
@@ -88,8 +104,22 @@ class CourseDetailsState extends State<CourseDetails> {
   Widget build(BuildContext context) {
     return BlocListener<CourseBloc, CourseState>(
       listener: (context, state) {
-        if (state is CourseScreenDataFetched) {
+        if (state is CourseScreenDataFetched &&
+            state.matches(
+              courseGroupId: widget.courseGroupId,
+              courseId: widget.courseId,
+            )) {
           _populateInitialStateData(state);
+        } else if (state is CourseScreenDataFailed &&
+            isLoading &&
+            state.matches(
+              courseGroupId: widget.courseGroupId,
+              courseId: widget.courseId,
+            )) {
+          setState(() {
+            _error = state.message ?? HeliumException.unexpectedError;
+            isLoading = false;
+          });
         }
       },
       child: _buildContent(context),
@@ -99,6 +129,15 @@ class CourseDetailsState extends State<CourseDetails> {
   Widget _buildContent(BuildContext context) {
     if (isLoading || widget.userSettings == null) {
       return const Center(child: LoadingIndicator(expanded: false));
+    }
+
+    if (_error != null) {
+      return ErrorCard(
+        message: _error!,
+        source: 'course_details',
+        expanded: false,
+        onReload: _fetchScreenData,
+      );
     }
 
     return Column(
@@ -263,6 +302,7 @@ class CourseDetailsState extends State<CourseDetails> {
                               child: SpinnerField(
                                 label: 'Credits',
                                 controller: formController.creditsController,
+                                maxValue: 99,
                                 step: 0.5,
                                 allowDecimal: true,
                                 onChanged: (_) => formController.markChanged(),
@@ -287,9 +327,31 @@ class CourseDetailsState extends State<CourseDetails> {
     setState(() => _isSubmitting = false);
   }
 
+  void onDelete() {
+    if (_course == null) return;
+
+    showConfirmDeleteDialog(
+      parentContext: context,
+      item: _course!,
+      label: _course!.title,
+      additionalWarning:
+          'Any assignments associated with this class, including attachments and other data, will also be deleted.',
+      onDelete: (course) {
+        widget.onActionStarted?.call();
+        context.read<CourseBloc>().add(
+          DeleteCourseEvent(
+            origin: EventOrigin.subScreen,
+            courseGroupId: course.courseGroup,
+            courseId: course.id,
+          ),
+        );
+      },
+    );
+  }
+
   /// Submit the form. Called by parent screen when header save is pressed.
   bool onSubmit() {
-    if (isLoading || _isSubmitting) return false;
+    if (isLoading || _error != null || _isSubmitting) return false;
     if (formController.validateAndScrollToError()) {
       // Notify parent that action is starting (validation passed)
       setState(() => _isSubmitting = true);
@@ -300,7 +362,7 @@ class CourseDetailsState extends State<CourseDetails> {
         room: formController.isOnline ? '' : formController.roomController.text.trim(),
         credits: formController.creditsController.text.trim().isEmpty
             ? '0'
-            : formController.creditsController.text.trim(),
+            : HeliumNumber.normalize(formController.creditsController.text),
         color: HeliumColors.colorToHex(formController.selectedColor),
         website: formController.urlController.text.trim(),
         isOnline: formController.isOnline,
@@ -354,6 +416,7 @@ class CourseDetailsState extends State<CourseDetails> {
       _courseGroup = state.courseGroup;
 
       if (widget.isEdit) {
+        _course = state.course;
         formController.titleController.text = state.course!.title;
         formController.roomController.text = state.course!.room;
         formController.urlController.text = state.course!.website?.toString() ?? '';
@@ -361,11 +424,8 @@ class CourseDetailsState extends State<CourseDetails> {
         formController.teacherEmailController.text =
             state.course!.teacherEmail;
         final credits = state.course!.credits;
-        formController.creditsController.text = credits == 0
-            ? ''
-            : credits == credits.roundToDouble()
-                ? credits.toStringAsFixed(0)
-                : credits.toString();
+        formController.creditsController.text =
+            credits == 0 ? '' : HeliumNumber.format(credits, trimZeros: true);
 
         formController.startDate = state.course!.startDate;
         formController.endDate = state.course!.endDate;
@@ -382,6 +442,7 @@ class CourseDetailsState extends State<CourseDetails> {
         formController.endDate = state.courseGroup.endDate;
       }
 
+      _error = null;
       isLoading = false;
     });
   }

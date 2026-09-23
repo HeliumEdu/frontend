@@ -3,11 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
-import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/notification_count_service.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
@@ -38,14 +36,6 @@ import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/error_helpers.dart';
-import 'package:heliumapp/utils/sort_helpers.dart';
-
-/// Navigates to the notifications route (responsive: side panel on desktop,
-/// full-screen on mobile). The route's pageBuilder handles dialog rendering.
-Future<void> showNotifications(BuildContext context) async {
-  unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.notificationsOpen, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
-  await context.push<void>(AppRoute.notificationsScreen);
-}
 
 class NotificationsScreen extends StatelessWidget {
   /// Underlying shell tab path (e.g. `/notebook`, `/classes`) the dialog is
@@ -54,9 +44,7 @@ class NotificationsScreen extends StatelessWidget {
   /// instead of always on /planner.
   final String shellPath;
 
-  final DioClient _dioClient = DioClient();
-
-  NotificationsScreen({
+  const NotificationsScreen({
     super.key,
     this.shellPath = AppRoute.plannerScreen,
   });
@@ -72,7 +60,7 @@ class NotificationsScreen extends StatelessWidget {
           create: (context) => ReminderBloc(
             reminderRepository: ReminderRepositoryImpl(
               remoteDataSource: ReminderRemoteDataSourceImpl(
-                dioClient: _dioClient,
+                dioClient: DioClient(),
               ),
             ),
           ),
@@ -103,9 +91,6 @@ class _NotificationsScreenState
 
   @override
   ScreenType get screenType => ScreenType.subPage;
-
-  @override
-  EdgeInsets get scaffoldInsets => const EdgeInsets.all(0);
 
   @override
   List<Widget> get additionalRightHeaderButtons {
@@ -140,40 +125,41 @@ class _NotificationsScreenState
   List<NotificationModel> _notifications = [];
   bool _isOpeningEntity = false;
   bool _isDismissingAll = false;
-  int _lastKnownCount = 0;
 
   @override
   void initState() {
     super.initState();
-    _lastKnownCount = NotificationCountService().count.value;
-    NotificationCountService().count.addListener(_onCountChanged);
+    NotificationCountService().active.addListener(_onActiveChanged);
   }
 
   @override
   void dispose() {
-    NotificationCountService().count.removeListener(_onCountChanged);
+    NotificationCountService().active.removeListener(_onActiveChanged);
     super.dispose();
   }
 
-  void _onCountChanged() {
+  void _onActiveChanged() {
     if (!mounted) return;
-    final current = NotificationCountService().count.value;
-    if (current > _lastKnownCount && _notifications.isNotEmpty) {
-      _lastKnownCount = current;
-      _fetchReminders(forceRefresh: true);
-    } else {
-      _lastKnownCount = current;
-    }
+    setState(() => _notifications = _mapActiveToNotifications());
+
+    // A locally-added reminder carries whatever the push payload held, which does
+    // not always include its parent; the list endpoint returns it hydrated.
+    if (!NotificationCountService().isLoaded) _fetchReminders(forceRefresh: true);
+  }
+
+  List<NotificationModel> _mapActiveToNotifications() {
+    return NotificationCountService().active.value
+        .map(_mapReminderToNotification)
+        .toList();
   }
 
   @override
   Future<UserSettingsModel?> loadSettings() {
     return super.loadSettings().then((settings) {
       if (mounted && settings != null) {
-        final cached = NotificationCountService().cachedNotifications;
-        if (cached != null) {
+        if (NotificationCountService().isLoaded) {
           setState(() {
-            _notifications = cached;
+            _notifications = _mapActiveToNotifications();
             isLoading = false;
           });
         } else {
@@ -191,58 +177,39 @@ class _NotificationsScreenState
         listener: (context, state) {
           if (state is RemindersError) {
             setState(() {
-              isLoading = false;
               _isDismissingAll = false;
+              if (state.origin == EventOrigin.screen) isLoading = false;
             });
             if (state.origin != EventOrigin.screen) {
-              showSnackBar(context, state.message!, type: SnackType.error);
+              if (!isShowingErrorCard) {
+                showSnackBar(context, state.message!, type: SnackType.error);
+              }
             }
-          } else if (state is RemindersFetched) {
+          } else if (state is RemindersFetched &&
+              state.origin == EventOrigin.screen) {
             _populateInitialStateData(state);
           } else if (state is ReminderUpdated) {
             final reminder = state.reminder;
-            final shouldRemove =
-                reminder.dismissed ||
-                !reminder.sent ||
-                reminder.startOfRange == null ||
-                reminder.startOfRange!.isAfter(DateTime.now());
+            final isActive =
+                reminder.sent &&
+                !reminder.dismissed &&
+                reminder.startOfRange != null &&
+                !reminder.startOfRange!.isAfter(DateTime.now());
 
-            NotificationCountService().invalidateCachedNotifications();
-            if (shouldRemove) {
+            if (isActive) {
+              NotificationCountService().upsert(reminder);
+            } else {
               if (reminder.dismissed) {
                 showSnackBar(context, 'Reminder dismissed.');
-                NotificationCountService().decrement();
               }
-              setState(() {
-                _notifications.removeWhere((n) => n.reminder.id == reminder.id);
-              });
-            } else {
-              final index = _notifications.indexWhere(
-                (n) => n.reminder.id == reminder.id,
-              );
-              if (index != -1) {
-                final notification = _notifications[index];
-                setState(() {
-                  _notifications[index] = _mapReminderToNotification(
-                    reminder,
-                    existingColor: notification.color,
-                  );
-                });
-              }
+              NotificationCountService().remove(reminder.id);
             }
           } else if (state is ReminderDeleted) {
-            NotificationCountService().invalidateCachedNotifications();
-            setState(() {
-              _notifications.removeWhere((n) => n.reminder.id == state.id);
-            });
+            NotificationCountService().remove(state.id);
           } else if (state is AllRemindersDismissed) {
             showSnackBar(context, 'All Reminders dismissed.');
-            NotificationCountService().count.value = 0;
-            NotificationCountService().cacheNotifications(const []);
-            setState(() {
-              _notifications = [];
-              _isDismissingAll = false;
-            });
+            NotificationCountService().clear();
+            setState(() => _isDismissingAll = false);
           }
         },
       ),
@@ -258,6 +225,8 @@ class _NotificationsScreenState
             _removeNotificationByPlannerItemId(homeworkId: state.homework.id);
           } else if (state is HomeworkDeleted) {
             _removeNotificationByPlannerItemId(homeworkId: state.id);
+          } else if (state is AllEventsDeleted) {
+            _removeEventNotifications();
           }
         },
       ),
@@ -273,16 +242,11 @@ class _NotificationsScreenState
         }
 
         if (state is RemindersError && state.origin == EventOrigin.screen) {
-          return Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: ErrorCard(
-                message: state.message!,
-                source: 'notification_screen',
-                onReload: () => _fetchReminders(forceRefresh: true),
-                expanded: false,
-              ),
-            ),
+          return ErrorCard(
+            message: state.message!,
+            source: 'notification_screen',
+            onReload: () => _fetchReminders(forceRefresh: true),
+            expanded: true,
           );
         }
 
@@ -358,57 +322,21 @@ class _NotificationsScreenState
   }
 
   void _populateInitialStateData(RemindersFetched state) {
-    final reminders = state.reminders;
+    NotificationCountService().setActive(state.reminders);
+    setState(() => isLoading = false);
+  }
 
-    final unsupported = reminders.where((r) => r.startOfRange == null).toList();
-    for (final r in unsupported) {
-      ErrorHelpers.logAndReport(
-        'Skipping reminder ${r.id} with null startOfRange',
-        Exception('Reminder ${r.id} has null startOfRange'),
-        StackTrace.current,
-        hints: {'reminder_id': r.id},
-      );
-    }
-    reminders.removeWhere((r) => r.startOfRange == null);
-
-    Sort.byStartOfRange(reminders, userSettings!.timeZone);
-
-    final notifications = <NotificationModel>[];
-    for (final r in reminders) {
-      try {
-        notifications.add(_mapReminderToNotification(r));
-      } catch (e, st) {
-        ErrorHelpers.logAndReport(
-          'Failed to map reminder ${r.id} to notification',
-          e,
-          st,
-          hints: {'reminder_id': r.id},
-        );
-      }
-    }
-
-    setState(() {
-      _notifications = notifications;
-      isLoading = false;
-    });
-
-    // The fetched active set is authoritative; reconcile the bell badge count
-    // with it (corrects any drift from local increment/decrement) and cache the
-    // list so a reopen with an unchanged count can skip the fetch.
-    NotificationCountService().count.value = notifications.length;
-    NotificationCountService().cacheNotifications(notifications);
+  void _removeEventNotifications() {
+    NotificationCountService().removeWhere(
+      (reminder) => reminder.event != null,
+    );
   }
 
   void _removeNotificationByPlannerItemId({int? eventId, int? homeworkId}) {
-    NotificationCountService().invalidateCachedNotifications();
-    setState(() {
-      _notifications.removeWhere((n) {
-        if (eventId != null) return n.reminder.event?.entity?.id == eventId;
-        if (homeworkId != null) {
-          return n.reminder.homework?.entity?.id == homeworkId;
-        }
-        return false;
-      });
+    NotificationCountService().removeWhere((reminder) {
+      if (eventId != null) return reminder.event?.id == eventId;
+      if (homeworkId != null) return reminder.homework?.id == homeworkId;
+      return false;
     });
   }
 
@@ -469,47 +397,46 @@ class _NotificationsScreenState
     return HeliumDateTime.formatDateTimeRange(classStart, classEnd, true, false);
   }
 
-  NotificationModel _mapReminderToNotification(
-    ReminderModel reminder, {
-    Color? existingColor,
-  }) {
+  NotificationModel _mapReminderToNotification(ReminderModel reminder) {
     final String title;
     final Color? color;
     final String timestamp;
 
-    if (reminder.homework != null) {
-      final course = reminder.homework?.entity?.course.entity;
-      final category = reminder.homework?.entity?.category.entity;
-      title = reminder.homework?.entity?.title as String;
+    // Branch on the nested entity, not the `IdOrEntity` wrapper: a reminder PATCH
+    // responds with bare parent ids, and mapping has to stay total.
+    if (reminder.homework?.entity != null) {
+      final homework = reminder.homework!.entity!;
+      final course = homework.course.entity;
+      final category = homework.category.entity;
+      title = homework.title;
       color =
-          existingColor ??
           (userSettings?.colorByCategory == true
               ? category?.color
               : course?.color) ??
           FallbackConstants.fallbackColor;
-      timestamp = reminder.homework!.entity!.start.toIso8601String();
-    } else if (reminder.event != null) {
-      title = reminder.event?.entity?.title as String;
+      timestamp = homework.start.toIso8601String();
+    } else if (reminder.event?.entity != null) {
+      final event = reminder.event!.entity!;
+      title = event.title;
       color =
-          existingColor ??
           userSettings?.eventsColor ??
           FallbackConstants.fallbackColor;
-      timestamp = reminder.event!.entity!.start.toIso8601String();
-    } else if (reminder.course != null) {
-      final course = reminder.course?.entity;
-      title = course?.title ?? '';
-      color = existingColor ?? course?.color ?? FallbackConstants.fallbackColor;
+      timestamp = event.start.toIso8601String();
+    } else if (reminder.course?.entity != null) {
+      final course = reminder.course!.entity!;
+      title = course.title;
+      color = course.color;
       timestamp = reminder.startOfRange!.toIso8601String();
     } else {
-      title = reminder.title;
-      color = existingColor ?? FallbackConstants.fallbackColor;
+      title = reminder.message;
+      color = FallbackConstants.fallbackColor;
       timestamp = reminder.startOfRange!.toIso8601String();
     }
 
     return NotificationModel(
       id: reminder.id,
       title: title,
-      body: reminder.title,
+      body: reminder.message,
       color: color,
       timestamp: timestamp,
       reminder: reminder,
@@ -650,7 +577,7 @@ class _NotificationsScreenState
                                   notification.reminder,
                                 ),
                           style: AppStyles.smallSecondaryTextLight(context).copyWith(
-                            color: context.colorScheme.onSurface.withValues(alpha: 0.5),
+                            color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
                           ),
                           maxLines: 1,
                         ),

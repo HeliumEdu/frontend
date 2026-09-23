@@ -36,6 +36,22 @@ class AppConstants {
   static const leftPanelDialogWidth = 500.0;
   static const notificationsDialogWidth = 420.0;
   static const centeredDialogWidth = 550.0;
+  static const basicCardInset = 12.0;
+}
+
+class RegionalFormatConstants {
+  static const dateFormatMonthDayYear = 0;
+  static const dateFormatDayMonthYear = 1;
+
+  static const timeFormatTwelveHour = 0;
+  static const timeFormatTwentyFourHour = 1;
+
+  static const numberFormatPoint = 0;
+  static const numberFormatComma = 1;
+
+  static const dateFormats = [dateFormatMonthDayYear, dateFormatDayMonthYear];
+  static const timeFormats = [timeFormatTwelveHour, timeFormatTwentyFourHour];
+  static const numberFormats = [numberFormatPoint, numberFormatComma];
 }
 
 class FallbackConstants {
@@ -48,13 +64,10 @@ class FallbackConstants {
   static const defaultReminderOffset = 30;
   static const defaultReminderOffsetType = 0;
   static const defaultColorByCategory = false;
-  static const defaultColorSchemeTheme = 2;
-  static const defaultWhatsNewVersionSeen = 0;
   static const defaultShowGettingStarted = false;
   static const defaultEventsColor = Color(0xffe74674);
   static const defaultResourceColor = Color(0xffdc7d50);
   static const defaultGradeColor = Color(0xff9d629d);
-  static const defaultCalendarUseCategoryColors = false;
   static const defaultShowPlannerTooltips = true;
   static const defaultDragAndDropOnMobile = true;
   static const defaultRememberFilterState = false;
@@ -62,6 +75,9 @@ class FallbackConstants {
   static const defaultAtRiskThreshold = 70;
   static const defaultOnTrackTolerance = 10;
   static const defaultShowWeekNumbers = true;
+  static const defaultDateFormat = RegionalFormatConstants.dateFormatMonthDayYear;
+  static const defaultTimeFormat = RegionalFormatConstants.timeFormatTwelveHour;
+  static const defaultNumberFormat = RegionalFormatConstants.numberFormatPoint;
 }
 
 /// Colors for planner item types (Events, Homework, Class Schedules, External Calendars)
@@ -90,8 +106,6 @@ class PlannerTypeColors {
 }
 
 class CalendarConstants {
-  static const List<String> colorSchemeThemes = ['Light', 'Dark', 'System'];
-
   static const List<String> dayNames = [
     'Sunday',
     'Monday',

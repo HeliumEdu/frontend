@@ -9,6 +9,7 @@ import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/donation_config.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
+import 'package:heliumapp/core/fcm_service.dart';
 import 'package:heliumapp/core/notification_count_service.dart';
 import 'package:heliumapp/core/notification_reconciler.dart';
 import 'package:heliumapp/core/whats_new_service.dart';
@@ -30,6 +31,7 @@ import 'package:heliumapp/presentation/ui/layout/page_header.dart';
 import 'package:heliumapp/utils/app_assets.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/deep_link_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:logging/logging.dart';
 import 'package:heliumapp/utils/url_helpers.dart';
@@ -146,18 +148,10 @@ enum NavigationPage {
 
   String get navKeyName => 'nav_tab_$name';
 
-  static NavigationPage? fromRoute(String route) {
-    try {
-      return NavigationPage.values.firstWhere((page) => page.route == route);
-    } catch (e) {
-      return null;
-    }
-  }
-
   Widget buildScreen() {
     switch (this) {
       case NavigationPage.planner:
-        return PlannerScreen();
+        return const PlannerScreen();
       case NavigationPage.notes:
         return const NotebookScreen();
       case NavigationPage.courses:
@@ -192,7 +186,6 @@ class _NavigationShellState extends State<NavigationShell> {
 
     DioClient().cacheService.addInactivityResumeListener(_checkGettingStartedDialog);
     DioClient().cacheService.addInactivityResumeListener(_clearScreenDropdownFilters);
-    // Cheap count query — refresh on every resume, not just the 10-min window.
     DioClient().cacheService.addQuickResumeListener(_refreshNotificationCount);
     _checkDialogs();
     _refreshNotificationCount();
@@ -346,6 +339,15 @@ class _NavigationShellState extends State<NavigationShell> {
     );
   }
 
+
+  /// An imperative push leaves the URI on the base location, so a tapped
+  /// notification's destination has to be asked for rather than read off it.
+  bool get _destinationIsTopLevelPage {
+    final destination =
+        FcmService.tappedDestination ?? router.activeLocation.path;
+    return NavigationPage.values.any((page) => page.route == destination);
+  }
+
   Future<void> _checkGettingStartedDialog() async {
     if (_isShowingGettingStarted || !mounted || _isLoggingOut) return;
 
@@ -355,7 +357,7 @@ class _NavigationShellState extends State<NavigationShell> {
           settings?.showGettingStarted ??
           FallbackConstants.defaultShowGettingStarted;
 
-      if (!mounted || !showGettingStarted) return;
+      if (!mounted || !showGettingStarted || !_destinationIsTopLevelPage) return;
       await _showGettingStartedDialogSafely();
     } catch (e) {
       _log.warning('Failed to check getting started dialog state: ${e.runtimeType}');
@@ -367,7 +369,7 @@ class _NavigationShellState extends State<NavigationShell> {
     bool showWhatsNew = false;
 
     try {
-      final settings = await DioClient().getSettings();
+      final settings = await DioClient().getSettings(forceRefresh: true);
       showGettingStarted =
           settings?.showGettingStarted ??
           FallbackConstants.defaultShowGettingStarted;
@@ -386,16 +388,7 @@ class _NavigationShellState extends State<NavigationShell> {
         return;
       }
 
-      // Skip startup dialogs whenever the user lands on anything other than
-      // a bare shell tab — covers path-based dialog routes (e.g.
-      // /planner/settings, /classes/25/details, /planner/homework/5/details)
-      // and remaining query-param deep links on the shell screens.
-      final uri = router.routerDelegate.currentConfiguration.uri;
-      final onShellTab =
-          NavigationPage.values.any((p) => p.route == uri.path);
-      final params = uri.queryParameters;
-      final hasDeepLinkParams = params.containsKey(DeepLinkParam.id);
-      if (!onShellTab || hasDeepLinkParams) return;
+      if (!_destinationIsTopLevelPage) return;
 
       if (showGettingStarted) {
         // Re-check from the server: the value captured above may be stale if
@@ -405,7 +398,11 @@ class _NavigationShellState extends State<NavigationShell> {
       }
 
       if (showWhatsNew) {
-        if (!await DioClient().isAuthenticated() || !mounted) return;
+        if (!await DioClient().isAuthenticated() ||
+            !mounted ||
+            !_destinationIsTopLevelPage) {
+          return;
+        }
         try {
           await showWhatsNewDialog(context);
         } catch (e) {
@@ -503,7 +500,9 @@ class _NavigationShellState extends State<NavigationShell> {
                   tooltip: 'Keep Helium Free',
                   url: AppConstants.patreonUrl,
                 ),
+                const SizedBox(height: 4),
                 const SizedBox(width: 40, child: Divider()),
+                const SizedBox(height: 4),
               ],
             ],
             settingsButton,

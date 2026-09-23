@@ -1,6 +1,6 @@
 name: "Deploy"
 
-run-name: "Deploy `${{ inputs.version_type == 'latest' && 'latest' || inputs.specific_version }}` to `${{ inputs.environment }}` (`${{ inputs.platforms }}`)"
+run-name: "Deploy `${{ inputs.version_type == 'latest' && 'latest' || inputs.specific_version }}` (`${{ inputs.platforms }}`)"
 
 on:
   workflow_dispatch:
@@ -17,14 +17,6 @@ on:
         description: 'Specific version tag (only used if version_type is "specific", ex: 1.2.3+45)'
         required: false
         type: string
-      environment:
-        description: 'Environment to deploy to'
-        required: true
-        type: choice
-        default: prod
-        options:
-          - dev
-          - prod
       platforms:
         description: 'Platforms to deploy'
         required: true
@@ -45,6 +37,10 @@ on:
         required: false
         type: boolean
         default: false
+      artifact_run_id:
+        description: 'Automation only: workflow run ID to fetch build artifacts from (bypasses the release-history search). Leave blank for a manual deploy.'
+        required: false
+        type: string
   workflow_call:
     inputs:
       version_type:
@@ -85,7 +81,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: "helium-frontend-deploy-${{ inputs.environment }}"
+  group: "helium-frontend-deploy"
 
 jobs:
   deploy-web:
@@ -166,6 +162,8 @@ jobs:
         with:
           name: helium-${{ inputs.specific_version }}-web
           path: ./web-build
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ steps.app-token.outputs.token }}
 
       - name: Download web artifact
         if: ${{ inputs.artifact_run_id == '' }}
@@ -194,10 +192,9 @@ jobs:
 
       - name: Deploy to S3
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
           VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
         run: |
-          BUCKET_NAME="heliumedu.${ENVIRONMENT}.frontend-app.static"
+          BUCKET_NAME="heliumedu.prod.frontend-app.static"
 
           echo "Deploying version ${VERSION} to s3://${BUCKET_NAME} ..."
 
@@ -264,15 +261,8 @@ jobs:
           echo "Deployment complete!"
 
       - name: Invalidate CloudFront cache
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
         run: |
-          ENVIRONMENT_PREFIX=""
-          if [ "$ENVIRONMENT" != "prod" ]; then
-            ENVIRONMENT_PREFIX="${ENVIRONMENT}."
-          fi
-
-          DOMAIN="app.${ENVIRONMENT_PREFIX}heliumedu.com"
+          DOMAIN="app.heliumedu.com"
 
           DISTRIBUTION_ID=$(aws cloudfront list-distributions \
             --query "DistributionList.Items[?contains(not_null(Aliases.Items, \`[]\`), '${DOMAIN}')].Id" \
@@ -294,8 +284,8 @@ jobs:
         run: |
           npm install -g @sentry/cli@3.6.2
           SENTRY_DIST="${RELEASE_VERSION##*+}"
-          SENTRY_PROPERTIES=sentry.properties sentry-cli releases deploys "$RELEASE_VERSION" new \
-            --env "${{ inputs.environment }}" \
+          SENTRY_PROPERTIES=sentry/sentry.properties sentry-cli releases deploys "$RELEASE_VERSION" new \
+            --env prod \
             --name "dist-${SENTRY_DIST}"
 
       - name: Trigger canary tests
@@ -304,31 +294,26 @@ jobs:
         run: |
           gh workflow run canary.yml \
             --repo HeliumEdu/frontend \
-            -f environment=${{ inputs.environment }}
+            -f environment=prod
 
       - name: Deployment summary
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
           VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.version.outputs.version }}
           FULL_VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
         run: |
-          ENVIRONMENT_PREFIX=""
-          if [ "$ENVIRONMENT" != "prod" ]; then
-            ENVIRONMENT_PREFIX="${ENVIRONMENT}."
-          fi
-
-          URL="https://app.${ENVIRONMENT_PREFIX}heliumedu.com"
+          URL="https://app.heliumedu.com"
 
           echo "### Web Deployment Complete" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "- **Version**: ${FULL_VERSION}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Environment**: ${ENVIRONMENT}" >> $GITHUB_STEP_SUMMARY
           echo "- **URL**: ${URL}" >> $GITHUB_STEP_SUMMARY
 
   deploy-android:
     name: Deploy Android
     if: inputs.platforms == 'android' || inputs.platforms == 'all'
     runs-on: ubuntu-latest
+    concurrency:
+      group: helium-frontend-google-play
 
     steps:
       - name: Generate GitHub App token
@@ -403,6 +388,8 @@ jobs:
         with:
           name: helium-${{ inputs.specific_version }}-android.aab
           path: ./android-build
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ steps.app-token.outputs.token }}
 
       - name: Download Android artifact
         if: ${{ inputs.artifact_run_id == '' }}
@@ -439,27 +426,17 @@ jobs:
         run: |
           echo "$GOOGLE_PLAY_SERVICE_ACCOUNT_KEY" > android/service-account-key.json
 
-      - name: Deploy to Google Play Internal Track
-        env:
-          FULL_VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
-        run: |
-          cd android
-          echo "Deploying to Google Play Internal Track ..."
-          SEMVER="${FULL_VERSION%%+*}"
-          bundle exec fastlane deploy_internal aab_path:../android-build/app-release.aab version:$SEMVER
-
-      - name: Promote to Google Play Production
-        if: inputs.environment == 'prod'
+      - name: Stage Google Play release
         env:
           FULL_VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
           AUTO_SUBMIT_FOR_REVIEW: ${{ inputs.auto_submit_for_review }}
           PUSH_STORE_ASSETS: ${{ inputs.push_store_assets }}
         run: |
-          cd android
           SEMVER="${FULL_VERSION%%+*}"
-          VERSION_CODE="${FULL_VERSION##*+}"
-          echo "Promoting $SEMVER ($VERSION_CODE) to Production ..."
-          bundle exec fastlane promote_to_production_draft version:$SEMVER version_code:$VERSION_CODE submit_for_review:$AUTO_SUBMIT_FOR_REVIEW push_store_assets:$PUSH_STORE_ASSETS
+          VERSION_CODE=$(cat ./android-build/version_code.txt)
+          echo "Staging Google Play release $SEMVER ($VERSION_CODE) ..."
+          cd android
+          bundle exec fastlane deploy_production version:$SEMVER version_code:$VERSION_CODE submit_for_review:$AUTO_SUBMIT_FOR_REVIEW push_store_assets:$PUSH_STORE_ASSETS
 
       - name: Cleanup service account key
         if: always()
@@ -469,17 +446,27 @@ jobs:
         env:
           VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.version.outputs.version }}
           FULL_VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
+          AUTO_SUBMIT_FOR_REVIEW: ${{ inputs.auto_submit_for_review }}
         run: |
+          if [ "$AUTO_SUBMIT_FOR_REVIEW" = "true" ]; then
+            STATUS="Submitted for review. Once Google approves, Managed Publishing holds the release for a manual **Publish** click."
+          else
+            STATUS="Staged as a draft. Click **Send for review** in Play Console when ready."
+          fi
+
           echo "### Android Deployment Complete" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "- **Version**: ${FULL_VERSION}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Track**: Internal" >> $GITHUB_STEP_SUMMARY
-          echo "- **Console**: [Google Play Console](https://play.google.com/console/developers/5225481146664498498/app/4975537823503737498/tracks/internal-testing)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Track**: Production" >> $GITHUB_STEP_SUMMARY
+          echo "- **Status**: ${STATUS}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Console**: [Google Play Console](https://play.google.com/console/developers/5225481146664498498/app/4975537823503737498/tracks/production)" >> $GITHUB_STEP_SUMMARY
 
   deploy-ios:
     name: Deploy iOS
     if: inputs.platforms == 'ios' || inputs.platforms == 'all'
     runs-on: macos-latest
+    concurrency:
+      group: helium-frontend-app-store
 
     steps:
       - name: Generate GitHub App token
@@ -554,6 +541,8 @@ jobs:
         with:
           name: helium-${{ inputs.specific_version }}-ios.ipa
           path: ./ios-build
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ steps.app-token.outputs.token }}
 
       - name: Download iOS artifact
         if: ${{ inputs.artifact_run_id == '' }}
@@ -604,7 +593,6 @@ jobs:
           bundle exec fastlane deploy_testflight ipa_path:../ios-build/Helium.ipa build_number:$BUILD
 
       - name: Stage App Store version
-        if: inputs.environment == 'prod'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
@@ -628,9 +616,17 @@ jobs:
         env:
           VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.version.outputs.version }}
           FULL_VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.find_run.outputs.full_version }}
+          AUTO_SUBMIT_FOR_REVIEW: ${{ inputs.auto_submit_for_review }}
         run: |
+          if [ "$AUTO_SUBMIT_FOR_REVIEW" = "true" ]; then
+            STATUS="Submitted for review. Once Apple approves, the version sits in PENDING_DEVELOPER_RELEASE awaiting a manual **Release this version** click."
+          else
+            STATUS="Staged as a draft. Click **Submit for Review** in App Store Connect when ready."
+          fi
+
           echo "### iOS Deployment Complete" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "- **Version**: ${FULL_VERSION}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Destination**: TestFlight" >> $GITHUB_STEP_SUMMARY
+          echo "- **Destination**: TestFlight and App Store" >> $GITHUB_STEP_SUMMARY
+          echo "- **Status**: ${STATUS}" >> $GITHUB_STEP_SUMMARY
           echo "- **Console**: [App Store Connect](https://appstoreconnect.apple.com/apps/6758323154/distribution/ios/version/deliverable)" >> $GITHUB_STEP_SUMMARY

@@ -22,7 +22,6 @@ abstract class ExternalCalendarRemoteDataSource extends BaseDataSource {
   Future<List<ExternalCalendarEventModel>> getExternalCalendarEvents({
     required DateTime from,
     required DateTime to,
-    String? search,
     bool? shownOnCalendar,
     bool forceRefresh = false,
   });
@@ -85,8 +84,7 @@ class ExternalCalendarRemoteDataSourceImpl
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
-    } on HeliumException catch (e, s) {
-      _log.severe('Data source error', e, s);
+    } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
@@ -98,7 +96,6 @@ class ExternalCalendarRemoteDataSourceImpl
   Future<List<ExternalCalendarEventModel>> getExternalCalendarEvents({
     required DateTime from,
     required DateTime to,
-    String? search,
     bool? shownOnCalendar,
     bool forceRefresh = false,
   }) async {
@@ -111,7 +108,6 @@ class ExternalCalendarRemoteDataSourceImpl
         'from': from.toIso8601String(),
         'to': to.toIso8601String(),
       };
-      if (search != null) queryParameters['search'] = search;
       if (shownOnCalendar != null) {
         queryParameters['shown_on_calendar'] = shownOnCalendar;
       }
@@ -144,8 +140,7 @@ class ExternalCalendarRemoteDataSourceImpl
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
-    } on HeliumException catch (e, s) {
-      _log.severe('Data source error', e, s);
+    } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
@@ -176,8 +171,7 @@ class ExternalCalendarRemoteDataSourceImpl
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
-    } on HeliumException catch (e, s) {
-      _log.severe('Data source error', e, s);
+    } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
@@ -207,8 +201,7 @@ class ExternalCalendarRemoteDataSourceImpl
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
-    } on HeliumException catch (e, s) {
-      _log.severe('Data source error', e, s);
+    } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
@@ -234,8 +227,7 @@ class ExternalCalendarRemoteDataSourceImpl
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
-    } on HeliumException catch (e, s) {
-      _log.severe('Data source error', e, s);
+    } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);

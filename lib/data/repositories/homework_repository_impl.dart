@@ -10,16 +10,14 @@ class HomeworkRepositoryImpl implements HomeworkRepository {
 
   @override
   Future<List<HomeworkModel>> getHomeworks({
-    required DateTime from,
-    required DateTime to,
-    List<String>? categoryTitles,
+    DateTime? from,
+    DateTime? to,
     String? search,
     String? title,
     bool? shownOnCalendar,
     bool forceRefresh = false,
   }) async {
     return remoteDataSource.getHomeworks(
-      categoryTitles: categoryTitles,
       from: from,
       to: to,
       search: search,

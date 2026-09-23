@@ -80,6 +80,9 @@ class MockModels {
     int atRiskThreshold = 70,
     int onTrackTolerance = 10,
     bool showWeekNumbers = false,
+    int dateFormat = 0,
+    int timeFormat = 0,
+    int numberFormat = 0,
     String? privateSlug,
   }) {
     _ensureTzInitialized();
@@ -104,6 +107,9 @@ class MockModels {
       atRiskThreshold: atRiskThreshold,
       onTrackTolerance: onTrackTolerance,
       showWeekNumbers: showWeekNumbers,
+      dateFormat: dateFormat,
+      timeFormat: timeFormat,
+      numberFormat: numberFormat,
       privateSlug: privateSlug,
       dragAndDropOnMobile: true,
     );
@@ -145,7 +151,7 @@ class MockModels {
     DateTime? startDate,
     DateTime? endDate,
     bool shownOnCalendar = true,
-    double? averageGrade,
+    double? overallGrade,
     int? numDays = 112,
     int? numDaysCompleted = 50,
   }) {
@@ -156,7 +162,7 @@ class MockModels {
       endDate: endDate ?? DateTime.parse('2025-12-15'),
       shownOnCalendar: shownOnCalendar,
       exceptions: const [],
-      averageGrade: averageGrade,
+      overallGrade: overallGrade,
       numDays: numDays,
       numDaysCompleted: numDaysCompleted,
     );
@@ -181,9 +187,11 @@ class MockModels {
     TimeOfDay? satStartTime,
     TimeOfDay? satEndTime,
     int course = 1,
+    int courseGroup = 1,
   }) {
     return CourseScheduleModel(
       id: id,
+      courseGroup: courseGroup,
       daysOfWeek: daysOfWeek,
       sunStartTime: sunStartTime ?? const TimeOfDay(hour: 0, minute: 0),
       sunEndTime: sunEndTime ?? const TimeOfDay(hour: 0, minute: 0),
@@ -272,16 +280,18 @@ class MockModels {
     Color color = const Color(0xFFE21D55),
     int course = 1,
     double weight = 30.0,
-    double? overallGrade,
+    double? averageGrade,
     double? gradeByWeight,
+    int courseGroup = 1,
   }) {
     return CategoryModel(
       id: id,
       title: title,
       color: color,
       course: course,
+      courseGroup: courseGroup,
       weight: weight,
-      overallGrade: overallGrade,
+      averageGrade: averageGrade,
       gradeByWeight: gradeByWeight,
     );
   }
@@ -378,7 +388,6 @@ class MockModels {
       title: title,
       status: status,
       condition: condition,
-      details: details,
       website: toUri(website),
       price: price,
       resourceGroup: resourceGroup,
@@ -422,7 +431,6 @@ class MockModels {
   /// Creates a mock [ReminderModel] with default or custom values.
   static ReminderModel createReminder({
     int id = 1,
-    String title = 'Test Reminder',
     String message = 'This is a test reminder',
     DateTime? startOfRange,
     int offset = 15,
@@ -435,7 +443,6 @@ class MockModels {
   }) {
     return ReminderModel(
       id: id,
-      title: title,
       message: message,
       startOfRange: startOfRange ?? DateTime.parse('2025-01-15T10:00:00Z'),
       offset: offset,
@@ -452,7 +459,7 @@ class MockModels {
       count,
       (index) => createReminder(
         id: index + 1,
-        title: 'Reminder ${index + 1}',
+        message: 'Reminder ${index + 1}',
         offset: (index + 1) * 15,
       ),
     );
@@ -543,7 +550,6 @@ class MockModels {
       end: end ?? DateTime.parse('2025-01-15T11:00:00Z'),
       priority: priority,
       url: toUri(url),
-      comments: comments,
       attachments: [],
       reminders: [],
       notes: [],
@@ -575,16 +581,17 @@ class MockModels {
     String currentGrade = '-1/100',
     int courseId = 1,
     int categoryId = 1,
+    int courseGroup = 1,
   }) {
     return HomeworkModel(
       id: id,
+      courseGroup: courseGroup,
       title: title,
       allDay: allDay,
       showEndTime: showEndTime,
       start: start ?? DateTime.parse('2025-01-15T10:00:00Z'),
       end: end ?? DateTime.parse('2025-01-15T11:00:00Z'),
       priority: priority,
-      comments: comments,
       attachments: [],
       reminders: [],
       notes: [],

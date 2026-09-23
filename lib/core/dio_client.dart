@@ -13,10 +13,16 @@ import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/pref_service.dart';
+import 'package:heliumapp/config/regional_settings_notifier.dart';
 import 'package:heliumapp/config/theme_notifier.dart';
 import 'package:heliumapp/core/analytics_service.dart';
+import 'package:heliumapp/core/fcm_service.dart';
 import 'package:heliumapp/core/api_url.dart';
+import 'package:heliumapp/core/dio_error_mapper.dart';
+import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/core/cache_service.dart';
+import 'package:heliumapp/core/system_proxy_io.dart'
+    if (dart.library.js_interop) 'package:heliumapp/core/system_proxy_stub.dart';
 import 'package:heliumapp/core/retry_evaluator.dart';
 import 'package:heliumapp/core/sentry_service.dart';
 import 'package:heliumapp/data/models/auth/request/refresh_token_request_model.dart';
@@ -52,18 +58,14 @@ class DioClient {
        _cacheService = cacheService ?? CacheService();
 
   bool _isRefreshing = false;
-  Completer<void>? _refreshCompleter;
+  Completer<bool>? _refreshCompleter;
+  final List<VoidCallback> _forcedLogoutListeners = [];
   String? _clientVersion;
   String? _clientPlatform;
 
   @visibleForTesting
   static void resetForTesting() {
     _instance = DioClient._internal();
-  }
-
-  @visibleForTesting
-  static void setInstanceForTesting(DioClient instance) {
-    _instance = instance;
   }
 
   @visibleForTesting
@@ -76,17 +78,51 @@ class DioClient {
 
   CacheService get cacheService => _cacheService;
 
+  void addForcedLogoutListener(VoidCallback callback) =>
+      _forcedLogoutListeners.add(callback);
+
+  void removeForcedLogoutListener(VoidCallback callback) =>
+      _forcedLogoutListeners.remove(callback);
+
+  void _notifyForcedLogout() {
+    for (final callback in List<VoidCallback>.of(_forcedLogoutListeners)) {
+      callback();
+    }
+  }
+
+  /// Builds every HTTP client in the app. Never construct `Dio()` directly —
+  /// an unset timeout means no limit, so a bare client can hang forever on a
+  /// socket that stops responding. Also applies the OS proxy, which base
+  /// options alone cannot do.
+  static Dio createDio({
+    String? baseUrl,
+    Map<String, dynamic>? headers,
+    ValidateStatus? validateStatus,
+    Duration connectTimeout = const Duration(seconds: 15),
+    Duration receiveTimeout = const Duration(seconds: 30),
+    Duration sendTimeout = const Duration(seconds: 120),
+  }) {
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: baseUrl ?? '',
+        connectTimeout: connectTimeout,
+        receiveTimeout: receiveTimeout,
+        sendTimeout: sendTimeout,
+        headers: headers,
+        validateStatus: validateStatus,
+      ),
+    );
+    applySystemProxy(dio);
+    return dio;
+  }
+
   DioClient._internal()
-    : _dio = Dio(
-        BaseOptions(
-          baseUrl: ApiUrl.baseUrl,
-          connectTimeout: const Duration(seconds: 30),
-          receiveTimeout: const Duration(seconds: 30),
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-          },
-        ),
+    : _dio = createDio(
+        baseUrl: ApiUrl.baseUrl,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
       ),
       _prefService = PrefService() {
     _dio.interceptors.add(
@@ -137,63 +173,59 @@ class DioClient {
                   parameters: {'category': AnalyticsCategory.operational.value},
                 ),
               );
+              final refreshed = await _refreshCompleter!.future;
+              if (!refreshed) {
+                return handler.next(error);
+              }
               try {
-                await _refreshCompleter!.future;
                 final newToken = await getAccessToken();
-                if (newToken?.isNotEmpty ?? false) {
-                  error.requestOptions.headers['Authorization'] =
-                      'Bearer $newToken';
-                  _refreshReplayBody(error.requestOptions);
-                  final retryResponse = await _dio.fetch(error.requestOptions);
-                  return handler.resolve(retryResponse);
-                } else {
-                  await forceLogout();
+                if (newToken == null || newToken.isEmpty) {
                   return handler.next(error);
                 }
+                error.requestOptions.headers['Authorization'] =
+                    'Bearer $newToken';
+                _refreshReplayBody(error.requestOptions);
+                final retryResponse = await _dio.fetch(error.requestOptions);
+                return handler.resolve(retryResponse);
               } catch (e) {
-                await forceLogout();
                 return handler.next(error);
               }
             }
 
             _log.info('Got 401 error, attempting to refresh token ...');
             _isRefreshing = true;
-            _refreshCompleter = Completer<void>();
-            // Absorb completeError when no request is awaiting, so it can't
-            // escape as an unhandled error.
-            unawaited(_refreshCompleter!.future.catchError((_) {}));
+            _refreshCompleter = Completer<bool>();
 
             try {
               final refreshToken = await getRefreshToken();
 
               if (refreshToken == null || refreshToken.isEmpty) {
-                _log.info('No refresh token available, redirecting to login');
+                if (await _sentWithCurrentAccessToken(error.requestOptions)) {
+                  _log.info('No refresh token available, redirecting to login');
+                  await forceLogout();
+                } else {
+                  _log.info('Session already ended while request was in flight');
+                }
                 _isRefreshing = false;
-                // Use complete() instead of completeError() to avoid unhandled
-                // exception when no other requests are waiting on the completer.
-                // Waiting requests check for null token after completion.
-                _refreshCompleter!.complete();
+                _refreshCompleter!.complete(false);
                 _refreshCompleter = null;
-                await forceLogout();
                 return handler.next(error);
               }
 
               // Create a new Dio instance for refresh to avoid recursion
-              final refreshDio = Dio(
-                BaseOptions(
-                  baseUrl: ApiUrl.baseUrl,
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    if (_clientVersion != null) 'X-Client-Version': _clientVersion,
-                    'X-Client-Platform':
-                        _clientPlatform ??= _resolveClientPlatform(),
-                  },
-                  validateStatus: (status) => status != null && status < 500,
-                ),
+              final refreshDio = DioClient.createDio(
+                baseUrl: ApiUrl.baseUrl,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Accept': 'application/json',
+                  if (_clientVersion != null) 'X-Client-Version': _clientVersion,
+                  'X-Client-Platform':
+                      _clientPlatform ??= _resolveClientPlatform(),
+                },
+                validateStatus: (status) => status != null && status < 500,
               );
 
-              // Mirror _dio's retry so a transient connection blip self-heals.
+              // Retries only when no response came back; see HeliumRetryEvaluator.
               refreshDio.interceptors.add(
                 RetryInterceptor(
                   dio: refreshDio,
@@ -219,10 +251,10 @@ class DioClient {
                 _log.info(
                   'Got $refreshStatusCode during token refresh, session expired',
                 );
-                _isRefreshing = false;
-                _refreshCompleter!.complete();
-                _refreshCompleter = null;
                 await forceLogout();
+                _isRefreshing = false;
+                _refreshCompleter!.complete(false);
+                _refreshCompleter = null;
                 return handler.next(error);
               }
 
@@ -237,7 +269,7 @@ class DioClient {
                 );
                 _log.info('Token refreshed successfully');
                 _isRefreshing = false;
-                _refreshCompleter!.complete();
+                _refreshCompleter!.complete(true);
                 _refreshCompleter = null;
 
                 error.requestOptions.headers['Authorization'] =
@@ -250,31 +282,23 @@ class DioClient {
                 _log.warning(
                   'Token refresh failed with status: ${response.statusCode}',
                 );
-                _isRefreshing = false;
-                _refreshCompleter!.completeError('Token refresh failed');
-                _refreshCompleter = null;
 
                 if (_isInvalidTokenError(response.data)) {
                   _log.info(
                     'Refresh token is invalid/expired, clearing tokens',
                   );
                   await forceLogout();
-                  return handler.next(error);
+                } else {
+                  _log.warning(
+                    'Token refresh failed but not due to invalid token, retrying request',
+                  );
                 }
-
-                _log.warning(
-                  'Token refresh failed but not due to invalid token, retrying request',
-                );
-
+                _isRefreshing = false;
+                _refreshCompleter!.complete(false);
+                _refreshCompleter = null;
                 return handler.next(error);
               }
             } catch (e) {
-              _isRefreshing = false;
-              if (_refreshCompleter != null) {
-                _refreshCompleter!.completeError(e);
-                _refreshCompleter = null;
-              }
-
               bool shouldLogout = false;
               if (e is DioException) {
                 final statusCode = e.response?.statusCode;
@@ -294,6 +318,11 @@ class DioClient {
                 await forceLogout();
               } else {
                 _log.severe('Unexpected error during token refresh', e);
+              }
+              _isRefreshing = false;
+              if (_refreshCompleter != null) {
+                _refreshCompleter!.complete(false);
+                _refreshCompleter = null;
               }
               return handler.next(error);
             }
@@ -319,8 +348,17 @@ class DioClient {
       ),
     );
 
+    applySystemProxy(_dio);
+
     _cacheService = CacheService();
-    _cacheService.onInactivityResume = () => fetchSettings();
+    _cacheService.onInactivityResume = () async {
+      if (!await isAuthenticated()) return;
+
+      if (await _fetchSettings(forceRefresh: true) != null) {
+        await _cacheService.invalidateAll();
+      }
+    };
+    _cacheService.addQuickResumeListener(refreshSystemProxy);
     _dio.interceptors.add(_cacheService.interceptor);
     _dio.interceptors.add(_cacheService.loggingInterceptor);
 
@@ -375,7 +413,12 @@ class DioClient {
     return token?.isNotEmpty ?? false;
   }
 
-  Future<UserSettingsModel?> fetchSettings({bool forceRefresh = false}) async {
+  /// Set [rethrowErrors] to surface a mapped [HeliumException] instead of
+  /// returning null, so callers can show why the fetch failed.
+  Future<UserSettingsModel?> _fetchSettings({
+    bool forceRefresh = false,
+    bool rethrowErrors = false,
+  }) async {
     try {
       _log.info('Fetching settings from API ...');
       final response = await _dio.get(
@@ -397,14 +440,21 @@ class DioClient {
         );
         return null;
       }
-    } catch (apiError) {
+    } catch (apiError, stackTrace) {
       _log.severe('Error fetching settings from API: ${apiError.runtimeType}');
+
+      if (rethrowErrors && apiError is DioException) {
+        throw DioErrorMapper.map(apiError, stackTrace);
+      }
 
       return null;
     }
   }
 
-  Future<UserSettingsModel?> getSettings() async {
+  Future<UserSettingsModel?> getSettings({
+    bool forceRefresh = false,
+    bool rethrowErrors = false,
+  }) async {
     await _prefService.init();
 
     try {
@@ -432,22 +482,33 @@ class DioClient {
         SettingsPrefKey.atRiskThreshold.key: p.getInt(SettingsPrefKey.atRiskThreshold.key),
         SettingsPrefKey.onTrackTolerance.key: p.getInt(SettingsPrefKey.onTrackTolerance.key),
         SettingsPrefKey.showWeekNumbers.key: p.getBool(SettingsPrefKey.showWeekNumbers.key),
+        SettingsPrefKey.dateFormat.key: p.getInt(SettingsPrefKey.dateFormat.key),
+        SettingsPrefKey.timeFormat.key: p.getInt(SettingsPrefKey.timeFormat.key),
+        SettingsPrefKey.numberFormat.key: p.getInt(SettingsPrefKey.numberFormat.key),
       };
 
-      if (cachedJson.values.any((v) => v == null)) {
-        _log.info('Fetching settings from API ...');
-        final fetchedSettings = await fetchSettings();
+      final isCacheComplete = !cachedJson.values.any((v) => v == null);
+
+      if (forceRefresh || !isCacheComplete) {
+        final fetchedSettings = await _fetchSettings(
+          forceRefresh: forceRefresh,
+          rethrowErrors: rethrowErrors,
+        );
         if (fetchedSettings != null) {
           return fetchedSettings;
         }
-        _log.warning('Failed to fetch settings from API');
-        return null;
+        if (!isCacheComplete) {
+          _log.warning('Failed to fetch settings from API');
+          return null;
+        }
       }
 
       return UserSettingsModel.fromJson(cachedJson);
+    } on HeliumException {
+      rethrow;
     } catch (parseError) {
       _log.info('Failed to parse cached settings: $parseError');
-      return await fetchSettings();
+      return await _fetchSettings(rethrowErrors: rethrowErrors);
     }
   }
 
@@ -461,6 +522,12 @@ class DioClient {
       _ => ThemeMode.system,
     };
     await ThemeNotifier().setThemeMode(themeMode);
+    await RegionalSettingsNotifier().update(
+      weekStartsOn: settings.weekStartsOn,
+      dateFormat: settings.dateFormat,
+      timeFormat: settings.timeFormat,
+      numberFormat: settings.numberFormat,
+    );
 
     final p = _prefService;
     final result = await Future.wait([
@@ -485,6 +552,9 @@ class DioClient {
       ?p.setInt(SettingsPrefKey.atRiskThreshold.key, settings.atRiskThreshold),
       ?p.setInt(SettingsPrefKey.onTrackTolerance.key, settings.onTrackTolerance),
       ?p.setBool(SettingsPrefKey.showWeekNumbers.key, settings.showWeekNumbers),
+      ?p.setInt(SettingsPrefKey.dateFormat.key, settings.dateFormat),
+      ?p.setInt(SettingsPrefKey.timeFormat.key, settings.timeFormat),
+      ?p.setInt(SettingsPrefKey.numberFormat.key, settings.numberFormat),
     ]);
 
     if (p.getString('saved_grades_graph_settings') == null) {
@@ -518,6 +588,20 @@ class DioClient {
       }
     } catch (e) {
       _log.severe('Failed to update settings', e);
+      rethrow;
+    }
+  }
+
+  Future<void> startSetup() async {
+    try {
+      final response = await _dio.post(ApiUrl.authUserSetupUrl);
+
+      if (response.statusCode == 200) {
+        final settings = UserSettingsModel.fromJson(response.data);
+        await saveSettings(settings);
+      }
+    } catch (e) {
+      _log.severe('Failed to start setup', e);
       rethrow;
     }
   }
@@ -566,6 +650,12 @@ class DioClient {
     );
   }
 
+  Future<bool> _sentWithCurrentAccessToken(RequestOptions options) async {
+    final current = await getAccessToken();
+    final expected = (current?.isNotEmpty ?? false) ? 'Bearer $current' : null;
+    return options.headers['Authorization'] == expected;
+  }
+
   bool _isInvalidTokenError(dynamic responseData) {
     if (responseData is Map<String, dynamic>) {
       final detail = responseData['detail'];
@@ -582,8 +672,12 @@ class DioClient {
   Future<void> forceLogout([
     String message = 'Please sign in to continue.',
   ]) async {
+    await FcmService().discardToken();
+
     try {
       await clearStorage();
+      SentryService().clearUser();
+      _notifyForcedLogout();
       final context = rootNavigatorKey.currentContext;
       if (context != null && context.mounted) {
         SnackBarHelper.show(

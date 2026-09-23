@@ -31,9 +31,6 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
   }) : super(CourseInitial(origin: EventOrigin.bloc)) {
     on<FetchCoursesScreenDataEvent>(_onFetchCoursesScreenDataEvent);
     on<FetchCourseScreenDataEvent>(_onFetchCourseScreenDataEvent);
-    on<FetchCoursesEvent>(_onFetchCourses);
-    on<FetchCourseEvent>(_onFetchCourse);
-    on<FetchAllCourseSchedulesEventsEvent>(_onFetchAllCourseScheduleEvents);
     on<CreateCourseGroupEvent>(_onCreateCourseGroup);
     on<UpdateCourseGroupEvent>(_onUpdateCourseGroup);
     on<DeleteCourseGroupEvent>(_onDeleteCourseGroup);
@@ -41,6 +38,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
     on<UpdateCourseEvent>(_onUpdateCourse);
     on<DeleteCourseEvent>(_onDeleteCourse);
     on<UpdateCourseScheduleEvent>(_onUpdateCourseSchedule);
+    on<FetchHasCourseSchedulesEvent>(_onFetchHasCourseSchedules);
     on<FetchCourseSchedulesEvent>(_onFetchCourseSchedules);
     on<CreateCourseScheduleEvent>(_onCreateCourseSchedule);
     on<DeleteCourseScheduleEvent>(_onDeleteCourseSchedule);
@@ -110,55 +108,47 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
           origin: event.origin,
           courseGroup: courseGroup,
           course: course,
+          courseGroupId: event.courseGroupId,
+          courseId: event.courseId,
         ),
       );
     } on HeliumException catch (e) {
-      emit(CoursesError(origin: event.origin, message: e.message));
+      emit(
+        CourseScreenDataFailed(
+          origin: event.origin,
+          message: e.message,
+          courseGroupId: event.courseGroupId,
+          courseId: event.courseId,
+        ),
+      );
     } catch (e) {
       emit(
-        CoursesError(
+        CourseScreenDataFailed(
           origin: event.origin,
           message: HeliumException.unexpectedError,
+          courseGroupId: event.courseGroupId,
+          courseId: event.courseId,
         ),
       );
     }
   }
 
-  Future<void> _onFetchCourses(
-    FetchCoursesEvent event,
+  Future<void> _onFetchHasCourseSchedules(
+    FetchHasCourseSchedulesEvent event,
     Emitter<CourseState> emit,
   ) async {
-    emit(CoursesLoading(origin: event.origin));
-
     try {
-      final courses = await courseRepository.getCourses(
-        shownOnCalendar: event.shownOnCalendar,
-      );
-      emit(CoursesFetched(origin: event.origin, courses: courses));
-    } on HeliumException catch (e) {
-      emit(CoursesError(origin: event.origin, message: e.message));
-    } catch (e) {
+      final hasCourseSchedules = await courseScheduleRepository
+          .hasCourseSchedules(
+            shownOnCalendar: true,
+            forceRefresh: event.forceRefresh,
+          );
       emit(
-        CoursesError(
+        HasCourseSchedulesFetched(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          hasCourseSchedules: hasCourseSchedules,
         ),
       );
-    }
-  }
-
-  Future<void> _onFetchCourse(
-    FetchCourseEvent event,
-    Emitter<CourseState> emit,
-  ) async {
-    emit(CoursesLoading(origin: event.origin));
-
-    try {
-      final course = await courseRepository.getCourse(
-        event.courseGroupId,
-        event.courseId,
-      );
-      emit(CourseFetched(origin: event.origin, course: course));
     } on HeliumException catch (e) {
       emit(CoursesError(origin: event.origin, message: e.message));
     } catch (e) {
@@ -230,31 +220,6 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
         event.scheduleId,
       );
       emit(CourseScheduleDeleted(origin: event.origin, id: event.scheduleId));
-    } on HeliumException catch (e) {
-      emit(CoursesError(origin: event.origin, message: e.message));
-    } catch (e) {
-      emit(
-        CoursesError(
-          origin: event.origin,
-          message: HeliumException.unexpectedError,
-        ),
-      );
-    }
-  }
-
-  Future<void> _onFetchAllCourseScheduleEvents(
-    FetchAllCourseSchedulesEventsEvent event,
-    Emitter<CourseState> emit,
-  ) async {
-    emit(CoursesLoading(origin: event.origin));
-    try {
-      final events = await courseScheduleRepository.getCourseScheduleEvents(
-        courses: event.courses,
-        from: event.from,
-        to: event.to,
-      );
-
-      emit(CourseScheduleEventsFetched(origin: event.origin, events: events));
     } on HeliumException catch (e) {
       emit(CoursesError(origin: event.origin, message: e.message));
     } catch (e) {

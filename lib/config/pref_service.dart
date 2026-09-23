@@ -18,7 +18,7 @@ enum SettingsPrefKey {
   whatsNewVersionSeen('whats_new_version_seen'),
   showGettingStarted('show_getting_started'),
   eventsColor('events_color'),
-  resourceColor('material_color'),
+  resourceColor('resource_color'),
   gradeColor('grade_color'),
   defaultReminderType('default_reminder_type'),
   defaultReminderOffset('default_reminder_offset'),
@@ -32,6 +32,9 @@ enum SettingsPrefKey {
   atRiskThreshold('at_risk_threshold'),
   onTrackTolerance('on_track_tolerance'),
   showWeekNumbers('show_week_numbers'),
+  dateFormat('date_format'),
+  timeFormat('time_format'),
+  numberFormat('number_format'),
   gettingStartedLastPage('getting_started_last_page');
 
   const SettingsPrefKey(this.key);
@@ -103,11 +106,6 @@ class PrefService {
     _instance = PrefService._internal();
   }
 
-  @visibleForTesting
-  static void setInstanceForTesting(PrefService instance) {
-    _instance = instance;
-  }
-
   Future<void> init() async {
     if (_isInitialized) return;
 
@@ -116,6 +114,7 @@ class PrefService {
     }
 
     _initCompleter = Completer<void>();
+    _initCompleter!.future.ignore();
     try {
       _sharedStorage = await SharedPreferencesWithCache.create(
         cacheOptions: SharedPreferencesWithCacheOptions(
@@ -194,10 +193,6 @@ class PrefService {
         rethrow;
       }
     }
-  }
-
-  Future<void>? deleteSecure(String key) {
-    return _secureStorage.delete(key: key);
   }
 
   Future<void> removeKeys(Iterable<String> keys) async {

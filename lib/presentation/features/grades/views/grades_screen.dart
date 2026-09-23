@@ -5,8 +5,8 @@ import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/analytics_event.dart';
-import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
@@ -18,7 +18,6 @@ import 'package:heliumapp/data/models/planner/grade_course_group_model.dart';
 import 'package:heliumapp/data/models/planner/grade_course_model.dart';
 import 'package:heliumapp/data/models/planner/homework_series_item_model.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
-import 'package:heliumapp/presentation/core/views/deep_link_mixin.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/grades/bloc/grade_bloc.dart';
@@ -48,7 +47,6 @@ import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/screen_dropdown_filter_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
-import 'package:intl/intl.dart';
 import 'package:syncfusion_flutter_charts/charts.dart' as charts;
 import 'package:syncfusion_flutter_gauges/gauges.dart';
 
@@ -107,16 +105,13 @@ class _GradesProvidedScreen extends StatefulWidget {
   State<_GradesProvidedScreen> createState() => _GradesScreenState();
 }
 
-class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
-    with DeepLinkMixin {
+class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
   static const _savedGradeGraphSettingsKey = 'saved_grades_graph_settings';
   static const _overallSeriesName = 'Overall Grade';
 
   @override
   bool get enablePrint => true;
 
-  @override
-  String get routePath => AppRoute.gradesScreen;
 
   // Category table row element heights
   static const double _contributionBarHeight = 24;
@@ -198,54 +193,24 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
       BlocListener<GradeBloc, GradeState>(
         listener: (context, state) {
           if (state is GradesError) {
-            setState(() => isLoading = false);
+            setState(() {
+              isLoading = false;
+              screenError = state.message ?? HeliumException.unexpectedError;
+            });
           } else if (state is GradeScreenDataFetched) {
+            setState(() => screenError = null);
             _populateInitiateStateData(state);
-            openFromQueryParams();
           }
         },
       ),
       BlocListener<PlannerItemBloc, PlannerItemState>(
         listener: (context, state) {
-          if (state is HomeworkDeleted) {
+          if (state is HomeworkCreated ||
+              state is HomeworkDeleted ||
+              state is HomeworkUpdated) {
             context.read<GradeBloc>().add(
               FetchGradeScreenDataEvent(forceRefresh: true),
             );
-          } else if (state is HomeworkUpdated) {
-            final homework = state.homework;
-
-            HomeworkSeriesItemModel? matched;
-            outer:
-            for (final group in _grades) {
-              for (final course in group.courses) {
-                for (final item in course.homeworkSeries) {
-                  if (item.id == homework.id) {
-                    matched = item;
-                    break outer;
-                  }
-                }
-              }
-            }
-
-            if (matched == null) {
-              context.read<GradeBloc>().add(
-                FetchGradeScreenDataEvent(forceRefresh: true),
-              );
-              return;
-            }
-
-            final newGradePercent = GradeHelper.parseGrade(
-              homework.currentGrade,
-            );
-
-            if (matched.homeworkGrade != newGradePercent ||
-                matched.categoryId != homework.category.id ||
-                matched.courseId != homework.course.id ||
-                matched.title != homework.title) {
-              context.read<GradeBloc>().add(
-                FetchGradeScreenDataEvent(forceRefresh: true),
-              );
-            }
           }
         },
       ),
@@ -281,6 +246,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
     );
   }
 
+
   @override
   Widget buildMainArea(BuildContext context) {
     return BlocBuilder<GradeBloc, GradeState>(
@@ -293,11 +259,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
           return ErrorCard(
             message: state.message!,
             source: 'grades_screen',
-            onReload: () {
-              return context.read<GradeBloc>().add(
-                FetchGradeScreenDataEvent(forceRefresh: true),
-              );
-            },
+            onReload: reloadPage,
           );
         }
 
@@ -323,14 +285,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
     setState(() {
       _courseGroups = state.courseGroups;
       _grades = state.grades;
-      if (_courseGroups.isNotEmpty) {
-        if (_selectedGroupId == null ||
-            !_courseGroups.any((g) => g.id == _selectedGroupId)) {
-          _selectedGroupId = CourseGroupHelpers.currentGroupId(_courseGroups);
-        }
-      } else {
-        _selectedGroupId = null;
-      }
+      _selectedGroupId = _selectableGroupId(_selectedGroupId);
       _pendingImpactCourseId = null;
       isLoading = false;
     });
@@ -358,6 +313,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
                   return ErrorCard(
                     message: 'An unknown error occurred loading the graph',
                     source: 'grades_screen',
+                    expanded: false,
                     onReload: () {
                       context.read<GradeBloc>().add(
                         FetchGradeScreenDataEvent(forceRefresh: true),
@@ -968,7 +924,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
                   ),
                   color: ungradedCount > 0
                       ? context.semanticColors.warning
-                      : context.colorScheme.onSurface.withValues(alpha: 0.5),
+                      : context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
                   fontWeight: FontWeight.bold,
                 ),
                 maxLines: 1,
@@ -982,7 +938,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
             style: AppStyles.smallSecondaryText(context).copyWith(
               color: ungradedCount > 0
                   ? context.semanticColors.warning
-                  : context.colorScheme.onSurface.withValues(alpha: 0.5),
+                  : context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
             ),
             textAlign: TextAlign.center,
           ),
@@ -1569,7 +1525,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
               primaryXAxis: charts.DateTimeAxis(
                 minimum: xAxisRange.min,
                 maximum: xAxisRange.max,
-                dateFormat: DateFormat('MMM dd'),
+                dateFormat: HeliumDateTime.dateFormatForChartAxis,
                 intervalType: charts.DateTimeIntervalType.days,
                 majorGridLines: charts.MajorGridLines(
                   width: 0.35,
@@ -1611,7 +1567,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
                 majorTickLines: const charts.MajorTickLines(size: 0),
                 plotBands: [
                   charts.PlotBand(
-                    isVisible: true,
+                    isVisible: _atRiskThreshold > yAxisRange.min,
                     start: 0,
                     end: _atRiskThreshold,
                     color: context.semanticColors.warning.withValues(
@@ -1700,7 +1656,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
     final isOverallSeries = seriesName == _overallSeriesName;
     final isCourseSeries = isTermView && !isOverallSeries;
     final isNonOverallSeries = !isOverallSeries;
-    final classGradeAtPoint = '${chartPoint.grade.toStringAsFixed(2)}%';
+    final classGradeAtPoint = '${HeliumNumber.format(chartPoint.grade, fractionDigits: 2)}%';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -2506,6 +2462,11 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
     );
   }
 
+  int? _selectableGroupId(int? candidate) =>
+      _courseGroups.any((g) => g.id == candidate)
+          ? candidate
+          : CourseGroupHelpers.currentGroupId(_courseGroups);
+
   void _restoreSelectedGroup(UserSettingsModel settings) {
     final savedGroupId = ScreenDropdownFilterHelpers.restore(
       ScreensDropdownFilterPrefKey.gradesGroupId,
@@ -2514,7 +2475,9 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen>
     if (savedGroupId == null) return;
 
     setState(() {
-      _selectedGroupId = savedGroupId;
+      _selectedGroupId = _courseGroups.isEmpty
+          ? savedGroupId
+          : _selectableGroupId(savedGroupId);
     });
   }
 

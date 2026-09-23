@@ -5,6 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:heliumapp/config/app_route.dart';
+import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/data/models/drop_down_item.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
@@ -22,7 +25,9 @@ import 'package:heliumapp/presentation/features/planner/bloc/planneritem_event.d
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_state.dart';
 import 'package:heliumapp/presentation/features/planner/controllers/planner_item_form_controller.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
+import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/components/select_field.dart';
+import 'package:heliumapp/presentation/ui/feedback/info_container.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
@@ -35,10 +40,12 @@ import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.d
 import 'package:heliumapp/presentation/ui/components/notes_editor.dart';
 import 'package:heliumapp/presentation/ui/components/resource_title_label.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
+import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
+import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
 import 'package:heliumapp/utils/quill_helpers.dart';
@@ -62,6 +69,7 @@ class PlannerItemDetails extends StatefulWidget {
   final ValueChanged<bool>? onIsEventChanged;
   final VoidCallback? onActionStarted;
   final VoidCallback? onSubmitRequested;
+  final ValueChanged<String>? onNavigateRequested;
 
   const PlannerItemDetails({
     super.key,
@@ -76,6 +84,7 @@ class PlannerItemDetails extends StatefulWidget {
     this.onIsEventChanged,
     this.onActionStarted,
     this.onSubmitRequested,
+    this.onNavigateRequested,
   });
 
   @override
@@ -94,6 +103,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
   StreamSubscription<DocChange>? _notesSubscription;
 
   bool isLoading = true;
+  String? _error;
   bool _isSubmitting = false;
   bool _hasRequestedInitialFocus = false;
   late bool _isEvent;
@@ -101,6 +111,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
   List<CourseGroupModel> _courseGroups = [];
   List<CourseModel> _courses = [];
   List<DropDownItem<CourseModel>> _courseItems = [];
+  CourseModel? _itemCourse;
   List<CourseScheduleModel> _courseSchedules = [];
   List<CategoryModel> _categories = [];
   List<DropDownItem<CategoryModel>> _categoryItems = [];
@@ -122,6 +133,15 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
       if (!formController.gradeFocusNode.hasFocus) {
         setState(() {});
       }
+    });
+
+    _fetchScreenData();
+  }
+
+  void _fetchScreenData() {
+    setState(() {
+      isLoading = true;
+      _error = null;
     });
 
     context.read<PlannerItemBloc>().add(
@@ -146,8 +166,16 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
   Widget build(BuildContext context) {
     return BlocListener<PlannerItemBloc, PlannerItemState>(
       listener: (context, state) {
-        if (state is PlannerItemScreenDataFetched) {
+        if (state is PlannerItemScreenDataFetched &&
+            state.matches(homeworkId: _homeworkId, eventId: _eventId)) {
           _populateInitialPlannerItemStateData(state);
+        } else if (state is PlannerItemScreenDataFailed &&
+            isLoading &&
+            state.matches(homeworkId: _homeworkId, eventId: _eventId)) {
+          setState(() {
+            _error = state.message ?? HeliumException.unexpectedError;
+            isLoading = false;
+          });
         }
       },
       child: _buildContent(context),
@@ -160,6 +188,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
       _eventId = eventId;
       _homeworkId = homeworkId;
       isLoading = true;
+      _error = null;
       _plannerItem = null;
       formController.isChanged = false;
       formController.isUserDirty = false;
@@ -178,6 +207,15 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
   Widget _buildContent(BuildContext context) {
     if (isLoading || widget.userSettings == null) {
       return const Center(child: LoadingIndicator(expanded: false));
+    }
+
+    if (_error != null) {
+      return ErrorCard(
+        message: _error!,
+        source: 'planner_item_details',
+        expanded: false,
+        onReload: _fetchScreenData,
+      );
     }
 
     final List<ResourceModel> filteredResources = _resources.where((resource) {
@@ -245,6 +283,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
                         (widget.onSubmitRequested ?? onSubmit).call(),
                   ),
                   const SizedBox(height: 14),
+                  if (!widget.isEdit && _courses.isEmpty)
+                    _buildNoClassesNotice(),
                   if (!_isEvent) ...[
                     DropDown(
                       label: 'Class',
@@ -489,6 +529,24 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
     );
   }
 
+  Widget _buildNoClassesNotice() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: InfoContainer(
+        text:
+            'Once you\'ve created at least one Class shown on the Planner, '
+            'you can create either an Event or an Assignment here.',
+        trailing: HeliumIconButton(
+          icon: Icons.school,
+          backgroundColor: context.colorScheme.onSurfaceVariant,
+          tooltip: 'Add a Class',
+          onPressed: () =>
+              widget.onNavigateRequested?.call(AppRoute.coursesScreen),
+        ),
+      ),
+    );
+  }
+
   Widget _buildCompletionSection(BuildContext context) {
     return Column(
       children: [
@@ -522,7 +580,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
                     hintText: 'Grade',
                     controller: formController.gradeController,
                     inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[0-9\./]')),
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,/]')),
                     ],
                     focusNode: formController.gradeFocusNode,
                     onChanged: (_) => formController.markChanged(),
@@ -553,15 +611,18 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
   }
 
   Future<void> onSubmit({bool redirectToNotebook = false}) async {
-    if (isLoading || _isSubmitting) return;
+    if (isLoading || _error != null || _isSubmitting) return;
     _log.info('Submitting planner item (isEvent=$_isEvent, isEdit=${widget.isEdit}, redirectToNotebook=$redirectToNotebook)');
     if (formController.validateAndScrollToError()) {
-      // Warn if homework dates fall outside the course's date range
-      if (!_isEvent && formController.selectedCourse != null) {
-        final selectedCourse = _courses.firstWhere(
-          (c) => c.id == formController.selectedCourse,
-        );
+      final selectedCourse = _courseById(formController.selectedCourse);
 
+      if (!_isEvent && selectedCourse == null) {
+        _showMissingCourseError();
+        return;
+      }
+
+      // Warn if homework dates fall outside the course's date range
+      if (!_isEvent && selectedCourse != null) {
         final courseStart = HeliumDateTime.dateOnly(selectedCourse.startDate);
         final courseEnd = HeliumDateTime.dateOnly(selectedCourse.endDate);
         final homeworkStart = HeliumDateTime.dateOnly(formController.startDate);
@@ -624,7 +685,6 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           start: start,
           end: end,
           priority: _getPriorityValue(),
-          comments: _plannerItem?.comments ?? '',
         );
 
         if (!mounted) return;
@@ -650,16 +710,12 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           );
         }
       } else {
-        final selectedCourse = _courses.firstWhere(
-          (c) => c.id == formController.selectedCourse,
-        );
-
-        String gradeValue;
-        if (!formController.isCompleted) {
-          gradeValue = '-1/100';
-        } else {
-          final gradeText = formController.gradeController.text.trim();
+        String? gradeValue;
+        if (formController.isCompleted) {
+          final gradeText = HeliumNumber.normalize(formController.gradeController.text);
           gradeValue = gradeText.isEmpty ? '-1/100' : gradeText;
+        } else if (!widget.isEdit) {
+          gradeValue = '-1/100';
         }
 
         final request = HomeworkRequestModel(
@@ -679,15 +735,12 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
         if (!mounted) return;
         if (widget.isEdit && widget.homeworkId != null) {
           // Use original course for URL path (backend filters by URL course_id)
-          final originalHomework = _plannerItem as HomeworkModel;
-          final originalCourse = _courses.firstWhere(
-            (c) => c.id == originalHomework.course.id,
-          );
+          final homework = _plannerItem as HomeworkModel;
           context.read<PlannerItemBloc>().add(
             UpdateHomeworkEvent(
               origin: EventOrigin.subScreen,
-              courseGroupId: originalCourse.courseGroup,
-              courseId: originalCourse.id,
+              courseGroupId: homework.courseGroup,
+              courseId: homework.course.id,
               homeworkId: widget.homeworkId!,
               request: request,
               linkedNoteId: formController.linkedNoteId,
@@ -699,7 +752,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           context.read<PlannerItemBloc>().add(
             CreateHomeworkEvent(
               origin: EventOrigin.subScreen,
-              courseGroupId: selectedCourse.courseGroup,
+              courseGroupId: selectedCourse!.courseGroup,
               courseId: selectedCourse.id,
               request: request,
               noteContent: noteContent,
@@ -749,6 +802,19 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           ),
         );
       }
+      _itemCourse = state.itemCourse;
+      final itemCourse = _itemCourse;
+      if (itemCourse != null &&
+          !_courseItems.any((item) => item.id == itemCourse.id)) {
+        _courseItems.add(
+          DropDownItem(
+            id: itemCourse.id,
+            value: itemCourse,
+            iconData: Icons.school_outlined,
+            iconColor: itemCourse.color,
+          ),
+        );
+      }
       _courseSchedules = state.courseSchedules;
       _categories = state.categories;
       final weightedCourseIds = _categories
@@ -762,7 +828,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
               value: c,
               label: weightedCourseIds.contains(c.course)
                   ? (c.weight > 0
-                      ? '${c.title} (${c.weight.toStringAsFixed(0)}%)'
+                      ? '${c.title} (${HeliumNumber.format(c.weight, fractionDigits: 0)}%)'
                       : '${c.title} (Not Graded)')
                   : c.title,
               iconData: Icons.category_outlined,
@@ -830,14 +896,10 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
 
           formController.selectedCategory = plannerItem.category.id;
 
-          if (plannerItem.resources.isNotEmpty) {
-            formController.selectedResources = plannerItem.resources
-                .where((e) => _resources.any((m) => m.id == e.id))
-                .map((e) => e.id)
-                .toList();
-          } else {
-            formController.selectedResources = [];
-          }
+          // Hidden-group resources aren't rendered, but stay selected so
+          // saving can't drop their links.
+          formController.selectedResources =
+              plannerItem.resources.map((e) => e.id).toList();
         }
       });
 
@@ -880,6 +942,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
     }
 
     setState(() {
+      _error = null;
       isLoading = false;
     });
 
@@ -1010,8 +1073,19 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
     }
   }
 
-  String _resourceTitleById(int id) {
-    return _resources.firstWhere((m) => m.id == id).title;
+  CourseModel? _courseById(int? id) {
+    if (id == null) return null;
+    return _courses.where((c) => c.id == id).firstOrNull ??
+        (_itemCourse?.id == id ? _itemCourse : null);
+  }
+
+  void _showMissingCourseError() {
+    _log.warning('Planner item class could not be resolved; action aborted');
+    SnackBarHelper.show(
+      context,
+      'This class is no longer available. Close and reopen this assignment.',
+      type: SnackType.error,
+    );
   }
 
   int _getPriorityValue() {
@@ -1134,7 +1208,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
     setState(() {
       formController.selectedResources = resourceIds;
       _preferredResourceNames = resourceIds
-          .map((id) => _resourceTitleById(id))
+          .map((id) => _resources.where((m) => m.id == id).firstOrNull?.title)
+          .whereType<String>()
           .toList();
     });
   }
@@ -1142,14 +1217,6 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
   void onDelete() {
     if (_plannerItem == null) return;
 
-    final CourseModel? course;
-    if (_plannerItem is HomeworkModel) {
-      course = _courses.firstWhere(
-        (c) => c.id == (_plannerItem as HomeworkModel).course.id,
-      );
-    } else {
-      course = null;
-    }
 
     final Function(PlannerItemBaseModel) onDelete;
     if (_plannerItem is HomeworkModel) {
@@ -1158,8 +1225,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
         context.read<PlannerItemBloc>().add(
           DeleteHomeworkEvent(
             origin: EventOrigin.subScreen,
-            courseGroupId: course!.courseGroup,
-            courseId: course.id,
+            courseGroupId: (item as HomeworkModel).courseGroup,
+            courseId: item.course.id,
             homeworkId: item.id,
           ),
         );
@@ -1178,6 +1245,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
     showConfirmDeleteDialog(
       parentContext: context,
       item: _plannerItem!,
+      label: _plannerItem!.title,
       additionalWarning: 'Its attachments and note will also be deleted.',
       onDelete: onDelete,
     );
@@ -1186,6 +1254,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
   Future<void> onClone() async {
     if (_plannerItem == null) return;
 
+    final homework =
+        _plannerItem is HomeworkModel ? _plannerItem as HomeworkModel : null;
     widget.onActionStarted?.call();
 
     if (_plannerItem is EventModel) {
@@ -1195,17 +1265,12 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           eventId: _plannerItem!.id,
         ),
       );
-    } else if (_plannerItem is HomeworkModel) {
-      final homework = _plannerItem as HomeworkModel;
-      final selectedCourse = _courses.firstWhere(
-        (c) => c.id == homework.course.id,
-      );
-
+    } else if (homework != null) {
       context.read<PlannerItemBloc>().add(
         CloneHomeworkEvent(
           origin: EventOrigin.subScreen,
-          courseGroupId: selectedCourse.courseGroup,
-          courseId: selectedCourse.id,
+          courseGroupId: homework.courseGroup,
+          courseId: homework.course.id,
           homeworkId: homework.id,
         ),
       );

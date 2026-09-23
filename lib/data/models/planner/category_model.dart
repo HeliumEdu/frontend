@@ -7,8 +7,9 @@ import 'package:heliumapp/utils/conversion_helpers.dart';
 class CategoryModel extends BaseTitledModel {
   final Color color;
   final int course;
+  final int courseGroup;
   final double weight;
-  final double? overallGrade;
+  final double? averageGrade;
   final double? gradeByWeight;
   final double? trend;
   final int? numHomework;
@@ -19,8 +20,9 @@ class CategoryModel extends BaseTitledModel {
     super.shownOnCalendar,
     required this.color,
     required this.course,
+    required this.courseGroup,
     required this.weight,
-    this.overallGrade,
+    this.averageGrade,
     this.gradeByWeight,
     this.trend,
     this.numHomework,
@@ -33,8 +35,9 @@ class CategoryModel extends BaseTitledModel {
       shownOnCalendar: json['shown_on_calendar'],
       color: HeliumColors.hexToColor(json['color']),
       course: json['course'],
+      courseGroup: json['course_group'],
       weight: toDouble(json['weight'])!,
-      overallGrade: toDouble(json['overall_grade']),
+      averageGrade: toDouble(json['average_grade']),
       gradeByWeight: toDouble(json['grade_by_weight']),
       trend: toDouble(json['trend']),
       numHomework: toInt(json['num_homework']),
@@ -48,7 +51,7 @@ class CategoryModel extends BaseTitledModel {
       'color': color,
       'course': course,
       'weight': weight,
-      'overall_grade': overallGrade,
+      'average_grade': averageGrade,
       'grade_by_weight': gradeByWeight,
       'trend': trend,
       'num_homework': numHomework,

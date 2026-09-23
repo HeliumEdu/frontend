@@ -28,6 +28,13 @@ import 'package:logging/logging.dart';
 
 final _log = Logger('core');
 
+/// The tray slot the FCM SDK posts a reminder under on Android. Foreground
+/// posts and dismiss cancels address that same slot, so a redelivery replaces
+/// rather than stacks and a dismiss reaches a notification this app posted.
+const int _reminderNotificationId = 0;
+
+String _reminderTag(Object reminderId) => 'reminder_$reminderId';
+
 class FcmService with WidgetsBindingObserver {
   late final DioClient _dioClient;
   FirebaseMessaging? _firebaseMessaging;
@@ -36,6 +43,10 @@ class FcmService with WidgetsBindingObserver {
 
   final Map<String, DateTime> _recentMessageIds = {};
   static const Duration _dedupeWindow = Duration(seconds: 30);
+
+  /// How long a registration stands before the next launch re-posts it, keeping the server's
+  /// purge window measured from the last app open rather than the last sign-in.
+  static const Duration _registrationHeartbeat = Duration(hours: 24);
 
   static void Function(String route)? _onForegroundTap;
 
@@ -73,12 +84,6 @@ class FcmService with WidgetsBindingObserver {
        _prefService = prefService;
 
   @visibleForTesting
-  static void resetForTesting() {
-    _instance._stopObservingLifecycle();
-    _instance = FcmService._internal();
-  }
-
-  @visibleForTesting
   static void setInstanceForTesting(FcmService instance) {
     _instance = instance;
   }
@@ -86,12 +91,6 @@ class FcmService with WidgetsBindingObserver {
   static void setForegroundTapCallback(void Function(String route) callback) {
     _onForegroundTap = callback;
   }
-
-  @visibleForTesting
-  Map<String, DateTime> get recentMessageIdsForTesting => _recentMessageIds;
-
-  @visibleForTesting
-  static Duration get dedupeWindowForTesting => _dedupeWindow;
 
   @visibleForTesting
   Future<void> handleDismissMessageForTesting(RemoteMessage message) =>
@@ -125,31 +124,25 @@ class FcmService with WidgetsBindingObserver {
       }
     }
 
-    try {
-      await _initializeNotifications();
+    await _initializeNotifications();
 
-      if (!await _requestPermission()) {
-        _log.info(
-          'FCM not supported in this browser (permission API unavailable), skipping initialization',
-        );
-        _isSupported = false;
-        return;
-      }
-
-      await _getFCMToken();
-
-      _configureMessageHandlers();
-
-      await _handleInitialMessage();
-
-      _isInitialized = true;
-      _log.info('FCM initialized successfully');
-
-      _observeLifecycle();
-      unawaited(_registerToken());
-    } catch (_) {
-      rethrow;
+    if (!await _requestPermission()) {
+      _log.info(
+        'FCM not supported in this browser (permission API unavailable), skipping initialization',
+      );
+      _isSupported = false;
+      return;
     }
+
+    await _getFCMToken();
+
+    _configureMessageHandlers();
+
+    _isInitialized = true;
+    _log.info('FCM initialized successfully');
+
+    _observeLifecycle();
+    unawaited(_registerToken());
   }
 
   /// A device that cold-starts without a usable network would otherwise stay
@@ -160,12 +153,6 @@ class FcmService with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       WidgetsBinding.instance.addObserver(this);
     });
-  }
-
-  void _stopObservingLifecycle() {
-    if (!_observingLifecycle) return;
-    _observingLifecycle = false;
-    WidgetsBinding.instance.removeObserver(this);
   }
 
   @override
@@ -258,7 +245,7 @@ class FcmService with WidgetsBindingObserver {
   }
 
   Future<void> _getFCMToken() async {
-    if (_firebaseMessaging == null) return;
+    if (_firebaseMessaging == null || !_isSupported) return;
 
     try {
       // On iOS, ensure APN token is available before getting FCM token
@@ -287,7 +274,30 @@ class FcmService with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _registerToken({bool force = false}) async {
+  Future<void>? _registrationInFlight;
+
+  Future<void> _registerToken({bool force = false}) {
+    final inFlight = _registrationInFlight;
+    if (inFlight != null && !force) return inFlight;
+
+    final next = inFlight == null
+        ? _runRegisterToken(force: force)
+        : inFlight.then<void>(
+            (_) => _runRegisterToken(force: true),
+            onError: (_) => _runRegisterToken(force: true),
+          );
+
+    late final Future<void> tracked;
+    tracked = next.whenComplete(() {
+      if (identical(_registrationInFlight, tracked)) {
+        _registrationInFlight = null;
+      }
+    });
+    _registrationInFlight = tracked;
+    return tracked;
+  }
+
+  Future<void> _runRegisterToken({bool force = false}) async {
     // If token is null, try to get it (especially important on iOS where APN may be delayed)
     if (_fcmToken?.isEmpty ?? true) {
       _log.info('FCM token not available, attempting to retrieve it now ...');
@@ -359,7 +369,8 @@ class FcmService with WidgetsBindingObserver {
 
       if (tokenUnchanged) {
         final hasCurrentToken = await cleanExistingTokens();
-        if (hasCurrentToken && !force) {
+        final heartbeatDue = await _registrationHeartbeatIsDue();
+        if (hasCurrentToken && !force && !heartbeatDue) {
           _log.info('FCM token unchanged; skipping push token registration');
           _tokenRegistered = true;
           return;
@@ -367,6 +378,10 @@ class FcmService with WidgetsBindingObserver {
         if (hasCurrentToken && force) {
           _log.info(
             'FCM token unchanged; forced re-registration will refresh token',
+          );
+        } else if (hasCurrentToken && heartbeatDue) {
+          _log.info(
+            'FCM token unchanged; re-registering to keep the server registration alive',
           );
         }
       }
@@ -384,12 +399,34 @@ class FcmService with WidgetsBindingObserver {
 
       await _prefService.setSecure('pushtoken_device_id', _deviceId!);
       await _prefService.setSecure('last_pushtoken', _fcmToken!);
+      await _prefService.setSecure(
+        'last_pushtoken_registered_at',
+        DateTime.now().toUtc().toIso8601String(),
+      );
 
       _tokenRegistered = true;
     } catch (e, s) {
       // Retried on the next resume, so a single failure isn't actionable.
       _log.warning('Failed to register FCM token', e, s);
     }
+  }
+
+  /// A registration with no readable timestamp is due, establishing one on the next post.
+  Future<bool> _registrationHeartbeatIsDue() async {
+    final registeredAt = await _prefService.getSecure(
+      'last_pushtoken_registered_at',
+    );
+    if (registeredAt == null || registeredAt.isEmpty) {
+      return true;
+    }
+
+    final lastRegistered = DateTime.tryParse(registeredAt);
+    if (lastRegistered == null) {
+      return true;
+    }
+
+    return DateTime.now().toUtc().difference(lastRegistered) >=
+        _registrationHeartbeat;
   }
 
   void _configureMessageHandlers() {
@@ -418,9 +455,7 @@ class FcmService with WidgetsBindingObserver {
       return;
     }
 
-    if (kDebugMode) {
-      if (await _handleTestMessages(message, messageId)) return;
-    }
+    if (await _handlePayloadlessMessage(message)) return;
 
     final notification = _messageToNotification(message);
 
@@ -437,22 +472,18 @@ class FcmService with WidgetsBindingObserver {
     _recentMessageIds[notification.id.toString()] = now;
 
     await showLocalNotification(notification);
-    NotificationCountService().increment();
+    NotificationCountService().upsert(notification.reminder);
     _log.info('Foreground message $messageId notification displayed');
   }
 
   /// Clears a reminder's notification in response to a silent
   /// `{action: dismiss, reminder_id}` push (dismissed on another device).
-  /// Android cancels by the tag the FCM SDK posts under, `reminder_{id}` at the
-  /// hardcoded id 0. iOS clears natively in AppDelegate and web in the service
-  /// worker, so this only touches the tray on those platforms.
+  /// Android cancels the shared reminder tray slot. iOS clears natively in
+  /// AppDelegate and web in the service worker, so this only touches the tray
+  /// on those platforms.
   ///
-  /// The bell count is NOT decremented here: the dismiss push fans out to ALL
-  /// devices including the originator, so this handler fires both for cross-device
-  /// dismisses AND as an echo of the user's own in-app dismiss. The in-app path
-  /// already decrements via the ReminderUpdated listener; decrementing here too
-  /// would double-count. The count self-corrects on the next refresh() (resume,
-  /// screen open) for cross-device dismisses where the screen was closed.
+  /// The reminder is also dropped from the bell's active set. Removal is keyed
+  /// by id, so the echo of the user's own dismiss is a no-op, not a double-count.
   Future<void> _handleDismissMessage(RemoteMessage message) async {
     final reminderId = message.data['reminder_id'];
     if (reminderId == null || reminderId.isEmpty) {
@@ -462,23 +493,39 @@ class FcmService with WidgetsBindingObserver {
 
     _log.info('Dismiss received for reminder $reminderId; clearing notification');
 
+    final id = int.tryParse(reminderId);
+    if (id != null) NotificationCountService().remove(id);
+
     if (kIsWeb) {
       // A foregrounded tab receives dismiss via onMessage, not the SW's
       // onBackgroundMessage, so clear the notification here.
       web_notifications.dismissWebNotification(reminderId);
     } else if (Platform.isAndroid) {
       try {
-        await _localNotifications.cancel(id: 0, tag: 'reminder_$reminderId');
+        await _localNotifications.cancel(
+          id: _reminderNotificationId,
+          tag: _reminderTag(reminderId),
+        );
       } catch (e, s) {
         _log.warning('Failed to clear notification for reminder $reminderId', e, s);
       }
     }
   }
 
+  /// The route a tapped notification is opening, until that route is popped.
+  static String? tappedDestination;
+
   Future<void> _onNotificationTap(RemoteMessage message) async {
     final messageId = message.messageId;
     _log.info('Notification $messageId tapped');
-    await router.push(_routeForMessage(message));
+
+    final route = _routeForMessage(message);
+    tappedDestination = route;
+    try {
+      await router.push(route);
+    } finally {
+      tappedDestination = null;
+    }
   }
 
   /// Resolves the deep-link route for a tapped push: the specific entity the
@@ -503,56 +550,29 @@ class FcmService with WidgetsBindingObserver {
         notificationsRoute;
   }
 
-  /// Pending route to navigate to once the router is initialized.
-  /// Set when app opens from terminated state via notification.
-  static String? pendingRoute;
+  /// Read before the router is built, so a tapped notification is the initial location rather
+  /// than a navigation applied over whatever rendered first. Web resolves its own from the URL.
+  Future<String?> coldStartRoute() async {
+    if (kIsWeb) return null;
 
-  Future<void> _handleInitialMessage() async {
-    if (_firebaseMessaging == null) return;
+    try {
+      _firebaseMessaging ??= FirebaseMessaging.instance;
 
-    // On web, cold-start URL is set by the service worker (openWindow) or
-    // external deep link. Capture it generically — getInitialMessage() is not
-    // reliable on web.
-    if (kIsWeb) {
-      final initialUri = Uri.base;
-      if (initialUri.queryParameters.isNotEmpty) {
-        _log.info('App cold-started at $initialUri');
-        pendingRoute = Uri(
-          path: initialUri.path,
-          queryParameters: initialUri.queryParameters,
-        ).toString();
-      }
-      return;
-    }
+      final RemoteMessage? initialMessage = await _firebaseMessaging!.getInitialMessage();
+      if (initialMessage == null) return null;
 
-    final RemoteMessage? initialMessage = await _firebaseMessaging!
-        .getInitialMessage();
-
-    if (initialMessage != null) {
       _log.info('App opened from terminated state via notification');
-      // Defer navigation - router may not be initialized yet during cold start.
-      // The app's main widget should check pendingRoute after router is ready.
-      pendingRoute = _routeForMessage(initialMessage);
+      return _routeForMessage(initialMessage);
+    } catch (e, s) {
+      _log.warning('Failed to resolve cold-start route: ${e.runtimeType}', e, s);
+      return null;
     }
   }
 
-  /// Navigates to pending route if one exists, then clears it.
-  /// Call this after the router is initialized.
-  static void handlePendingRoute() {
-    if (pendingRoute != null) {
-      final route = pendingRoute!;
-      pendingRoute = null;
-      // On web, go() re-establishes the full intended URL after auth may have
-      // cleared query params during initialization. On mobile, push() preserves
-      // the back stack for the cold-start FCM tap case.
-      if (kIsWeb) {
-        router.go(route);
-      } else {
-        router.push(route);
-      }
-    }
-  }
-
+  /// Posts a reminder to the tray for a push that arrived while the app was
+  /// foregrounded. No-op on iOS, where the system presents the notification
+  /// itself, filed under the identifier the dismiss handler and the resume
+  /// reconciler address.
   Future<void> showLocalNotification(NotificationModel notification) async {
     if (kIsWeb) {
       if (await web_notifications.requestWebNotificationPermission()) {
@@ -571,31 +591,23 @@ class FcmService with WidgetsBindingObserver {
       return;
     }
 
-    const AndroidNotificationDetails androidDetails =
-        AndroidNotificationDetails(
-          'helium',
-          'Helium App',
-          channelDescription: 'Notifications for Helium',
-          importance: Importance.high,
-          priority: Priority.high,
-          showWhen: true,
-          enableVibration: true,
-        );
+    if (Platform.isIOS) return;
 
-    const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: true,
-      presentSound: true,
-      interruptionLevel: InterruptionLevel.active,
-    );
-
-    const NotificationDetails platformDetails = NotificationDetails(
-      android: androidDetails,
-      iOS: iosDetails,
+    final NotificationDetails platformDetails = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'helium',
+        'Helium App',
+        channelDescription: 'Notifications for Helium',
+        importance: Importance.high,
+        priority: Priority.high,
+        showWhen: true,
+        enableVibration: true,
+        tag: _reminderTag(notification.id),
+      ),
     );
 
     await _localNotifications.show(
-      id: notification.id.hashCode,
+      id: _reminderNotificationId,
       title: notification.title,
       body: notification.body,
       notificationDetails: platformDetails,
@@ -603,14 +615,39 @@ class FcmService with WidgetsBindingObserver {
     );
   }
 
-  void _onNotificationTapped(NotificationResponse response) {
+  Future<void> _onNotificationTapped(NotificationResponse response) async {
     _log.info('Local notification tapped: ${response.id}');
-    final route = response.payload;
-    router.push(route != null && route.isNotEmpty ? route : notificationsRoute);
+
+    final payload = response.payload;
+    final route = payload != null && payload.isNotEmpty ? payload : notificationsRoute;
+    tappedDestination = route;
+    try {
+      await router.push(route);
+    } finally {
+      tappedDestination = null;
+    }
   }
 
   Future<void> registerToken({bool force = false}) async {
     await _registerToken(force: force);
+  }
+
+  /// Invalidates this device's registration token so the server retires the
+  /// registration, for the sign-out paths where [unregisterToken] has no
+  /// authenticated channel to reach the API with.
+  Future<void> discardToken() async {
+    if (_fcmToken == null) return;
+
+    try {
+      await _firebaseMessaging?.deleteToken();
+      _log.info('Discarded FCM token after forced sign-out');
+    } catch (e, s) {
+      _log.warning('Failed to discard FCM token', e, s);
+    }
+
+    _fcmToken = null;
+    _deviceId = null;
+    _tokenRegistered = false;
   }
 
   Future<void> unregisterToken() async {
@@ -634,8 +671,10 @@ class FcmService with WidgetsBindingObserver {
 
     await _prefService.setSecure('pushtoken_device_id', '');
     await _prefService.setSecure('last_pushtoken', '');
+    await _prefService.setSecure('last_pushtoken_registered_at', '');
     _fcmToken = null;
     _deviceId = null;
+    _tokenRegistered = false;
 
     _log.info('Successfully unregistered push tokens for this device');
   }
@@ -653,48 +692,45 @@ class FcmService with WidgetsBindingObserver {
     return PlannerHelper.mapPayloadToNotification(payload);
   }
 
-  Future<bool> _handleTestMessages(
-    RemoteMessage message,
-    String messageId,
-  ) async {
-    // Handle Firebase Console test messages, which never have a payload
-    if (message.data['json_payload'] == null) {
-      if (message.notification != null) {
-        _log.info(
-          'Displaying notification from Firebase console: ${message.toMap()}',
-        );
+  /// Debug builds show these so console test messages work; every other build
+  /// reports the origin and drops them.
+  Future<bool> _handlePayloadlessMessage(RemoteMessage message) async {
+    if (message.data['json_payload'] != null) return false;
 
-        final title = message.notification?.title ??
-                      message.notification?.body ??
-                      'Notification';
+    if (kDebugMode && message.notification != null) {
+      _log.info(
+        'Displaying notification from Firebase console: ${message.toMap()}',
+      );
 
-        final body = message.notification?.body ?? '';
+      final title = message.notification?.title ??
+                    message.notification?.body ??
+                    'Notification';
 
-        final payload = {
-          'id': 1,
-          'notification_title': title,
-          'notification_body': body,
-          'start_of_range': DateTime.now().toString(),
-          'offset': 30,
-          'offset_type': 0,
-          'type': 0,
-          'sent': true,
-          'dismissed': false,
-        };
+      final body = message.notification?.body ?? '';
 
-        await showLocalNotification(
-          PlannerHelper.mapPayloadToNotification(payload),
-        );
-      } else {
-        _log.warning(
-          'Message $messageId has no payloads, so it will be dropped',
-        );
-      }
+      final payload = {
+        'id': 1,
+        'message': body,
+        'notification_title': title,
+        'notification_body': body,
+        'start_of_range': DateTime.now().toString(),
+        'offset': 30,
+        'offset_type': 0,
+        'type': 0,
+        'sent': true,
+        'dismissed': false,
+      };
+
+      await showLocalNotification(
+        PlannerHelper.mapPayloadToNotification(payload),
+      );
 
       return true;
     }
 
-    return false;
+    _log.warning('Dropped push with no payload: ${message.toMap()}');
+
+    return true;
   }
 }
 
@@ -719,8 +755,8 @@ Future<void> _onBackgroundMessage(RemoteMessage message) async {
 
     try {
       await FlutterLocalNotificationsPlugin().cancel(
-        id: 0,
-        tag: 'reminder_$reminderId',
+        id: _reminderNotificationId,
+        tag: _reminderTag(reminderId),
       );
     } catch (e, s) {
       // Method channels aren't guaranteed in the background isolate; a failure

@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/pref_service.dart';
@@ -6,26 +7,42 @@ import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
+import 'package:heliumapp/presentation/features/courses/bloc/course_bloc.dart';
+import 'package:heliumapp/presentation/features/courses/bloc/course_event.dart';
+import 'package:heliumapp/presentation/features/courses/bloc/course_state.dart';
 import 'package:heliumapp/presentation/ui/components/drop_down.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
+import 'package:heliumapp/presentation/ui/feedback/warning_container.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
 import 'package:heliumapp/presentation/ui/components/searchable_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
 import 'package:heliumapp/presentation/ui/components/color_selector.dart';
 import 'package:heliumapp/presentation/features/planner/constants/reminder_constants.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
+import 'package:heliumapp/utils/date_time_helpers.dart';
+import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:heliumapp/utils/time_zone_constants.dart';
+import 'package:logging/logging.dart';
+
+final _log = Logger('presentation.views');
 
 class PreferencesScreen extends StatefulWidget {
   final UserSettingsModel? userSettings;
   final VoidCallback? onActionStarted;
   final VoidCallback? onCompleted;
   final VoidCallback? onFailed;
+
+  static const String timeZoneField = 'preferences_time_zone';
+  static const String dateFormatField = 'preferences_date_format';
+  static const String timeFormatField = 'preferences_time_format';
+  static const String numberFormatField = 'preferences_number_format';
+  static const String dragAndDropField = 'preferences_drag_and_drop';
 
   const PreferencesScreen({
     super.key,
@@ -60,6 +77,9 @@ class PreferencesScreenState extends State<PreferencesScreen> {
   String _selectedWeekStartsOn =
       CalendarConstants.dayNames[FallbackConstants.defaultWeekStartsOn];
   String _selectedTimeZone = FallbackConstants.defaultTimeZone;
+  int _selectedDateFormat = FallbackConstants.defaultDateFormat;
+  int _selectedTimeFormat = FallbackConstants.defaultTimeFormat;
+  int _selectedNumberFormat = FallbackConstants.defaultNumberFormat;
   String _selectedReminderOffsetType = ReminderConstants
       .offsetTypes[FallbackConstants.defaultReminderOffsetType];
   String _selectedReminderType = ReminderConstants.itemForType(
@@ -73,6 +93,9 @@ class PreferencesScreenState extends State<PreferencesScreen> {
   bool _isCollapseBusyDays = FallbackConstants.defaultCollapseBusyDays;
   bool _isShowWeekNumbers = FallbackConstants.defaultShowWeekNumbers;
 
+  String? _savedTimeZone;
+  bool? _hasCourseSchedules;
+
   bool get isChanged => _isChanged;
 
   void _markChanged() {
@@ -85,6 +108,9 @@ class PreferencesScreenState extends State<PreferencesScreen> {
     super.initState();
 
     context.read<AuthBloc>().add(FetchProfileEvent());
+    context.read<CourseBloc>().add(
+      FetchHasCourseSchedulesEvent(origin: EventOrigin.subScreen),
+    );
   }
 
   @override
@@ -100,26 +126,37 @@ class PreferencesScreenState extends State<PreferencesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocListener<AuthBloc, AuthState>(
-      listener: (context, state) {
-        if (state is AuthError) {
-          SnackBarHelper.show(context, state.message!, type: SnackType.error);
-          setState(() => _isSubmitting = false);
-          widget.onFailed?.call();
-        } else if (state is AuthProfileFetched) {
-          setState(() => _isLoading = false);
-          _populateInitialStateData(state);
-        } else if (state is AuthProfileUpdated) {
-          if (!_isRememberFilterSelection) {
-            PrefService().setString('saved_filter_state', '');
-          }
-          setState(() {
-            _isChanged = false;
-            _isSubmitting = false;
-          });
-          widget.onCompleted?.call();
-        }
-      },
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<CourseBloc, CourseState>(
+          listener: (context, state) {
+            if (state is HasCourseSchedulesFetched) {
+              setState(() => _hasCourseSchedules = state.hasCourseSchedules);
+            }
+          },
+        ),
+        BlocListener<AuthBloc, AuthState>(
+          listener: (context, state) {
+            if (state is AuthError) {
+              SnackBarHelper.show(context, state.message!, type: SnackType.error);
+              setState(() => _isSubmitting = false);
+              widget.onFailed?.call();
+            } else if (state is AuthProfileFetched) {
+              setState(() => _isLoading = false);
+              _populateInitialStateData(state);
+            } else if (state is AuthProfileUpdated) {
+              if (!_isRememberFilterSelection) {
+                PrefService().setString('saved_filter_state', '');
+              }
+              setState(() {
+                _isChanged = false;
+                _isSubmitting = false;
+              });
+              widget.onCompleted?.call();
+            }
+          },
+        ),
+      ],
       child: _isLoading
           ? const Center(child: LoadingIndicator(expanded: false))
           : HeliumFullScreenScrollView(
@@ -130,6 +167,7 @@ class PreferencesScreenState extends State<PreferencesScreen> {
             _buildSectionHeader('GENERAL'),
             SearchableDropdown(
               label: 'Time zone',
+              key: const Key(PreferencesScreen.timeZoneField),
               initialValue: TimeZoneConstants.items.firstWhere(
                 (tz) => tz.value == _selectedTimeZone,
                 orElse: () => TimeZoneConstants.items.firstWhere(
@@ -144,6 +182,10 @@ class PreferencesScreenState extends State<PreferencesScreen> {
                 });
               },
             ),
+
+            ?_buildTimeZoneChangeNotice(),
+            const SizedBox(height: 14),
+            _buildRegionalFormatFields(),
 
             _buildSectionHeader('PLANNER'),
             DropDown(
@@ -179,6 +221,7 @@ class PreferencesScreenState extends State<PreferencesScreen> {
               contentPadding: EdgeInsets.zero,
             ),
             HeliumCheckboxListTile(
+              key: const Key(PreferencesScreen.dragAndDropField),
               title: Text(
                 'Drag-and-drop on touch devices',
                 style: AppStyles.formLabel(context),
@@ -394,7 +437,10 @@ class PreferencesScreenState extends State<PreferencesScreen> {
               children: [
                 SizedBox(
                   width: 120,
-                  child: SpinnerField(controller: _reminderOffsetController),
+                  child: SpinnerField(
+                    controller: _reminderOffsetController,
+                    maxValue: 100,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -482,6 +528,9 @@ class PreferencesScreenState extends State<PreferencesScreen> {
           showWeekNumbers: showWeekNumbers,
           atRiskThreshold: atRiskThreshold,
           onTrackTolerance: onTrackTolerance,
+          dateFormat: _selectedDateFormat,
+          timeFormat: _selectedTimeFormat,
+          numberFormat: _selectedNumberFormat,
         ),
       ),
     );
@@ -490,6 +539,104 @@ class PreferencesScreenState extends State<PreferencesScreen> {
   void resetSubmitting() {
     setState(() => _isSubmitting = false);
   }
+
+  Widget _buildRegionalFormatFields() {
+    final now = DateTime.now();
+    return Wrap(
+      spacing: 24,
+      runSpacing: 12,
+      children: [
+        _buildSegmentedField(
+          key: const Key(PreferencesScreen.dateFormatField),
+          label: 'Date format',
+          selected: _selectedDateFormat,
+          segments: [
+            for (final dateFormat in RegionalFormatConstants.dateFormats)
+              ButtonSegment(value: dateFormat, label: Text(HeliumDateTime.dateFormatExample(dateFormat, now))),
+          ],
+          onChanged: (value) => _selectedDateFormat = value,
+        ),
+        _buildSegmentedField(
+          key: const Key(PreferencesScreen.timeFormatField),
+          label: 'Time format',
+          selected: _selectedTimeFormat,
+          segments: [
+            for (final timeFormat in RegionalFormatConstants.timeFormats)
+              ButtonSegment(value: timeFormat, label: Text(HeliumDateTime.timeFormatExample(timeFormat, now))),
+          ],
+          onChanged: (value) => _selectedTimeFormat = value,
+        ),
+        _buildSegmentedField(
+          key: const Key(PreferencesScreen.numberFormatField),
+          label: 'Number format',
+          selected: _selectedNumberFormat,
+          segments: [
+            for (final numberFormat in RegionalFormatConstants.numberFormats)
+              ButtonSegment(value: numberFormat, label: Text(HeliumNumber.numberFormatExample(numberFormat))),
+          ],
+          onChanged: (value) => _selectedNumberFormat = value,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSegmentedField({
+    required Key key,
+    required String label,
+    required int selected,
+    required List<ButtonSegment<int>> segments,
+    required ValueChanged<int> onChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: AppStyles.formLabel(context)),
+        const SizedBox(height: 4),
+        SegmentedButton<int>(
+          key: key,
+          showSelectedIcon: false,
+          segments: segments,
+          selected: {selected},
+          onSelectionChanged: (selection) {
+            setState(() {
+              onChanged(selection.first);
+              _isChanged = true;
+            });
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget? _buildTimeZoneChangeNotice() {
+    if (_hasCourseSchedules == false ||
+        _isSubmitting ||
+        _savedTimeZone == null ||
+        _selectedTimeZone == _savedTimeZone) {
+      return null;
+    }
+
+    final newLabel = _timeZoneLabel(_selectedTimeZone);
+    if (newLabel == null) {
+      _log.warning('Unknown time zone label, skipping the change notice');
+      return null;
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: WarningContainer(
+        text:
+            'Assignments and Events will shift to $newLabel time. Class '
+            'Schedules stay as entered.',
+        icon: Icons.access_time,
+      ),
+    );
+  }
+
+  String? _timeZoneLabel(String? timeZone) => TimeZoneConstants.items
+      .firstWhereOrNull((item) => item.value == timeZone)
+      ?.label;
 
   Widget _buildSectionHeader(String title) {
     return Padding(
@@ -514,6 +661,10 @@ class PreferencesScreenState extends State<PreferencesScreen> {
       _selectedWeekStartsOn =
           CalendarConstants.dayNames[state.user.settings.weekStartsOn];
       _selectedTimeZone = state.user.settings.timeZone.toString();
+      _savedTimeZone = _selectedTimeZone;
+      _selectedDateFormat = state.user.settings.dateFormat;
+      _selectedTimeFormat = state.user.settings.timeFormat;
+      _selectedNumberFormat = state.user.settings.numberFormat;
       _selectedReminderOffsetType = ReminderConstants
           .offsetTypes[state.user.settings.defaultReminderOffsetType];
       _selectedReminderType = ReminderConstants.itemForType(

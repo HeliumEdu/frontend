@@ -3,9 +3,8 @@ import 'package:heliumapp/data/models/planner/request/homework_request_model.dar
 
 abstract class HomeworkRepository {
   Future<List<HomeworkModel>> getHomeworks({
-    required DateTime from,
-    required DateTime to,
-    List<String>? categoryTitles,
+    DateTime? from,
+    DateTime? to,
     String? search,
     String? title,
     bool? shownOnCalendar,

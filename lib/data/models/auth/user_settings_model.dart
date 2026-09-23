@@ -26,6 +26,9 @@ class UserSettingsModel {
   final int atRiskThreshold;
   final int onTrackTolerance;
   final bool showWeekNumbers;
+  final int dateFormat;
+  final int timeFormat;
+  final int numberFormat;
   final String? privateSlug;
   final bool promptForReview;
 
@@ -51,6 +54,9 @@ class UserSettingsModel {
     required this.atRiskThreshold,
     required this.onTrackTolerance,
     required this.showWeekNumbers,
+    required this.dateFormat,
+    required this.timeFormat,
+    required this.numberFormat,
     this.privateSlug,
     this.promptForReview = false,
   });
@@ -71,7 +77,7 @@ class UserSettingsModel {
       showGettingStarted: json['show_getting_started'],
       isSetupComplete: json['is_setup_complete'],
       eventsColor: HeliumColors.hexToColor(json['events_color']),
-      resourceColor: HeliumColors.hexToColor(json['material_color']),
+      resourceColor: HeliumColors.hexToColor(json['resource_color']),
       gradeColor: HeliumColors.hexToColor(json['grade_color']),
       defaultReminderType: json['default_reminder_type'],
       defaultReminderOffset: json['default_reminder_offset'],
@@ -84,6 +90,9 @@ class UserSettingsModel {
       atRiskThreshold: json['at_risk_threshold'] ?? FallbackConstants.defaultAtRiskThreshold,
       onTrackTolerance: json['on_track_tolerance'] ?? FallbackConstants.defaultOnTrackTolerance,
       showWeekNumbers: json['show_week_numbers'] ?? FallbackConstants.defaultShowWeekNumbers,
+      dateFormat: json['date_format'] ?? FallbackConstants.defaultDateFormat,
+      timeFormat: json['time_format'] ?? FallbackConstants.defaultTimeFormat,
+      numberFormat: json['number_format'] ?? FallbackConstants.defaultNumberFormat,
       privateSlug: json['private_slug'],
       promptForReview: json['prompt_for_review'] ?? false,
     );
@@ -98,7 +107,7 @@ class UserSettingsModel {
       'show_getting_started': showGettingStarted,
       'is_setup_complete': isSetupComplete,
       'events_color': eventsColor,
-      'material_color': resourceColor,
+      'resource_color': resourceColor,
       'grade_color': gradeColor,
       'default_reminder_type': defaultReminderOffset,
       'default_reminder_offset': defaultReminderOffset,
@@ -111,6 +120,9 @@ class UserSettingsModel {
       'at_risk_threshold': atRiskThreshold,
       'on_track_tolerance': onTrackTolerance,
       'show_week_numbers': showWeekNumbers,
+      'date_format': dateFormat,
+      'time_format': timeFormat,
+      'number_format': numberFormat,
       'private_slug': privateSlug,
     };
   }

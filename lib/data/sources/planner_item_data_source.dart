@@ -5,6 +5,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:heliumapp/config/pref_service.dart';
+import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
@@ -67,7 +68,10 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   final Map<int, PlannerItemTimeOverride> _timeOverrides = {};
   bool _isMonthView = false;
   Timer? _filterDebounceTimer;
-  bool _isFilteringInProgress = false;
+  bool _filterRerunRequested = false;
+
+  void Function(String message)? onLoadError;
+  Future<void>? _filterPass;
   Completer<void>? _filterCompleter;
   bool _isRefreshing = false;
   // SfCalendar has two independent notification channels that must both be
@@ -267,8 +271,6 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     super.dispose();
   }
 
-  bool get hasLoadedInitialData => _hasLoadedInitialData;
-
   Map<int, bool> get selectedCourses => _selectedCourses;
 
   List<String> get filterCategories => _filterCategories;
@@ -317,11 +319,36 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     return items;
   }
 
+  /// `exceptionDates` mixes forms: course-schedule exceptions are naive local
+  /// midnight, event and external EXDATEs are UTC instants.
+  bool _isExceptionOn(List<DateTime> exceptionDates, tz.TZDateTime occurrence) {
+    return exceptionDates.any((e) {
+      final local = HeliumDateTime.wallClockIn(e, userSettings.timeZone);
+      return local.year == occurrence.year &&
+          local.month == occurrence.month &&
+          local.day == occurrence.day;
+    });
+  }
+
   /// Returns items that occur on [day] from the current filtered appointments.
   /// Recurring schedule items are expanded into day-specific occurrences.
   List<PlannerItemBaseModel> getItemsForDay(DateTime day) {
-    final dayStart = HeliumDateTime.dateOnly(day);
-    final dayEnd = dayStart.add(const Duration(days: 1));
+    // [day] is naive wall clock from SfCalendar.
+    final dayStart = tz.TZDateTime(
+      userSettings.timeZone,
+      day.year,
+      day.month,
+      day.day,
+    );
+    final dayEnd = tz.TZDateTime(
+      userSettings.timeZone,
+      day.year,
+      day.month,
+      day.day + 1,
+    );
+    // Bounded generously; the precise filter is the isSameDay check below.
+    final expandFrom = DateTime(day.year, day.month, day.day - 1);
+    final expandTo = DateTime(day.year, day.month, day.day + 2);
     final itemsForDay = <PlannerItemBaseModel>[];
 
     for (final appointment in appointments ?? const <Object>[]) {
@@ -333,27 +360,22 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
           (appointment.recurrenceRule?.isNotEmpty ?? false)) {
         final occurrences = SfCalendar.getRecurrenceDateTimeCollection(
           appointment.recurrenceRule!,
-          appointment.start,
-          specificStartDate: dayStart,
-          specificEndDate: dayEnd,
+          tz.TZDateTime.from(appointment.start, userSettings.timeZone),
+          specificStartDate: expandFrom,
+          specificEndDate: expandTo,
         );
 
         for (final occurrenceStart in occurrences) {
+          final occurrenceLocal = HeliumDateTime.wallClockIn(occurrenceStart, userSettings.timeZone);
           final isSameDay =
-              occurrenceStart.year == dayStart.year &&
-              occurrenceStart.month == dayStart.month &&
-              occurrenceStart.day == dayStart.day;
+              occurrenceLocal.year == dayStart.year &&
+              occurrenceLocal.month == dayStart.month &&
+              occurrenceLocal.day == dayStart.day;
           if (!isSameDay) {
             continue;
           }
 
-          final isException = appointment.exceptionDates.any(
-            (e) =>
-                e.year == occurrenceStart.year &&
-                e.month == occurrenceStart.month &&
-                e.day == occurrenceStart.day,
-          );
-          if (isException) {
+          if (_isExceptionOn(appointment.exceptionDates, occurrenceLocal)) {
             continue;
           }
 
@@ -364,8 +386,8 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
               title: appointment.title,
               allDay: appointment.allDay,
               showEndTime: appointment.showEndTime,
-              start: occurrenceStart,
-              end: occurrenceStart.add(duration),
+              start: occurrenceLocal,
+              end: occurrenceLocal.add(duration),
               priority: appointment.priority,
               url: appointment.url,
               comments: appointment.comments,
@@ -386,35 +408,30 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
           (appointment.recurrenceRule?.isNotEmpty ?? false)) {
         final occurrences = SfCalendar.getRecurrenceDateTimeCollection(
           appointment.recurrenceRule!,
-          appointment.start,
-          specificStartDate: dayStart,
-          specificEndDate: dayEnd,
+          tz.TZDateTime.from(appointment.start, userSettings.timeZone),
+          specificStartDate: expandFrom,
+          specificEndDate: expandTo,
         );
 
         for (final occurrenceStart in occurrences) {
+          final occurrenceLocal = HeliumDateTime.wallClockIn(occurrenceStart, userSettings.timeZone);
           final isSameDay =
-              occurrenceStart.year == dayStart.year &&
-              occurrenceStart.month == dayStart.month &&
-              occurrenceStart.day == dayStart.day;
+              occurrenceLocal.year == dayStart.year &&
+              occurrenceLocal.month == dayStart.month &&
+              occurrenceLocal.day == dayStart.day;
           if (!isSameDay) {
             continue;
           }
 
-          final isException = appointment.exceptionDates.any(
-            (e) =>
-                e.year == occurrenceStart.year &&
-                e.month == occurrenceStart.month &&
-                e.day == occurrenceStart.day,
-          );
-          if (isException) {
+          if (_isExceptionOn(appointment.exceptionDates, occurrenceLocal)) {
             continue;
           }
 
           final duration = appointment.end.difference(appointment.start);
           itemsForDay.add(
             appointment.copyAtOccurrence(
-              occurrenceStart,
-              occurrenceStart.add(duration),
+              occurrenceLocal,
+              occurrenceLocal.add(duration),
             ),
           );
         }
@@ -502,11 +519,6 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     return position;
   }
 
-  tz.TZDateTime _midnightOnUtcDate(DateTime utcTime) {
-    final d = utcTime.toUtc();
-    return tz.TZDateTime(userSettings.timeZone, d.year, d.month, d.day);
-  }
-
   @override
   DateTime getStartTime(int index) {
     final item = _getData(index);
@@ -514,7 +526,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     final rawStart = override != null ? DateTime.parse(override.start) : item.start;
     final priority = Sort.typeSortPriority[item.plannerItemType] ?? 0;
     if (item.allDay) {
-      final midnight = _midnightOnUtcDate(rawStart);
+      final midnight = HeliumDateTime.midnightIn(rawStart, userSettings.timeZone);
       final position = _allDayPositionInGroup(index, item);
       return midnight.add(Duration(minutes: priority, seconds: position));
     }
@@ -536,8 +548,8 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       final priority = Sort.typeSortPriority[plannerItem.plannerItemType] ?? 0;
       final position = _allDayPositionInGroup(index, plannerItem);
       final offset = Duration(minutes: priority, seconds: position);
-      final startMidnight = _midnightOnUtcDate(rawStart);
-      final endMidnight = _midnightOnUtcDate(rawEnd);
+      final startMidnight = HeliumDateTime.midnightIn(rawStart, userSettings.timeZone);
+      final endMidnight = HeliumDateTime.midnightIn(rawEnd, userSettings.timeZone);
       if (_isMonthView) {
         // Month view: isAllDay returns false so SfCalendar treats these as timed.
         // Subtract 1 second to convert exclusive end (next day 00:00) to
@@ -549,7 +561,12 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       // Week/day view: isAllDay returns true; subtract 1 day for SfCalendar's
       // exclusive end convention for all-day items.
       final adjustedStart = startMidnight.add(offset);
-      final adjustedEnd = endMidnight.subtract(const Duration(days: 1)).add(offset);
+      final adjustedEnd = tz.TZDateTime(
+        userSettings.timeZone,
+        endMidnight.year,
+        endMidnight.month,
+        endMidnight.day - 1,
+      ).add(offset);
       return adjustedEnd.isBefore(adjustedStart) ? adjustedStart : adjustedEnd;
     }
     // Timed: apply same adjustment as getStartTime so visual duration is preserved.
@@ -707,9 +724,6 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
             courses: courses ?? [],
             from: startDate,
             to: endDate,
-            courseGroupsById: courseGroupsById,
-            shownOnCalendar: true,
-            forceRefresh: forceRefresh,
           ),
           externalCalendarRepository.getExternalCalendarEvents(
             from: startDate,
@@ -718,12 +732,17 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
             forceRefresh: forceRefresh,
           ),
         ]);
-      } catch (_) {
-        // The range stays uncached (retried on next view). Dismiss SfCalendar's
-        // load-more overlay by notifying with the data we already have, else it
-        // spins forever; rethrow so loadMoreWidgetBuilder can surface the error.
+      } catch (error) {
+        // Throwing leaves SfCalendar's load-more state stuck, so it never
+        // requests another range. Return instead; the range stays uncached and
+        // is retried when the view comes back to it.
         _notifyCalendarReset();
-        rethrow;
+        onLoadError?.call(
+          error is HeliumException
+              ? error.displayMessage
+              : HeliumException.unexpectedError,
+        );
+        return;
       }
       final homeworks = results[0] as List<HomeworkModel>;
       final events = results[1] as List<EventModel>;
@@ -1045,7 +1064,10 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     _applyFiltersAndNotify();
   }
 
-  void updatePlannerItem(PlannerItemBaseModel plannerItem) {
+  void updatePlannerItem(
+    PlannerItemBaseModel plannerItem, {
+    bool hasPendingCompletionWrite = false,
+  }) {
     bool updated = false;
 
     for (final items in _dateRangeCache.values) {
@@ -1065,7 +1087,12 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     }
 
     if (plannerItem is HomeworkModel) {
-      _completedOverrides.remove(plannerItem.id);
+      final override = _completedOverrides[plannerItem.id];
+      if (override == null ||
+          override == plannerItem.completed ||
+          !hasPendingCompletionWrite) {
+        _completedOverrides.remove(plannerItem.id);
+      }
     }
     _timeOverrides.remove(plannerItem.id);
 
@@ -1248,22 +1275,22 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     _notifyChangeListeners();
   }
 
-  /// Waits for any pending filter operations to complete
-  Future<void> waitForFilters() async {
-    _filterDebounceTimer?.cancel();
-    _filterDebounceTimer = null;
-    if (_filterCompleter != null && !_filterCompleter!.isCompleted) {
-      await _applyFiltersAsync();
-    }
-  }
-
   /// [showOverlay] drives the screen's full-area refresh scrim via
   /// [isRefreshing]. It's suppressed when called from [handleLoadMore], where
   /// SfCalendar already shows its own built-in loader — avoiding two
   /// overlapping spinners on calendar-driven loads.
-  Future<void> _applyFiltersAsync({bool showOverlay = true}) async {
-    if (_isFilteringInProgress) return;
-    _isFilteringInProgress = true;
+  Future<void> _applyFiltersAsync({bool showOverlay = true}) {
+    final active = _filterPass;
+    if (active != null) {
+      _filterRerunRequested = true;
+      return active;
+    }
+    final pass = _runFilterPass(showOverlay: showOverlay);
+    _filterPass = pass;
+    return pass;
+  }
+
+  Future<void> _runFilterPass({required bool showOverlay}) async {
     if (showOverlay) _isRefreshing = true;
     // Defer notification to avoid triggering rebuild during build phase
     // (handleLoadMore can be called during SfCalendar's layout)
@@ -1309,11 +1336,18 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       _notifyChangeListeners();
       completer?.complete();
     } catch (e) {
+      _filterPass = null;
       completer?.completeError(e);
       rethrow;
     } finally {
-      _isFilteringInProgress = false;
       if (showOverlay) _isRefreshing = false;
+    }
+
+    if (_filterRerunRequested) {
+      _filterRerunRequested = false;
+      await _runFilterPass(showOverlay: showOverlay);
+    } else {
+      _filterPass = null;
     }
   }
 

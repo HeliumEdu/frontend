@@ -27,7 +27,7 @@ Map<String, dynamic> givenCourseGroupJson({
   String startDate = '2025-08-25',
   String endDate = '2025-12-15',
   bool shownOnCalendar = true,
-  double? averageGrade,
+  double? overallGrade,
   int? numDays = 112,
   int? numDaysCompleted = 50,
   String exceptions = '',
@@ -38,7 +38,7 @@ Map<String, dynamic> givenCourseGroupJson({
     'start_date': startDate,
     'end_date': endDate,
     'shown_on_calendar': shownOnCalendar,
-    'average_grade': averageGrade,
+    'overall_grade': overallGrade,
     'num_days': numDays,
     'num_days_completed': numDaysCompleted,
     'exceptions': exceptions,
@@ -55,7 +55,7 @@ void verifyCourseGroupMatchesJson(
   expect(courseGroup.startDate, equals(DateTime.parse(json['start_date'] as String)));
   expect(courseGroup.endDate, equals(DateTime.parse(json['end_date'] as String)));
   expect(courseGroup.shownOnCalendar, equals(json['shown_on_calendar']));
-  expect(courseGroup.averageGrade, equals(json['average_grade']));
+  expect(courseGroup.overallGrade, equals(json['overall_grade']));
   expect(courseGroup.numDays, equals(json['num_days']));
   expect(courseGroup.numDaysCompleted, equals(json['num_days_completed']));
 }
@@ -103,6 +103,7 @@ Map<String, dynamic> givenCourseScheduleJson({
     'sat_start_time': satStartTime,
     'sat_end_time': satEndTime,
     'course': course,
+    'course_group': 1,
     'recurrence_groups': recurrenceGroups ?? [],
   };
 }
@@ -228,7 +229,7 @@ Map<String, dynamic> givenCategoryJson({
   String color = '#E21D55',
   int course = 1,
   double weight = 30.0,
-  double? overallGrade,
+  double? averageGrade,
   double? gradeByWeight,
   double? trend,
   int? numHomework,
@@ -240,8 +241,9 @@ Map<String, dynamic> givenCategoryJson({
     'title': title,
     'color': color,
     'course': course,
+    'course_group': 1,
     'weight': weight,
-    'overall_grade': overallGrade,
+    'average_grade': averageGrade,
     'grade_by_weight': gradeByWeight,
     'trend': trend,
     'num_homework': numHomework,
@@ -261,7 +263,7 @@ void verifyCategoryMatchesJson(
   );
   expect(category.course, equals(json['course']));
   expect(category.weight, equals(json['weight']));
-  expect(category.overallGrade, equals(json['overall_grade']));
+  expect(category.averageGrade, equals(json['average_grade']));
   expect(category.gradeByWeight, equals(json['grade_by_weight']));
   expect(category.trend, equals(json['trend']));
   expect(category.numHomework, equals(json['num_homework']));
@@ -290,6 +292,7 @@ Map<String, dynamic> givenAttachmentJson({
     'size': size,
     'user': user,
     'course': course,
+    'course_group': 1,
     'event': event,
     'homework': homework,
   };
@@ -317,7 +320,6 @@ void verifyAttachmentMatchesJson(
 /// Creates JSON data representing a reminder.
 Map<String, dynamic> givenReminderJson({
   int id = 1,
-  String title = '⏰ Homework Due',
   String message = 'Remember to submit your homework!',
   String startOfRange = '2025-08-25T09:00:00Z',
   int offset = 15,
@@ -330,7 +332,6 @@ Map<String, dynamic> givenReminderJson({
 }) {
   return {
     'id': id,
-    'title': title,
     'message': message,
     'start_of_range': startOfRange,
     'offset': offset,
@@ -349,7 +350,6 @@ void verifyReminderMatchesJson(
   Map<String, dynamic> json,
 ) {
   expect(reminder.id, equals(json['id']));
-  expect(reminder.title, equals(json['title']));
   expect(reminder.message, equals(json['message']));
   expect(reminder.startOfRange, equals(DateTime.parse(json['start_of_range'] as String)));
   expect(reminder.offset, equals(json['offset']));
@@ -406,7 +406,6 @@ void verifyEventMatchesJson(EventModel event, Map<String, dynamic> json) {
   expect(event.end, equals(DateTime.parse(json['end'] as String)));
   expect(event.priority, equals(json['priority']));
   expect(event.url?.toString(), equals(json['url']));
-  expect(event.comments, equals(json['comments']));
   expect(event.ownerId, equals(json['owner_id']));
 
   if (json['color'] != null && event.color != null) {
@@ -452,8 +451,9 @@ Map<String, dynamic> givenHomeworkJson({
     'comments': comments,
     'completed': completed,
     'course': course,
+    'course_group': 1,
     'category': category,
-    'materials': resources ?? [],
+    'resources': resources ?? [],
     'current_grade': currentGrade,
     'attachments': attachments ?? [],
     'reminders': reminders ?? [],
@@ -472,7 +472,6 @@ void verifyHomeworkMatchesJson(
   expect(homework.start, equals(DateTime.parse(json['start'] as String)));
   expect(homework.end, equals(DateTime.parse(json['end'] as String)));
   expect(homework.priority, equals(json['priority']));
-  expect(homework.comments, equals(json['comments']));
   expect(homework.completed, equals(json['completed']));
   expect(homework.currentGrade, equals(json['current_grade']));
 
@@ -536,7 +535,7 @@ Map<String, dynamic> givenResourceJson({
     'details': details,
     'website': website,
     'price': price,
-    'material_group': resourceGroup,
+    'resource_group': resourceGroup,
     'courses': courses ?? [],
   };
 }
@@ -550,10 +549,9 @@ void verifyResourceMatchesJson(
   expect(resource.title, equals(json['title']));
   expect(resource.status, equals(json['status']));
   expect(resource.condition, equals(json['condition']));
-  expect(resource.details, equals(json['details']));
   expect(resource.website?.toString(), equals(json['website']));
   expect(resource.price, equals(json['price']));
-  expect(resource.resourceGroup, equals(json['material_group']));
+  expect(resource.resourceGroup, equals(json['resource_group']));
   expect(resource.courses, equals(json['courses']));
 }
 

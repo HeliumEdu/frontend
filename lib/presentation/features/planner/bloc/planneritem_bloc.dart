@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:heliumapp/core/helium_exception.dart';
+import 'package:heliumapp/core/notification_count_service.dart';
 import 'package:heliumapp/data/models/id_or_entity.dart';
 import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
@@ -43,13 +44,11 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
     required this.noteRepository,
   }) : super(PlannerItemInitial(origin: EventOrigin.bloc)) {
     on<FetchPlannerItemScreenDataEvent>(_onFetchPlannerItemScreenDataEvent);
-    on<FetchEventEvent>(_onFetchEvent);
     on<CreateEventEvent>(_onCreateEvent);
     on<CloneEventEvent>(_onCloneEvent);
     on<UpdateEventEvent>(_onUpdateEvent);
     on<DeleteEventEvent>(_onDeleteEvent);
     on<DeleteAllEventsEvent>(_onDeleteAllEvents);
-    on<FetchHomeworkEvent>(_onFetchHomework);
     on<CreateHomeworkEvent>(_onCreateHomework);
     on<CloneHomeworkEvent>(_onCloneHomework);
     on<UpdateHomeworkEvent>(_onUpdateHomework);
@@ -72,6 +71,7 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
       final List<CategoryModel> categories;
       final List<ResourceModel> resources;
       NoteModel? linkedNote;
+      CourseModel? itemCourse;
 
       if (event.eventId != null) {
         final results = await Future.wait([
@@ -108,57 +108,56 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
         resources = results[5] as List<ResourceModel>;
         final notes = results[6] as List<NoteModel>;
         linkedNote = notes.isNotEmpty ? notes.first : null;
+        itemCourse = await _resolveItemCourse(plannerItem, courses);
       }
 
       emit(
         PlannerItemScreenDataFetched(
           origin: event.origin,
           plannerItem: plannerItem,
+          homeworkId: event.homeworkId,
+          eventId: event.eventId,
           courseGroups: courseGroups,
           courses: courses,
           courseSchedules: courseSchedules,
           categories: categories,
           resources: resources,
           linkedNote: linkedNote,
+          itemCourse: itemCourse,
         ),
       );
     } on HeliumException catch (e) {
-      emit(PlannerItemsError(origin: event.origin, message: e.message));
+      emit(
+        PlannerItemScreenDataFailed(
+          origin: event.origin,
+          message: e.message,
+          homeworkId: event.homeworkId,
+          eventId: event.eventId,
+        ),
+      );
     } catch (e) {
       emit(
-        PlannerItemsError(
+        PlannerItemScreenDataFailed(
           origin: event.origin,
           message: HeliumException.unexpectedError,
+          homeworkId: event.homeworkId,
+          eventId: event.eventId,
         ),
       );
     }
   }
 
-  Future<void> _onFetchEvent(
-    FetchEventEvent event,
-    Emitter<PlannerItemState> emit,
+  Future<CourseModel?> _resolveItemCourse(
+    PlannerItemBaseModel? plannerItem,
+    List<CourseModel> courses,
   ) async {
-    emit(PlannerItemsLoading(origin: event.origin));
-    try {
-      final entity = await eventRepository.getEvent(id: event.eventId);
-      emit(
-        EventFetched(
-          origin: event.origin,
-          event: entity,
-          entityId: entity.id,
-          isEvent: true,
-        ),
-      );
-    } on HeliumException catch (e) {
-      emit(PlannerItemsError(origin: event.origin, message: e.message));
-    } catch (e) {
-      emit(
-        PlannerItemsError(
-          origin: event.origin,
-          message: HeliumException.unexpectedError,
-        ),
-      );
-    }
+    if (plannerItem is! HomeworkModel) return null;
+
+    final courseId = plannerItem.course.id;
+    if (courses.any((course) => course.id == courseId)) return null;
+
+    final resolved = await courseRepository.getCourses(id: courseId);
+    return resolved.isNotEmpty ? resolved.first : null;
   }
 
   Future<void> _onCreateEvent(
@@ -298,6 +297,16 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
     }
   }
 
+  /// A delete cascades its reminders away server-side without pushing anything,
+  /// so the bell has to be told. Cannot throw: the delete already succeeded.
+  void _refreshNotificationCount() {
+    unawaited(() async {
+      try {
+        await NotificationCountService().refresh();
+      } catch (_) {}
+    }());
+  }
+
   Future<void> _onDeleteEvent(
     DeleteEventEvent event,
     Emitter<PlannerItemState> emit,
@@ -306,6 +315,7 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
     try {
       await eventRepository.deleteEvent(eventId: event.id);
       emit(EventDeleted(origin: event.origin, id: event.id));
+      _refreshNotificationCount();
     } on HeliumException catch (e) {
       emit(PlannerItemsError(origin: event.origin, message: e.message));
     } catch (e) {
@@ -326,33 +336,6 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
     try {
       await eventRepository.deleteAllEvents();
       emit(AllEventsDeleted(origin: event.origin));
-    } on HeliumException catch (e) {
-      emit(PlannerItemsError(origin: event.origin, message: e.message));
-    } catch (e) {
-      emit(
-        PlannerItemsError(
-          origin: event.origin,
-          message: HeliumException.unexpectedError,
-        ),
-      );
-    }
-  }
-
-  Future<void> _onFetchHomework(
-    FetchHomeworkEvent event,
-    Emitter<PlannerItemState> emit,
-  ) async {
-    emit(PlannerItemsLoading(origin: event.origin));
-    try {
-      final homework = await homeworkRepository.getHomework(id: event.id);
-      emit(
-        HomeworkFetched(
-          origin: event.origin,
-          homework: homework,
-          entityId: homework.id,
-          isEvent: false,
-        ),
-      );
     } on HeliumException catch (e) {
       emit(PlannerItemsError(origin: event.origin, message: e.message));
     } catch (e) {
@@ -527,6 +510,7 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
         homeworkId: event.homeworkId,
       );
       emit(HomeworkDeleted(origin: event.origin, id: event.homeworkId));
+      _refreshNotificationCount();
     } on HeliumException catch (e) {
       emit(PlannerItemsError(origin: event.origin, message: e.message));
     } catch (e) {

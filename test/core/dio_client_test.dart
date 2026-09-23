@@ -193,7 +193,7 @@ void main() {
           () => mockPrefService.getString('events_color'),
         ).thenReturn('#FF0000');
         when(
-          () => mockPrefService.getString('material_color'),
+          () => mockPrefService.getString('resource_color'),
         ).thenReturn('#00FF00');
         when(
           () => mockPrefService.getString('grade_color'),
@@ -234,6 +234,9 @@ void main() {
         when(
           () => mockPrefService.getBool('show_week_numbers'),
         ).thenReturn(true);
+        when(() => mockPrefService.getInt('date_format')).thenReturn(1);
+        when(() => mockPrefService.getInt('time_format')).thenReturn(1);
+        when(() => mockPrefService.getInt('number_format')).thenReturn(1);
 
         // WHEN
         final settings = await dioClient.getSettings();
@@ -246,6 +249,9 @@ void main() {
         expect(settings.colorByCategory, isTrue);
         expect(settings.showPlannerTooltips, isFalse);
         expect(settings.defaultView, equals(0));
+        expect(settings.dateFormat, equals(1));
+        expect(settings.timeFormat, equals(1));
+        expect(settings.numberFormat, equals(1));
         expect(settings.colorSchemeTheme, equals(1));
         verify(() => mockPrefService.getString('time_zone')).called(1);
         // The service reads from calendar_use_category_colors, not color_by_category
@@ -266,6 +272,37 @@ void main() {
         // THEN
         verify(() => mockCacheService.clearAll()).called(1);
         verify(() => mockPrefService.clear()).called(1);
+      });
+    });
+
+    group('forceLogout', () {
+      test('clears storage and notifies forced logout listeners once', () async {
+        // GIVEN
+        when(() => mockPrefService.clear()).thenAnswer((_) async => []);
+        var notified = 0;
+        dioClient.addForcedLogoutListener(() => notified++);
+
+        // WHEN
+        await dioClient.forceLogout();
+
+        // THEN
+        verify(() => mockPrefService.clear()).called(1);
+        expect(notified, 1);
+      });
+
+      test('a removed listener is not notified', () async {
+        // GIVEN
+        when(() => mockPrefService.clear()).thenAnswer((_) async => []);
+        var notified = 0;
+        void listener() => notified++;
+        dioClient.addForcedLogoutListener(listener);
+        dioClient.removeForcedLogoutListener(listener);
+
+        // WHEN
+        await dioClient.forceLogout();
+
+        // THEN
+        expect(notified, 0);
       });
     });
   });

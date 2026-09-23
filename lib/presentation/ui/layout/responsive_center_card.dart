@@ -12,12 +12,15 @@ class ResponsiveCenterCard extends StatelessWidget {
   /// uses `SafeArea(bottom: false)`, else the inset double-counts.
   final bool flowIntoBottomInset;
 
+  final double keyboardInset;
+
   const ResponsiveCenterCard({
     super.key,
     required this.child,
     this.maxWidth = 450,
     this.showCard = true,
     this.flowIntoBottomInset = false,
+    this.keyboardInset = 0,
   });
 
   @override
@@ -47,12 +50,10 @@ class ResponsiveCenterCard extends StatelessWidget {
       builder: (context, constraints) {
         return SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.only(bottom: inset + keyboardInset),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Padding(
-              padding: EdgeInsets.only(bottom: inset),
-              child: Center(child: content),
-            ),
+            child: Center(child: content),
           ),
         );
       },

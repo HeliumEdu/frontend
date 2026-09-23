@@ -22,6 +22,7 @@ import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/components/base_data_grid.dart';
 import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/app_globals.dart';
+import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:heliumapp/utils/storage_helpers.dart';
@@ -188,7 +189,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
     final isTouchDevice = Responsive.isTouchDevice(context);
     final isCompact = Responsive.isCompact(context);
     final isCapturing = PrintableArea.capturing.value;
-    final showActions = !(isTouchDevice || isCapturing);
+    final showActions = !(isTouchDevice || isCapturing || isMobile);
 
     final headerColor =
         context.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5);
@@ -370,7 +371,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
         category?.title ?? '',
         homework.priority > 0 ? (homework.priority / 10).round().toString() : '',
         isCompleted && gradeValue != null
-            ? gradeValue.toStringAsFixed(2)
+            ? HeliumNumber.format(gradeValue, fractionDigits: 2)
             : '',
         if (hasResources)
           homework.resources
@@ -426,17 +427,11 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
       return;
     }
 
-    final now = DateTime.now();
-    final today = HeliumDateTime.dateOnly(now);
-
-    int targetIndex = -1;
-    for (int i = 0; i < sorted.length; i++) {
-      final dueOnly = HeliumDateTime.dateOnly(sorted[i].start);
-      if (dueOnly.isAtSameMomentAs(today) || dueOnly.isAfter(today)) {
-        targetIndex = i;
-        break;
-      }
-    }
+    final targetIndex = PlannerHelper.firstIndexDueOnOrAfter(
+      sorted,
+      DateTime.now(),
+      widget.dataSource.userSettings.timeZone,
+    );
 
     final effectiveItemsPerPage =
         _itemsPerPage == -1 ? sorted.length : _itemsPerPage;
@@ -532,7 +527,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
       columns.add(GridColumn(
         columnName: 'actions',
         label: const SizedBox.shrink(),
-        width: isCompact ? 42 : 178,
+        width: isCompact ? 42 : 134,
         allowSorting: false,
       ));
     }
@@ -594,7 +589,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
           Text(
             'No assignments match the applied filters or search',
             style: AppStyles.standardBodyTextLight(context).copyWith(
-              color: context.colorScheme.onSurface.withValues(alpha: 0.5),
+              color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
             ),
           ),
         ],
@@ -717,7 +712,6 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
       dataSource: widget.dataSource,
       onTap: widget.onTap,
       onToggleCompleted: widget.onToggleCompleted,
-      onDelete: widget.onDelete,
     );
 
     _dataSource.updatePagination(
@@ -740,7 +734,6 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
       dataSource: widget.dataSource,
       onTap: widget.onTap,
       onToggleCompleted: widget.onToggleCompleted,
-      onDelete: widget.onDelete,
     );
   }
 
@@ -783,7 +776,6 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
       dataSource: widget.dataSource,
       onTap: widget.onTap,
       onToggleCompleted: widget.onToggleCompleted,
-      onDelete: widget.onDelete,
     );
     _dataSource.updatePagination(
       currentPage: _currentPage,
@@ -812,7 +804,6 @@ class TodosDataSource extends BaseDataGridSource {
   PlannerItemDataSource _dataSource;
   Function(HomeworkModel) _onTap;
   Function(HomeworkModel, bool) _onToggleCompleted;
-  Function(BuildContext, HomeworkModel) _onDelete;
 
   Map<int, HomeworkModel> _homeworksById = {};
 
@@ -822,13 +813,11 @@ class TodosDataSource extends BaseDataGridSource {
     required PlannerItemDataSource dataSource,
     required Function(HomeworkModel) onTap,
     required Function(HomeworkModel, bool) onToggleCompleted,
-    required Function(BuildContext, HomeworkModel) onDelete,
   })  : _homeworks = homeworks,
         _context = context,
         _dataSource = dataSource,
         _onTap = onTap,
-        _onToggleCompleted = onToggleCompleted,
-        _onDelete = onDelete {
+        _onToggleCompleted = onToggleCompleted {
     sortedColumns.add(
       const SortColumnDetails(
         name: 'due',
@@ -903,14 +892,12 @@ class TodosDataSource extends BaseDataGridSource {
     required PlannerItemDataSource dataSource,
     required Function(HomeworkModel) onTap,
     required Function(HomeworkModel, bool) onToggleCompleted,
-    required Function(BuildContext, HomeworkModel) onDelete,
   }) {
     _homeworks = homeworks;
     _context = context;
     _dataSource = dataSource;
     _onTap = onTap;
     _onToggleCompleted = onToggleCompleted;
-    _onDelete = onDelete;
     _rebuildRows();
     notifyListeners();
   }
@@ -979,7 +966,6 @@ class TodosDataSource extends BaseDataGridSource {
           'Failed to build row for homework ${homework.id}',
           e,
           st,
-          hints: {'homework_id': homework.id},
         );
       }
     }
@@ -1027,7 +1013,7 @@ class TodosDataSource extends BaseDataGridSource {
         case 'meta':
           return width >= TodosColumn.meta.minViewportWidth!;
         case 'actions':
-          return !isTouchDevice && !PrintableArea.capturing.value;
+          return !isTouchDevice && !PrintableArea.capturing.value && width >= ResponsiveBreakpoints.mobile;
         default:
           return true;
       }
@@ -1106,8 +1092,9 @@ class TodosDataSource extends BaseDataGridSource {
     return Center(
       child: Checkbox(
         value: isCompleted,
-        onChanged: (value) {
-          _onToggleCompleted(homework, value!);
+        onChanged: (_) {
+          final currentValue = _dataSource.isHomeworkCompleted(homework);
+          _onToggleCompleted(homework, !currentValue);
         },
         activeColor: checkColor,
         side: BorderSide(color: checkColor, width: 2),
@@ -1304,20 +1291,6 @@ class TodosDataSource extends BaseDataGridSource {
           ),
         );
       }
-    }
-
-    if (PlannerHelper.shouldShowDeleteButton(homework)) {
-      buttons.add(
-        Semantics(
-          label: 'Delete',
-          button: true,
-          child: HeliumIconButton(
-            onPressed: () => _onDelete(_context, homework),
-            icon: Icons.delete_outlined,
-            color: _context.colorScheme.onSurface,
-          ),
-        ),
-      );
     }
 
     return Container(

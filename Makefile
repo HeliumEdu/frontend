@@ -1,4 +1,4 @@
-.PHONY: all env install screenshots clean clean-chrome icons build-android build-android-release build-ios-dev build-ios build-ios-release update-version firebase-config build-web test start-platform stop-platform install-chromedriver test-integration test-integration-smoke test-playwright coverage run-devserver build-docker-local build-docker run-docker stop-docker restart-docker publish
+.PHONY: all env install screenshots clean clean-chrome icons build-android build-android-release build-ios-dev build-ios build-ios-release update-version firebase-config build-web upload-web-symbols upload-ios-symbols upload-android-symbols test start-platform stop-platform install-chromedriver test-integration test-integration-smoke test-playwright coverage run-devserver build-docker-local build-docker run-docker stop-docker restart-docker publish
 
 SHELL := /usr/bin/env bash
 TAG_VERSION ?= latest
@@ -28,11 +28,33 @@ endif
 ifdef SENTRY_DIST
     RELEASE_ARGS += --dart-define=SENTRY_DIST=$(SENTRY_DIST)
 endif
+ifdef SENTRY_DSN
+    RELEASE_ARGS += --dart-define=SENTRY_DSN=$(SENTRY_DSN)
+endif
 ifdef FIREBASE_AUTH_DOMAIN
     RELEASE_ARGS += --dart-define=FIREBASE_AUTH_DOMAIN=$(FIREBASE_AUTH_DOMAIN)
 endif
-ifndef RELEASE_VERSION
+ifeq ($(origin PROJECT_API_HOST),command line)
     RELEASE_ARGS += --dart-define=PROJECT_API_HOST=$(PROJECT_API_HOST)
+else ifndef RELEASE_VERSION
+    RELEASE_ARGS += --dart-define=PROJECT_API_HOST=$(PROJECT_API_HOST)
+endif
+ifdef SENTRY_ENVIRONMENT
+    RELEASE_ARGS += --dart-define=SENTRY_ENVIRONMENT=$(SENTRY_ENVIRONMENT)
+endif
+
+SYMBOLS_DIR := build/symbols
+IOS_DSYMS_DIR := build/ios/archive/Runner.xcarchive/dSYMs
+
+IOS_SYMBOL_DIRS := $(SYMBOLS_DIR)/ $(IOS_DSYMS_DIR)/
+ANDROID_SYMBOL_DIRS := $(SYMBOLS_DIR)/
+
+SENTRY_UPLOAD_ARGS :=
+ifdef RELEASE_VERSION
+    SENTRY_UPLOAD_ARGS += --release $(RELEASE_VERSION)
+endif
+ifdef SENTRY_DIST
+    SENTRY_UPLOAD_ARGS += --dist $(SENTRY_DIST)
 endif
 
 BUILD_OVERRIDE_ARGS :=
@@ -83,11 +105,31 @@ endif
 ifdef EMAIL_POLL_TIMEOUT_MINUTES
     DRIVE_ARGS += --dart-define=EMAIL_POLL_TIMEOUT_MINUTES=$(EMAIL_POLL_TIMEOUT_MINUTES)
 endif
+# The browser region integration tests run as; mirrors IntegrationRegion in
+# integration_test/helpers/test_config.dart. Chrome only reports the region's
+# language with all three of the UI locale, accept-language, and LANGUAGE set.
+REGION_TZ_us := America/Los_Angeles
+REGION_UI_LANG_us := en-US
+REGION_ACCEPT_LANG_us := en-US
+REGION_LANGUAGE_us := en_US
+REGION_TZ_de := Europe/Berlin
+REGION_UI_LANG_de := de
+REGION_ACCEPT_LANG_de := de-DE
+REGION_LANGUAGE_de := de_DE
+ifneq ($(INTEGRATION_REGION),)
+    DRIVE_ARGS += --dart-define=INTEGRATION_REGION=$(INTEGRATION_REGION)
+    DRIVE_ARGS += --web-browser-flag="--lang=$(REGION_UI_LANG_$(INTEGRATION_REGION))"
+    DRIVE_ARGS += --web-browser-flag="--accept-lang=$(REGION_ACCEPT_LANG_$(INTEGRATION_REGION))"
+    DRIVE_ENV := TZ=$(REGION_TZ_$(INTEGRATION_REGION)) LANGUAGE=$(REGION_LANGUAGE_$(INTEGRATION_REGION))
+endif
 ifdef RELEASE_VERSION
     DRIVE_ARGS += --dart-define=RELEASE_VERSION=$(RELEASE_VERSION)
 endif
 ifdef SENTRY_DIST
     DRIVE_ARGS += --dart-define=SENTRY_DIST=$(SENTRY_DIST)
+endif
+ifdef SENTRY_DSN
+    DRIVE_ARGS += --dart-define=SENTRY_DSN=$(SENTRY_DSN)
 endif
 
 all: build-docker-local run-docker
@@ -122,7 +164,7 @@ build-android: install
 	flutter build apk --debug
 
 build-android-release: install
-	flutter build appbundle --release --obfuscate --split-debug-info=build/symbols $(RELEASE_ARGS)
+	flutter build appbundle --release --obfuscate --split-debug-info=$(SYMBOLS_DIR) $(RELEASE_ARGS) $(BUILD_OVERRIDE_ARGS)
 
 build-ios-dev: install
 	flutter build ios
@@ -131,13 +173,35 @@ build-ios: install
 	flutter build ios --debug --no-codesign
 
 build-ios-release: install
-	flutter build ipa --release --export-options-plist=ios/ExportOptions.plist --obfuscate --split-debug-info=build/symbols $(RELEASE_ARGS) $(BUILD_OVERRIDE_ARGS)
+	flutter build ipa --release --export-options-plist=ios/ExportOptions.plist --obfuscate --split-debug-info=$(SYMBOLS_DIR) $(RELEASE_ARGS) $(BUILD_OVERRIDE_ARGS)
 
 build-web: install
 	flutter build web --release --source-maps --no-tree-shake-icons --pwa-strategy=none $(RELEASE_ARGS)
 	cp -r web/.well-known build/web/
 	rm -f build/web/.last_build_id
 	$(MAKE) update-version
+
+upload-ios-symbols: SYMBOL_DIRS := $(IOS_SYMBOL_DIRS)
+upload-android-symbols: SYMBOL_DIRS := $(ANDROID_SYMBOL_DIRS)
+upload-ios-symbols upload-android-symbols:
+	@for dir in $(SYMBOL_DIRS); do \
+		if [ ! -d "$$dir" ] || [ -z "$$(ls -A "$$dir")" ]; then \
+			echo "No debug symbols in $$dir - refusing to upload."; \
+			exit 1; \
+		fi; \
+	done
+	SENTRY_PROPERTIES=sentry/sentry.properties sentry-cli debug-files upload $(SYMBOL_DIRS)
+
+upload-web-symbols:
+	test -f build/web/main.dart.js.map
+	SENTRY_PROPERTIES=sentry/sentry.properties sentry-cli sourcemaps inject build/web
+	dart bin/embed_sourcemap_sources.dart
+	SENTRY_PROPERTIES=sentry/sentry.properties sentry-cli sourcemaps upload \
+		$(SENTRY_UPLOAD_ARGS) \
+		--no-rewrite \
+		--validate \
+		--url-prefix "~/" \
+		build/web
 
 icons:
 	flutter pub run flutter_launcher_icons
@@ -180,7 +244,7 @@ test-integration:
 ifeq ($(ENVIRONMENT),dev-local)
 	@$(MAKE) start-platform
 endif
-	@chromedriver --port=4444 & CHROME_PID=$$!; sleep 2 && flutter drive --target=$(INTEGRATION_TARGET) $(DRIVE_ARGS); TEST_EXIT=$$?; \
+	@$(DRIVE_ENV) chromedriver --port=4444 & CHROME_PID=$$!; sleep 2 && $(DRIVE_ENV) flutter drive --target=$(INTEGRATION_TARGET) $(DRIVE_ARGS); TEST_EXIT=$$?; \
 		kill $$CHROME_PID 2>/dev/null || true; \
 		exit $$TEST_EXIT
 
@@ -222,6 +286,7 @@ build-docker:
 		--build-arg FLUTTER_VERSION=$(FLUTTER_VERSION) \
 		--build-arg RELEASE_VERSION=$(RELEASE_VERSION) \
 		--build-arg SENTRY_DIST=$(SENTRY_DIST) \
+		--build-arg SENTRY_DSN=$(SENTRY_DSN) \
 		--build-arg SENTRY_ENVIRONMENT=$(SENTRY_ENVIRONMENT) \
 		--cache-from=type=local,src=$(DOCKER_CACHE_DIR) \
 		--cache-to=type=local,dest=$(DOCKER_CACHE_DIR),mode=max \

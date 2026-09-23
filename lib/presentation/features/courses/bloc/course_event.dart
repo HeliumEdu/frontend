@@ -1,4 +1,3 @@
-import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_group_request_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_request_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_schedule_request_model.dart';
@@ -25,23 +24,6 @@ class FetchCourseScreenDataEvent extends CourseEvent {
   final int? courseId;
 
   FetchCourseScreenDataEvent({
-    required super.origin,
-    required this.courseGroupId,
-    required this.courseId,
-  });
-}
-
-class FetchCoursesEvent extends CourseEvent {
-  final bool? shownOnCalendar;
-
-  FetchCoursesEvent({required super.origin, this.shownOnCalendar});
-}
-
-class FetchCourseEvent extends CourseEvent {
-  final int courseGroupId;
-  final int courseId;
-
-  FetchCourseEvent({
     required super.origin,
     required this.courseGroupId,
     required this.courseId,
@@ -110,21 +92,6 @@ class DeleteCourseEvent extends CourseEvent {
   });
 }
 
-class FetchAllCourseSchedulesEventsEvent extends CourseEvent {
-  final List<CourseModel> courses;
-  final DateTime from;
-  final DateTime to;
-  final String? search;
-
-  FetchAllCourseSchedulesEventsEvent({
-    required super.origin,
-    required this.courses,
-    required this.from,
-    required this.to,
-    this.search,
-  });
-}
-
 class UpdateCourseScheduleEvent extends CourseEvent {
   final int courseGroupId;
   final int courseId;
@@ -139,6 +106,15 @@ class UpdateCourseScheduleEvent extends CourseEvent {
     required this.scheduleId,
     required this.request,
     this.advanceNavOnSuccess = false,
+  });
+}
+
+class FetchHasCourseSchedulesEvent extends CourseEvent {
+  final bool forceRefresh;
+
+  FetchHasCourseSchedulesEvent({
+    required super.origin,
+    this.forceRefresh = false,
   });
 }
 

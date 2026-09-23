@@ -15,9 +15,8 @@ final _log = Logger('data.sources');
 
 abstract class HomeworkRemoteDataSource extends BaseDataSource {
   Future<List<HomeworkModel>> getHomeworks({
-    required DateTime from,
-    required DateTime to,
-    List<String>? categoryTitles,
+    DateTime? from,
+    DateTime? to,
     String? search,
     String? title,
     bool? shownOnCalendar,
@@ -62,9 +61,8 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
 
   @override
   Future<List<HomeworkModel>> getHomeworks({
-    required DateTime from,
-    required DateTime to,
-    List<String>? categoryTitles,
+    DateTime? from,
+    DateTime? to,
     String? search,
     String? title,
     bool? shownOnCalendar,
@@ -73,20 +71,9 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
     try {
       // Use toIso8601String() which includes timezone offset for TZDateTime.
       // This ensures the backend interprets date boundaries consistently.
-      final Map<String, dynamic> queryParameters = {
-        'from': from.toIso8601String(),
-        'to': to.toIso8601String(),
-      };
-      if (categoryTitles?.isNotEmpty ?? false) {
-        final sanitizedTitles = categoryTitles
-            ?.map((title) => title.trim())
-            .where((title) => title.isNotEmpty)
-            .toSet()
-            .toList();
-        if (sanitizedTitles!.isNotEmpty) {
-          queryParameters['category__title_in'] = sanitizedTitles.join(',');
-        }
-      }
+      final Map<String, dynamic> queryParameters = {};
+      if (from != null) queryParameters['from'] = from.toIso8601String();
+      if (to != null) queryParameters['to'] = to.toIso8601String();
       if (search != null) queryParameters['search'] = search;
       if (title != null) queryParameters['title'] = title;
       if (shownOnCalendar != null) {
@@ -114,15 +101,11 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
           );
         }
       } else {
-        throw ServerException(
-          message: 'Failed to fetch homework: ${response.statusCode}.',
-          code: response.statusCode.toString(),
-        );
+        throw unexpectedStatus(response, 'Failed to fetch homework.');
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
-    } on HeliumException catch (e, s) {
-      _log.severe('Data source error', e, s);
+    } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
@@ -150,14 +133,11 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
         _log.info('... Homework $id fetched');
         return HomeworkModel.fromJson(response.data[0]);
       } else {
-        throw ServerException(
-          message: 'Failed to fetch homework: ${response.statusCode}.',
-        );
+        throw unexpectedStatus(response, 'Failed to fetch homework.');
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
-    } on HeliumException catch (e, s) {
-      _log.severe('Data source error', e, s);
+    } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
@@ -185,14 +165,11 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
         unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.homeworkCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
         return homework;
       } else {
-        throw ServerException(
-          message: 'Failed to create homework: ${response.statusCode}.',
-        );
+        throw unexpectedStatus(response, 'Failed to create homework.');
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
-    } on HeliumException catch (e, s) {
-      _log.severe('Data source error', e, s);
+    } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
@@ -219,14 +196,11 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
         unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.homeworkCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
         return homework;
       } else {
-        throw ServerException(
-          message: 'Failed to clone homework: ${response.statusCode}.',
-        );
+        throw unexpectedStatus(response, 'Failed to clone homework.');
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
-    } on HeliumException catch (e, s) {
-      _log.severe('Data source error', e, s);
+    } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
@@ -257,14 +231,11 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
         await dioClient.cacheService.invalidateAll();
         return HomeworkModel.fromJson(response.data);
       } else {
-        throw ServerException(
-          message: 'Failed to update homework: ${response.statusCode}.',
-        );
+        throw unexpectedStatus(response, 'Failed to update homework.');
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
-    } on HeliumException catch (e, s) {
-      _log.severe('Data source error', e, s);
+    } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
@@ -292,14 +263,11 @@ class HomeworkRemoteDataSourceImpl extends HomeworkRemoteDataSource {
         _log.info('... Homework $homeworkId deleted');
         await dioClient.cacheService.invalidateAll();
       } else {
-        throw ServerException(
-          message: 'Failed to delete homework: ${response.statusCode}.',
-        );
+        throw unexpectedStatus(response, 'Failed to delete homework.');
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
-    } on HeliumException catch (e, s) {
-      _log.severe('Data source error', e, s);
+    } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);

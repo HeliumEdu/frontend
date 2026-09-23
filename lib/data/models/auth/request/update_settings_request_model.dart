@@ -4,7 +4,6 @@ class UpdateSettingsRequestModel {
   final int? weekStartsOn;
   final int? colorSchemeTheme;
   final int? whatsNewVersionSeen;
-  final bool? showGettingStarted;
   final bool? colorByCategory;
   final bool? showPlannerTooltips;
   final bool? dragAndDropOnMobile;
@@ -19,6 +18,9 @@ class UpdateSettingsRequestModel {
   final int? atRiskThreshold;
   final int? onTrackTolerance;
   final bool? showWeekNumbers;
+  final int? dateFormat;
+  final int? timeFormat;
+  final int? numberFormat;
 
   UpdateSettingsRequestModel({
     this.timeZone,
@@ -26,7 +28,6 @@ class UpdateSettingsRequestModel {
     this.weekStartsOn,
     this.colorSchemeTheme,
     this.whatsNewVersionSeen,
-    this.showGettingStarted,
     this.colorByCategory,
     this.showPlannerTooltips,
     this.dragAndDropOnMobile,
@@ -41,6 +42,9 @@ class UpdateSettingsRequestModel {
     this.atRiskThreshold,
     this.onTrackTolerance,
     this.showWeekNumbers,
+    this.dateFormat,
+    this.timeFormat,
+    this.numberFormat,
   });
 
   Map<String, dynamic> toJson() {
@@ -58,9 +62,6 @@ class UpdateSettingsRequestModel {
     if (whatsNewVersionSeen != null) {
       json['whats_new_version_seen'] = whatsNewVersionSeen;
     }
-    if (showGettingStarted != null) {
-      json['show_getting_started'] = showGettingStarted;
-    }
     if (colorByCategory != null) {
       json['calendar_use_category_colors'] = colorByCategory;
     }
@@ -77,7 +78,7 @@ class UpdateSettingsRequestModel {
       json['events_color'] = eventsColor;
     }
     if (resourceColor != null) {
-      json['material_color'] = resourceColor;
+      json['resource_color'] = resourceColor;
     }
     if (gradeColor != null) {
       json['grade_color'] = gradeColor;
@@ -105,6 +106,15 @@ class UpdateSettingsRequestModel {
     }
     if (showWeekNumbers != null) {
       json['show_week_numbers'] = showWeekNumbers;
+    }
+    if (dateFormat != null) {
+      json['date_format'] = dateFormat;
+    }
+    if (timeFormat != null) {
+      json['time_format'] = timeFormat;
+    }
+    if (numberFormat != null) {
+      json['number_format'] = numberFormat;
     }
 
     return json;
