@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_theme.dart';
@@ -11,12 +11,14 @@ import 'package:heliumapp/presentation/features/resources/bloc/resource_bloc.dar
 import 'package:heliumapp/presentation/features/resources/bloc/resource_event.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_state.dart';
 import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
+import 'package:heliumapp/presentation/ui/dialogs/conflict_resolving_dialog.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/features/resources/controllers/resource_group_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 
 class _ResourceGroupProvidedWidget extends StatefulWidget {
   final bool isEdit;
@@ -30,7 +32,8 @@ class _ResourceGroupProvidedWidget extends StatefulWidget {
 }
 
 class _ResourceGroupWidgetState
-    extends BaseDialogState<_ResourceGroupProvidedWidget> {
+    extends BaseDialogState<_ResourceGroupProvidedWidget>
+    with ConflictResolvingDialog<_ResourceGroupProvidedWidget, ResourceGroupModel> {
   final ResourceGroupFormController _formController =
       ResourceGroupFormController();
 
@@ -45,13 +48,33 @@ class _ResourceGroupWidgetState
     super.initState();
 
     if (widget.isEdit) {
-      _formController.titleController.text = widget.group!.title;
-      _formController.shownOnCalendar = widget.group!.shownOnCalendar!;
+      _populateInitialStateData(widget.group!);
+      isLoading = true;
+      context.read<ResourceBloc>().add(
+        FetchResourcesScreenDataEvent(
+          origin: EventOrigin.dialog,
+          forceRefresh: true,
+          passive: true,
+        ),
+      );
     } else {
-      _formController.markChanged();
+      _formController.markChanged(userInitiated: false);
       _formController.titleController.clear();
       _formController.shownOnCalendar = true;
     }
+  }
+
+  void _populateInitialStateData(ResourceGroupModel group) {
+    _formController.titleController.text = group.title;
+    _formController.shownOnCalendar = group.shownOnCalendar!;
+    trackVersion(group);
+  }
+
+  @override
+  void applyLatest(ResourceGroupModel latest) {
+    _populateInitialStateData(latest);
+    _formController.isChanged = false;
+    _formController.isUserDirty = false;
   }
 
   @override
@@ -69,7 +92,20 @@ class _ResourceGroupWidgetState
           if (state is ResourcesError) {
             setState(() {
               errorMessage = state.message;
+              isLoading = false;
             });
+          } else if (state is ResourcesScreenDataFetched &&
+              state.origin == EventOrigin.dialog &&
+              isLoading) {
+            final group = state.resourceGroups
+                .firstWhereOrNull((g) => g.id == widget.group!.id);
+            setState(() {
+              if (group == null) errorMessage = 'Group not found.';
+              _populateInitialStateData(group ?? widget.group!);
+              isLoading = false;
+            });
+          } else if (state is ResourceGroupConflict) {
+            resolveDialogConflict(state.latest);
           } else if (state is ResourceGroupCreated ||
               state is ResourceGroupUpdated ||
               state is ResourceGroupDeleted) {
@@ -87,35 +123,37 @@ class _ResourceGroupWidgetState
   }
 
   @override
-  Widget? buildLeadingAction() {
-    if (!widget.isEdit) return null;
-    return Semantics(
-      label: 'Delete',
-      button: true,
-      child: HeliumIconButton(
-        onPressed: () {
-          showConfirmDeleteDialog(
-            parentContext: context,
-            item: widget.group!,
-            label: widget.group!.title,
-            additionalWarning:
-                'Anything in this group, including resources, will also be deleted.',
-            onDelete: (value) {
-              setState(() => isSubmitting = true);
-              context.read<ResourceBloc>().add(
-                DeleteResourceGroupEvent(
-                  origin: EventOrigin.dialog,
-                  resourceGroupId: value.id,
-                ),
-              );
-            },
-          );
-        },
-        icon: Icons.delete_outlined,
-        color: context.colorScheme.error,
-        minimumSize: actionButtonSize,
+  List<Widget> get additionalHeaderButtons {
+    if (!widget.isEdit) return const [];
+    return [
+      Semantics(
+        label: 'Delete',
+        button: true,
+        child: HeliumIconButton(
+          enabled: !isSubmitting,
+          onPressed: () {
+            showConfirmDeleteDialog(
+              parentContext: context,
+              item: widget.group!,
+              label: widget.group!.title,
+              additionalWarning:
+                  'Anything in this group, including resources, will also be deleted.',
+              onDelete: (value) {
+                setState(() => isSubmitting = true);
+                context.read<ResourceBloc>().add(
+                  DeleteResourceGroupEvent(
+                    origin: EventOrigin.dialog,
+                    resourceGroupId: value.id,
+                  ),
+                );
+              },
+            );
+          },
+          icon: Icons.delete_outlined,
+          color: context.colorScheme.error,
+        ),
       ),
-    );
+    ];
   }
 
   @override
@@ -125,7 +163,7 @@ class _ResourceGroupWidgetState
       children: [
         LabelAndTextFormField(
           label: 'Title',
-          autofocus: kIsWeb || !widget.isEdit,
+          autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
           controller: _formController.titleController,
           validator: BasicFormController.validateRequiredField,
           onChanged: (_) => _formController.markChanged(),
@@ -177,6 +215,7 @@ class _ResourceGroupWidgetState
             origin: EventOrigin.dialog,
             resourceGroupId: widget.group!.id,
             request: request,
+            version: versionToSend,
           ),
         );
       } else {

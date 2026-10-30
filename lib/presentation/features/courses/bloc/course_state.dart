@@ -171,3 +171,33 @@ class CourseScheduleDeleted extends CourseState {
 
   CourseScheduleDeleted({required super.origin, required this.id});
 }
+
+class CourseGroupExceptionsUpdated extends CourseState {
+  final CourseGroupModel courseGroup;
+
+  CourseGroupExceptionsUpdated({required super.origin, required this.courseGroup});
+}
+
+class CourseExceptionsUpdated extends CourseState {
+  final CourseModel course;
+
+  CourseExceptionsUpdated({required super.origin, required this.course});
+}
+
+class CourseGroupConflict extends CourseState {
+  final CourseGroupModel latest;
+
+  CourseGroupConflict({required super.origin, required this.latest});
+}
+
+class CourseConflict extends CourseState {
+  final CourseModel latest;
+
+  CourseConflict({required super.origin, required this.latest});
+}
+
+class CourseScheduleConflict extends CourseState {
+  final CourseScheduleModel latest;
+
+  CourseScheduleConflict({required super.origin, required this.latest});
+}

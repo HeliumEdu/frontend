@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -40,12 +39,14 @@ import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.d
 import 'package:heliumapp/presentation/ui/components/notes_editor.dart';
 import 'package:heliumapp/presentation/ui/components/quill_search_bar.dart';
 import 'package:heliumapp/presentation/ui/components/resource_title_label.dart';
+import 'package:heliumapp/presentation/ui/feedback/conflict_dialog.dart';
 import 'package:heliumapp/presentation/ui/feedback/discard_changes_scope.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/page_header.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/deep_link_helpers.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/print_service.dart';
 import 'package:heliumapp/utils/quill_helpers.dart';
@@ -55,9 +56,15 @@ import 'package:heliumapp/utils/search_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:sentry_flutter/sentry_flutter.dart';
 
 enum SaveStatus { unsaved, saving, saved, error }
+
+class _PendingConflict {
+  final NoteModel latest;
+  final bool wasManualSave;
+
+  _PendingConflict({required this.latest, required this.wasManualSave});
+}
 
 /// Pushes the note editor route on the notebook shell.
 ///
@@ -127,6 +134,7 @@ class NoteAddScreen extends StatefulWidget {
 class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     with WidgetsBindingObserver {
   static const _autoSaveDebounce = Duration(seconds: 1);
+  static const _autoPullInterval = Duration(seconds: 30);
 
   final BasicFormController _formController = BasicFormController();
   final TextEditingController _titleController = TextEditingController();
@@ -165,7 +173,16 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
   Timer? _debounceTimer;
   bool _isAutoSaving = false;
   int _autoSaveErrorCount = 0;
+  bool _willRetrySave = false;
   bool _isDiscardDialogOpen = false;
+
+  // Concurrency state
+  static const _maxUnconfirmedSends = 5;
+  final List<({String title, Delta content})> _unconfirmedSends = [];
+  Timer? _autoPullTimer;
+  _PendingConflict? _conflict;
+  bool _isRecreatingDeletedNote = false;
+  bool _isApplyingRemoteVersion = false;
 
   bool _isClosing = false;
   StreamSubscription<DocChange>? _documentSubscription;
@@ -203,16 +220,21 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
         linkResourceId: widget.linkResourceId,
       ),
     );
+    _startAutoPull();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      _autoPullTimer?.cancel();
       if (_debounceTimer?.isActive == true) {
         _debounceTimer!.cancel();
         _triggerAutoSave();
       }
+    } else if (state == AppLifecycleState.resumed) {
+      _pullLatest();
+      _startAutoPull();
     }
   }
 
@@ -225,6 +247,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     }
     PrintService().unregister(_printHandler);
     _debounceTimer?.cancel();
+    _autoPullTimer?.cancel();
     _documentSubscription?.cancel();
     _titleController.removeListener(_onContentChanged);
     _titleController.dispose();
@@ -301,6 +324,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
         label: 'Delete',
         button: true,
         child: HeliumIconButton(
+          enabled: !isSubmitting,
           onPressed: _onDelete,
           icon: Icons.delete_outline,
           color: context.colorScheme.error,
@@ -351,6 +375,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
   }
 
   Future<void> _cancelAndClose() async {
+    if (isSubmitting) return;
     if (isDirty) {
       _debounceTimer?.cancel();
       _isDiscardDialogOpen = true;
@@ -372,7 +397,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     }
 
     // Manual save already in flight; bloc listener will close on completion
-    if (_saveStatus == SaveStatus.saving && !_isAutoSaving) return;
+    if (isSubmitting && !_isAutoSaving) return;
 
     if (_isNoteEmpty) {
       _closeImmediately();
@@ -407,7 +432,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     }
 
     // Auto-save in flight: upgrade to manual so bloc listener closes
-    if (_saveStatus == SaveStatus.saving && _isAutoSaving) {
+    if (_isAutoSaving) {
       setState(() {
         _isAutoSaving = false;
         isSubmitting = true;
@@ -423,7 +448,16 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     return [
       BlocListener<NoteBloc, NoteState>(
         listener: (context, state) {
-          if (state is NotesError) {
+          if (state is NoteConflict && state.noteId == _note?.id) {
+            _onSaveConflict(state.latest, wasManualSave: !_isAutoSaving);
+          } else if (state is NoteMissing &&
+              state.noteId == _note?.id &&
+              _saveStatus == SaveStatus.saving &&
+              !_isLinking) {
+            _recreateDeletedNote();
+          } else if (state is NoteRefreshed && state.note.id == _note?.id) {
+            _applyRefreshedNote(state.note);
+          } else if (state is NotesError) {
             if (isLoading) {
               showSnackBar(
                 context,
@@ -446,21 +480,21 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
               } else if (_note == null) {
                 setState(() => isSubmitting = false);
               }
-              if (_autoSaveErrorCount == 0) {
+              if (_autoSaveErrorCount == 0 || !state.canRetry) {
                 if (!isShowingErrorCard) {
                   showSnackBar(context, state.message!, type: SnackType.error);
                 }
               }
-              _handleAutoSaveError(state.message!);
+              _handleAutoSaveError(canRetry: state.canRetry);
               _isAutoSaving = false;
             } else {
               setState(() => isSubmitting = false);
-              if (_autoSaveErrorCount == 0) {
+              if (_autoSaveErrorCount == 0 || !state.canRetry) {
                 if (!isShowingErrorCard) {
                   showSnackBar(context, state.message!, type: SnackType.error);
                 }
               }
-              _handleAutoSaveError('Manual save failed');
+              _handleAutoSaveError(canRetry: state.canRetry);
             }
           } else if (state is NoteScreenDataFailed &&
               _isOwnScreenDataRequest(state)) {
@@ -474,15 +508,15 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
               _linkedEntityCompleted = state.linkedEntityCompleted;
             });
             if (state.note != null) {
-              _populateNoteData(state.note!);
+              _populateInitialStateData(state.note!);
             } else {
               // New note - set up document listener and clear loading
               _setupDocumentListener();
               setState(() => isLoading = false);
             }
 
-            // Request focus once on mobile for create mode
-            if (!_hasRequestedInitialFocus && !kIsWeb && _note?.id == null) {
+            // Request focus once on touch devices for create mode
+            if (!_hasRequestedInitialFocus && !PlatformBehavior.autofocusesOnOpen && _note?.id == null) {
               _hasRequestedInitialFocus = true;
               // Defer focus request so the text field is attached to the tree
               // before requestFocus is called; BLoC listeners run during build
@@ -515,11 +549,14 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
                   '${widget.shellPath}/${state.note.id}',
                 );
               }
-              showSnackBar(context, 'Note created.');
+              showSnackBar(context, _takeNoteCreatedMessage());
             } else {
-              // Manual save - show message and close
-              showSnackBar(context, 'Note created.', useRootMessenger: true);
-              _closeImmediately();
+              showSnackBar(
+                context,
+                _takeNoteCreatedMessage(),
+                useRootMessenger: true,
+              );
+              _closeOrSaveNewerEdits(state.note);
             }
           } else if (state is LinkableEntitiesFetched) {
             setState(() {
@@ -541,19 +578,14 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
                 _note = state.note;
                 _saveStatus = SaveStatus.saved;
                 _autoSaveErrorCount = 0;
-                _linkedEntityType = state.note.linkedEntityType.isEmpty
-                    ? null
-                    : state.note.linkedEntityType;
-                _linkedEntityTitle = state.note.linkedEntityTitle;
-                _linkedEntityCompleted = state.note.linkedEntityCompleted;
-                _linkedEntityColor = state.note.courseColor ?? state.note.categoryColor;
+                _unconfirmedSends.clear();
+                _setLinkedEntityFrom(state.note);
               });
               _isAutoSaving = false;
               _onContentChanged();
             } else {
-              // Manual save - close
               _pendingUnlink = false;
-              _closeImmediately();
+              _closeOrSaveNewerEdits(state.note);
             }
           } else if (state is NoteDeleted) {
             showSnackBar(context, 'Note deleted.', useRootMessenger: true);
@@ -586,29 +618,26 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     );
   }
 
-  String _getSavedContentAsJson() {
-    if (_note?.content == null || _note!.content!['ops'] == null) {
-      return '';
-    }
-    return jsonEncode(_note!.content!['ops']);
-  }
-
-  void _onContentChanged() {
-    if (isLoading || _saveStatus == SaveStatus.saving || _isDiscardDialogOpen) {
-      return;
-    }
-
-    // Check if content actually changed from last saved state, comparing Delta
-    // JSON so that formatting-only changes (bold, italic, etc.) are detected
-    final currentTitle = _titleController.text;
+  bool _hasEditsSince(NoteModel? saved) {
+    final savedOps = saved?.content?['ops'];
+    final savedContent = savedOps == null ? '' : jsonEncode(savedOps);
     final currentContent = jsonEncode(
       _quillController.document.toDelta().toJson(),
     );
-    final savedTitle = _note?.title ?? '';
-    final savedContent = _getSavedContentAsJson();
-    if (currentTitle == savedTitle && currentContent == savedContent) {
+    return _titleController.text.trim() != (saved?.title ?? '') ||
+        currentContent != savedContent;
+  }
+
+  void _onContentChanged() {
+    if (isLoading ||
+        _saveStatus == SaveStatus.saving ||
+        _isDiscardDialogOpen ||
+        _isResolvingConflict ||
+        _isApplyingRemoteVersion) {
       return;
     }
+
+    if (!_hasEditsSince(_note)) return;
 
     setState(() {
       // Preserve error state — icon stays red until a save actually succeeds
@@ -618,7 +647,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     // For new notes, only auto-save once title OR body is non-empty
     final isNewNote = _note == null;
     if (isNewNote) {
-      final hasTitle = currentTitle.trim().isNotEmpty;
+      final hasTitle = _titleController.text.trim().isNotEmpty;
       final hasBody = _quillController.document.toPlainText().trim().isNotEmpty;
       if (!hasTitle && !hasBody) return;
     }
@@ -628,7 +657,12 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
   }
 
   void _triggerAutoSave() {
-    if (_saveStatus == SaveStatus.saving || _isAutoSaving || _isDiscardDialogOpen) return;
+    if (_saveStatus == SaveStatus.saving ||
+        _isAutoSaving ||
+        _isDiscardDialogOpen ||
+        _isResolvingConflict) {
+      return;
+    }
 
     final title = _titleController.text.trim();
     final bodyIsEmpty = _quillController.document.toPlainText().trim().isEmpty;
@@ -671,6 +705,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
         ),
       );
     } else {
+      _rememberUnconfirmedSend(title, content);
       context.read<NoteBloc>().add(
         UpdateNoteEvent(
           origin: EventOrigin.subScreen,
@@ -680,30 +715,258 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
             content: {'ops': content},
             clearLinks: _pendingUnlink,
           ),
+          version: _note!.version,
         ),
       );
-      _pendingUnlink = false;
     }
   }
 
-  void _handleAutoSaveError(String message) {
+  bool get _isResolvingConflict => _conflict != null;
+
+  void _rememberUnconfirmedSend(String title, List<dynamic> ops) {
+    final content = Delta.fromJson(ops);
+    final last = _unconfirmedSends.lastOrNull;
+    if (last != null && last.title == title && last.content == content) return;
+
+    _unconfirmedSends.add((title: title, content: content));
+    if (_unconfirmedSends.length > _maxUnconfirmedSends) {
+      // The oldest send is the one in flight when the connection dropped, so
+      // it is the likeliest to have reached the server; drop the next oldest.
+      _unconfirmedSends.removeAt(1);
+    }
+  }
+
+  bool _isOwnWrite(NoteModel latest) {
+    final ops = latest.content?['ops'];
+    if (ops == null) return false;
+
+    final latestContent = Delta.fromJson(ops);
+    for (final sent in _unconfirmedSends) {
+      if (sent.title == latest.title && sent.content == latestContent) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// A save whose response was lost still reached the server, so its retry
+  /// loses to this device's own earlier write. That is not a conflict: the
+  /// editor continues from the version already saved.
+  bool _adoptOwnWrite(NoteModel latest, {required bool wasManualSave}) {
+    if (!_isOwnWrite(latest)) return false;
+
+    _debounceTimer?.cancel();
+    _unconfirmedSends.clear();
+    setState(() {
+      _isAutoSaving = false;
+      isSubmitting = false;
+      _note = latest;
+      _saveStatus = SaveStatus.saved;
+      _autoSaveErrorCount = 0;
+      _pendingUnlink = _pendingUnlink && latest.linkedEntityType.isNotEmpty;
+      if (!_pendingUnlink) _setLinkedEntityFrom(latest);
+    });
+
+    if (wasManualSave) {
+      _performSave(isAutoSave: false);
+    } else {
+      _onContentChanged();
+    }
+    return true;
+  }
+
+  Future<void> _onSaveConflict(
+    NoteModel latest, {
+    required bool wasManualSave,
+  }) async {
+    if (_adoptOwnWrite(latest, wasManualSave: wasManualSave)) return;
+
+    _debounceTimer?.cancel();
+    setState(() {
+      _isAutoSaving = false;
+      isSubmitting = false;
+      _saveStatus = SaveStatus.unsaved;
+      _conflict = _PendingConflict(
+        latest: latest,
+        wasManualSave: wasManualSave,
+      );
+    });
+
+    await resolveConflict(
+      context,
+      onLoadLatest: _loadLatestVersion,
+      onOverwrite: _overwriteNewer,
+      canKeepEditing: true,
+    );
+  }
+
+  void _loadLatestVersion() {
+    final latest = _conflict!.latest;
+    _pendingRedirectRoute = null;
+    setState(() {
+      _conflict = null;
+      _autoSaveErrorCount = 0;
+    });
+    _showNoteVersion(latest, keepCursor: false);
+  }
+
+  void _retrySaveNow() {
+    setState(() => _conflict = null);
+    _debounceTimer?.cancel();
+    _triggerAutoSave();
+  }
+
+  void _overwriteNewer() {
+    final conflict = _conflict!;
+    _unconfirmedSends.clear();
+    setState(() {
+      _conflict = null;
+      _note = conflict.latest;
+      _pendingUnlink =
+          _pendingUnlink && conflict.latest.linkedEntityType.isNotEmpty;
+      if (!_pendingUnlink) _setLinkedEntityFrom(conflict.latest);
+    });
+    _performSave(isAutoSave: !conflict.wasManualSave);
+  }
+
+  void _closeOrSaveNewerEdits(NoteModel saved) {
+    if (!_hasEditsSince(saved) || _isNoteEmpty) {
+      _closeImmediately();
+      return;
+    }
+    _unconfirmedSends.clear();
+    setState(() {
+      _note = saved;
+      _saveStatus = SaveStatus.saved;
+      _autoSaveErrorCount = 0;
+    });
+    _performSave(isAutoSave: false);
+  }
+
+  void _recreateDeletedNote() {
+    final wasAutoSave = _isAutoSaving;
+    setState(() {
+      _note = null;
+      _pendingLinkId = null;
+      _pendingUnlink = false;
+      _linkedEntityType = null;
+      _linkedEntityTitle = null;
+      _linkedEntityColor = null;
+      _linkedEntityCompleted = null;
+      _isAutoSaving = false;
+      _isRecreatingDeletedNote = true;
+      _unconfirmedSends.clear();
+    });
+    _performSave(isAutoSave: wasAutoSave);
+  }
+
+  String _takeNoteCreatedMessage() {
+    if (!_isRecreatingDeletedNote) return 'Note created.';
+    _isRecreatingDeletedNote = false;
+    return 'This note was deleted on another device, so it was saved as a new note.';
+  }
+
+  void _startAutoPull() {
+    _autoPullTimer?.cancel();
+    _autoPullTimer = Timer.periodic(_autoPullInterval, (_) => _pullLatest());
+  }
+
+  /// Only an editor with nothing unsaved or in flight takes a newer version,
+  /// so a background pull never replaces the user's own changes.
+  bool get _canTakeRemoteVersion =>
+      mounted &&
+      !isLoading &&
+      !isSubmitting &&
+      _note != null &&
+      _saveStatus == SaveStatus.saved &&
+      !_pendingUnlink &&
+      !_isAutoSaving &&
+      !_isDiscardDialogOpen &&
+      !_isResolvingConflict &&
+      _debounceTimer?.isActive != true;
+
+  void _pullLatest() {
+    if (!_canTakeRemoteVersion) return;
+    context.read<NoteBloc>().add(
+      RefreshNoteEvent(origin: EventOrigin.subScreen, noteId: _note!.id),
+    );
+  }
+
+  void _applyRefreshedNote(NoteModel note) {
+    if (!_canTakeRemoteVersion || note.version == _note!.version) return;
+    _showNoteVersion(note, keepCursor: true);
+  }
+
+  /// Replaces the editor with [note] as the saved baseline. With [keepCursor],
+  /// the title and editor selections stay at the same offsets, clamped to the
+  /// new text.
+  void _showNoteVersion(NoteModel note, {required bool keepCursor}) {
+    final editorOffset = _quillController.selection.baseOffset;
+    final titleSelection = _titleController.selection;
+    final document =
+        tryParseNotesDocument(note.content) ?? buildUnrenderableNotePlaceholder();
+
+    _isApplyingRemoteVersion = true;
+    _unconfirmedSends.clear();
+    setState(() {
+      _note = note;
+      _pendingUnlink = false;
+      _saveStatus = SaveStatus.saved;
+      _setLinkedEntityFrom(note);
+      _quillController.document = document;
+      _titleController.value = TextEditingValue(
+        text: note.title,
+        selection: keepCursor
+            ? _clampSelection(titleSelection, note.title.length)
+            : TextSelection.collapsed(offset: note.title.length),
+      );
+    });
+    if (keepCursor && editorOffset >= 0) {
+      _quillController.updateSelection(
+        TextSelection.collapsed(
+          offset: math.min(editorOffset, document.length - 1),
+        ),
+        ChangeSource.silent,
+      );
+    }
+    _setupDocumentListener();
+    _isApplyingRemoteVersion = false;
+  }
+
+  static TextSelection _clampSelection(TextSelection selection, int length) {
+    if (!selection.isValid) return TextSelection.collapsed(offset: length);
+    return TextSelection(
+      baseOffset: math.min(selection.baseOffset, length),
+      extentOffset: math.min(selection.extentOffset, length),
+    );
+  }
+
+  void _setLinkedEntityFrom(NoteModel note) {
+    _linkedEntityType =
+        note.linkedEntityType.isEmpty ? null : note.linkedEntityType;
+    _linkedEntityTitle = note.linkedEntityTitle;
+    _linkedEntityCompleted = note.linkedEntityCompleted;
+    _linkedEntityColor = note.courseColor ?? note.categoryColor;
+  }
+
+  void _handleAutoSaveError({required bool canRetry}) {
+    _debounceTimer?.cancel();
+    _willRetrySave = canRetry;
+    if (!canRetry) {
+      setState(() => _saveStatus = SaveStatus.error);
+      return;
+    }
+
     _autoSaveErrorCount++;
 
     AnalyticsService().logEvent(
       name: AnalyticsEvent.debugNoteAutosaveError,
       parameters: {'category': AnalyticsCategory.edgeCase.value},
     );
-    Sentry.captureMessage(
-      'Note autosave failed',
-      level: SentryLevel.error,
-      withScope: (scope) =>
-          scope.setContexts('autosave_error', {'error': message}),
-    );
 
     setState(() => _saveStatus = SaveStatus.error);
 
     // Reuse debounce slot to schedule background retry with backoff
-    _debounceTimer?.cancel();
     _debounceTimer = Timer(_effectiveDebounce, _triggerAutoSave);
   }
 
@@ -722,7 +985,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
         linkResourceId: widget.linkResourceId,
       );
 
-  void _populateNoteData(NoteModel note) {
+  void _populateInitialStateData(NoteModel note) {
     _note = note;
     _titleController.text = note.title;
 
@@ -741,14 +1004,17 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
   }
 
   Widget _buildDesktopLayout(BuildContext context, bool isCompact) {
-    return Form(
-      key: _formController.formKey,
-      child: Column(
-        children: [
-          _buildTitleRow(context),
-          if (_showLinkPicker) _buildLinkPicker(context),
-          Expanded(child: _buildEditorContainer(context, isCompact)),
-        ],
+    return SafeArea(
+      top: false,
+      child: Form(
+        key: _formController.formKey,
+        child: Column(
+          children: [
+            _buildTitleRow(context),
+            if (_showLinkPicker) _buildLinkPicker(context),
+            Expanded(child: _buildEditorContainer(context, isCompact)),
+          ],
+        ),
       ),
     );
   }
@@ -810,6 +1076,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
               Expanded(
                 child: HeliumQuillEditor(
                   controller: _quillController,
+                  semanticsLabel: 'Note',
                   focusNode: _editorFocusNode,
                   config: QuillEditorConfig(
                     padding: const EdgeInsets.all(12),
@@ -870,7 +1137,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
                   hintText: 'Title',
                   controller: _titleController,
                   focusNode: _titleFocusNode,
-                  autofocus: kIsWeb,
+                  autofocus: PlatformBehavior.autofocusesOnOpen,
                   validator: null,
                   fieldKey: _formController.getFieldKey('title'),
                   onFieldSubmitted: (_) => saveAction?.call(),
@@ -937,16 +1204,27 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     );
   }
 
+  bool get _isAutoSavePaused =>
+      _saveStatus == SaveStatus.error || _isResolvingConflict;
+
   Widget _buildSyncStatusIcon() {
+    if (_isAutoSavePaused) {
+      return HeliumIconButton(
+        onPressed: _retrySaveNow,
+        icon: Icons.cloud_off_outlined,
+        color: context.semanticColors.warning,
+        filled: false,
+        tooltip: _saveStatus == SaveStatus.error && _willRetrySave
+            ? 'Auto-save paused, will retry'
+            : 'Auto-save paused',
+      );
+    }
+
     final IconData icon;
     final Color color;
     final String tooltip;
 
-    if (_saveStatus == SaveStatus.error) {
-      icon = Icons.cloud_off_outlined;
-      color = context.colorScheme.error;
-      tooltip = 'Auto-save failed, will retry';
-    } else if (_note == null) {
+    if (_note == null) {
       icon = Icons.cloud_outlined;
       color = context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha);
       tooltip = 'Auto-save not yet active';
@@ -959,8 +1237,12 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     return Tooltip(
       message: tooltip,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Icon(icon, size: 18, color: color),
+        padding: HeliumIconButton.padding,
+        child: Icon(
+          icon,
+          size: HeliumIconButton.defaultIconSize(context),
+          color: color,
+        ),
       ),
     );
   }
@@ -1059,7 +1341,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
     // Standalone note: show tappable badge with link icon to open the picker.
     if (entityType.isEmpty) {
       final outlineColor = context.colorScheme.outline.withValues(alpha: 0.4);
-      final textColor = context.colorScheme.onSurface.withValues(alpha: 0.6);
+      final textColor = context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha);
       return MouseRegion(
         cursor: (_showLinkPicker || _isLinking)
             ? SystemMouseCursors.basic

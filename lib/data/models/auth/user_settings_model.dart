@@ -4,6 +4,27 @@ import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:timezone/standalone.dart' as tz;
 
+/// An account's progress through first-time setup, mirroring the platform's
+/// `setup_state`.
+enum SetupState {
+  pending(0),
+  importing(1),
+  complete(2);
+
+  const SetupState(this.code);
+
+  /// The value the platform uses for this state.
+  final int code;
+
+  /// Throws on a [code] the platform doesn't define rather than guessing.
+  static SetupState fromCode(int code) {
+    for (final state in values) {
+      if (state.code == code) return state;
+    }
+    throw ArgumentError.value(code, 'code', 'Unknown setup state');
+  }
+}
+
 class UserSettingsModel {
   tz.Location timeZone;
   final int defaultView;
@@ -11,7 +32,8 @@ class UserSettingsModel {
   final int weekStartsOn;
   final int whatsNewVersionSeen;
   final bool showGettingStarted;
-  final bool isSetupComplete;
+  final bool gettingStartedDue;
+  final SetupState setupState;
   final Color eventsColor;
   final Color resourceColor;
   final Color gradeColor;
@@ -39,7 +61,8 @@ class UserSettingsModel {
     required this.weekStartsOn,
     required this.whatsNewVersionSeen,
     required this.showGettingStarted,
-    required this.isSetupComplete,
+    required this.gettingStartedDue,
+    required this.setupState,
     required this.eventsColor,
     required this.resourceColor,
     required this.gradeColor,
@@ -75,7 +98,8 @@ class UserSettingsModel {
       weekStartsOn: json['week_starts_on'],
       whatsNewVersionSeen: json['whats_new_version_seen'],
       showGettingStarted: json['show_getting_started'],
-      isSetupComplete: json['is_setup_complete'],
+      gettingStartedDue: json['getting_started_due'],
+      setupState: SetupState.fromCode(json['setup_state']),
       eventsColor: HeliumColors.hexToColor(json['events_color']),
       resourceColor: HeliumColors.hexToColor(json['resource_color']),
       gradeColor: HeliumColors.hexToColor(json['grade_color']),
@@ -96,34 +120,5 @@ class UserSettingsModel {
       privateSlug: json['private_slug'],
       promptForReview: json['prompt_for_review'] ?? false,
     );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'time_zone': timeZone,
-      'default_view': defaultView,
-      'color_scheme_theme': colorSchemeTheme,
-      'week_starts_on': weekStartsOn,
-      'show_getting_started': showGettingStarted,
-      'is_setup_complete': isSetupComplete,
-      'events_color': eventsColor,
-      'resource_color': resourceColor,
-      'grade_color': gradeColor,
-      'default_reminder_type': defaultReminderOffset,
-      'default_reminder_offset': defaultReminderOffset,
-      'default_reminder_offset_type': defaultReminderOffsetType,
-      'calendar_use_category_colors': colorByCategory,
-      'show_planner_tooltips': showPlannerTooltips,
-      'drag_and_drop_on_mobile': dragAndDropOnMobile,
-      'remember_filter_state': rememberFilterState,
-      'calendar_event_limit': collapseBusyDays,
-      'at_risk_threshold': atRiskThreshold,
-      'on_track_tolerance': onTrackTolerance,
-      'show_week_numbers': showWeekNumbers,
-      'date_format': dateFormat,
-      'time_format': timeFormat,
-      'number_format': numberFormat,
-      'private_slug': privateSlug,
-    };
   }
 }

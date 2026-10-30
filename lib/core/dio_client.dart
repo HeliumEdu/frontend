@@ -24,6 +24,7 @@ import 'package:heliumapp/core/cache_service.dart';
 import 'package:heliumapp/core/system_proxy_io.dart'
     if (dart.library.js_interop) 'package:heliumapp/core/system_proxy_stub.dart';
 import 'package:heliumapp/core/retry_evaluator.dart';
+import 'package:heliumapp/core/jwt_utils.dart';
 import 'package:heliumapp/core/sentry_service.dart';
 import 'package:heliumapp/data/models/auth/request/refresh_token_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
@@ -384,6 +385,7 @@ class DioClient {
 
   Future<void> saveAccessToken(String accessToken) async {
     await _prefService.setSecure('access_token', accessToken);
+    await identifyUser(accessToken);
   }
 
   Future<void> saveRefreshToken(String refreshToken) async {
@@ -396,8 +398,20 @@ class DioClient {
   }
 
   Future<List<void>?> clearStorage() async {
+    SentryService().clearUser();
+    unawaited(AnalyticsService().setUserId(null));
     await _cacheService.clearAll();
     return _prefService.clear();
+  }
+
+  Future<void> identifyUser([String? accessToken]) async {
+    accessToken ??= await getAccessToken();
+    if (accessToken == null || accessToken.isEmpty) return;
+
+    final userId = JwtUtils.getUserId(accessToken)?.toString();
+    if (userId == null) return;
+    SentryService().setUser(userId);
+    unawaited(AnalyticsService().setUserId(userId));
   }
 
   Future<String?> getAccessToken() async {
@@ -467,6 +481,7 @@ class DioClient {
         SettingsPrefKey.weekStartsOn.key: p.getInt(SettingsPrefKey.weekStartsOn.key),
         SettingsPrefKey.whatsNewVersionSeen.key: p.getInt(SettingsPrefKey.whatsNewVersionSeen.key),
         SettingsPrefKey.showGettingStarted.key: p.getBool(SettingsPrefKey.showGettingStarted.key),
+        SettingsPrefKey.gettingStartedDue.key: p.getBool(SettingsPrefKey.gettingStartedDue.key),
         SettingsPrefKey.eventsColor.key: p.getString(SettingsPrefKey.eventsColor.key),
         SettingsPrefKey.resourceColor.key: p.getString(SettingsPrefKey.resourceColor.key),
         SettingsPrefKey.gradeColor.key: p.getString(SettingsPrefKey.gradeColor.key),
@@ -477,7 +492,7 @@ class DioClient {
         SettingsPrefKey.showPlannerTooltips.key: p.getBool(SettingsPrefKey.showPlannerTooltips.key),
         SettingsPrefKey.rememberFilterState.key: p.getBool(SettingsPrefKey.rememberFilterState.key),
         SettingsPrefKey.dragAndDropOnMobile.key: p.getBool(SettingsPrefKey.dragAndDropOnMobile.key),
-        SettingsPrefKey.isSetupComplete.key: p.getBool(SettingsPrefKey.isSetupComplete.key),
+        SettingsPrefKey.setupState.key: p.getInt(SettingsPrefKey.setupState.key),
         SettingsPrefKey.calendarEventLimit.key: p.getBool(SettingsPrefKey.calendarEventLimit.key),
         SettingsPrefKey.atRiskThreshold.key: p.getInt(SettingsPrefKey.atRiskThreshold.key),
         SettingsPrefKey.onTrackTolerance.key: p.getInt(SettingsPrefKey.onTrackTolerance.key),
@@ -546,9 +561,10 @@ class DioClient {
       ?p.setBool(SettingsPrefKey.showPlannerTooltips.key, settings.showPlannerTooltips),
       ?p.setInt(SettingsPrefKey.whatsNewVersionSeen.key, settings.whatsNewVersionSeen),
       ?p.setBool(SettingsPrefKey.showGettingStarted.key, settings.showGettingStarted),
+      ?p.setBool(SettingsPrefKey.gettingStartedDue.key, settings.gettingStartedDue),
       ?p.setBool(SettingsPrefKey.rememberFilterState.key, settings.rememberFilterState),
       ?p.setBool(SettingsPrefKey.dragAndDropOnMobile.key, settings.dragAndDropOnMobile),
-      ?p.setBool(SettingsPrefKey.isSetupComplete.key, settings.isSetupComplete),
+      ?p.setInt(SettingsPrefKey.setupState.key, settings.setupState.code),
       ?p.setInt(SettingsPrefKey.atRiskThreshold.key, settings.atRiskThreshold),
       ?p.setInt(SettingsPrefKey.onTrackTolerance.key, settings.onTrackTolerance),
       ?p.setBool(SettingsPrefKey.showWeekNumbers.key, settings.showWeekNumbers),
@@ -676,7 +692,6 @@ class DioClient {
 
     try {
       await clearStorage();
-      SentryService().clearUser();
       _notifyForcedLogout();
       final context = rootNavigatorKey.currentContext;
       if (context != null && context.mounted) {

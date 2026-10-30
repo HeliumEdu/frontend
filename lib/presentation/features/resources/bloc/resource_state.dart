@@ -3,6 +3,7 @@ import 'package:heliumapp/data/models/planner/note_model.dart';
 import 'package:heliumapp/data/models/planner/resource_group_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_state.dart';
+import 'package:heliumapp/domain/linked_note_saver.dart';
 
 abstract class ResourceState extends BaseState {
   ResourceState({required super.origin, super.message});
@@ -127,11 +128,15 @@ class ResourceCreated extends ResourceEntityState {
 
 class ResourceUpdated extends ResourceEntityState {
   final bool redirectToNotebook;
+  final int? linkedNoteId;
+  final LinkedNoteSave? linkedNoteSave;
 
   ResourceUpdated({
     required super.origin,
     required super.resource,
     this.redirectToNotebook = false,
+    this.linkedNoteId,
+    this.linkedNoteSave,
   });
 }
 
@@ -139,4 +144,21 @@ class ResourceDeleted extends ResourceState {
   final int id;
 
   ResourceDeleted({required super.origin, required this.id});
+}
+
+class ResourceGroupConflict extends ResourceState {
+  final ResourceGroupModel latest;
+
+  ResourceGroupConflict({required super.origin, required this.latest});
+}
+
+class ResourceConflict extends ResourceState {
+  final ResourceModel latest;
+  final LinkedNoteSave? linkedNoteSave;
+
+  ResourceConflict({
+    required super.origin,
+    required this.latest,
+    this.linkedNoteSave,
+  });
 }

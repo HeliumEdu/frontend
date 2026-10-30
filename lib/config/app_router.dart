@@ -10,11 +10,13 @@ import 'package:heliumapp/config/dirty_dialog_registry.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:heliumapp/presentation/core/views/landing_screen.dart';
 import 'package:heliumapp/presentation/core/views/mobile_web_screen.dart';
 import 'package:heliumapp/presentation/core/views/notification_screen.dart';
 import 'package:heliumapp/presentation/core/views/reload_scope.dart';
+import 'package:heliumapp/presentation/features/auth/views/connect_screen.dart';
 import 'package:heliumapp/presentation/features/auth/views/forgot_password_screen.dart';
 import 'package:heliumapp/presentation/features/auth/views/login_screen.dart';
 import 'package:heliumapp/presentation/features/auth/views/reset_password_screen.dart';
@@ -35,6 +37,7 @@ import 'package:heliumapp/presentation/features/settings/views/settings_screen.d
 import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
+import 'package:heliumapp/utils/url_helpers.dart';
 import 'package:logging/logging.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -79,6 +82,37 @@ void initializeRouter({String? initialLocation}) {
         path: AppRoute.registerScreen,
         redirect: (_, _) => AppRoute.signupScreen,
       ),
+      // External redirects
+      GoRoute(
+        path: AppRoute.statusRedirect,
+        pageBuilder: (context, state) => const MaterialPage(
+          child: _ExternalRedirect(destination: 'https://status.heliumedu.com'),
+        ),
+      ),
+      GoRoute(
+        path: AppRoute.supportRedirect,
+        pageBuilder: (context, state) => const MaterialPage(
+          child: _ExternalRedirect(destination: 'https://www.heliumedu.com/support/'),
+        ),
+      ),
+      GoRoute(
+        path: AppRoute.contactRedirect,
+        pageBuilder: (context, state) => const MaterialPage(
+          child: _ExternalRedirect(destination: 'https://www.heliumedu.com/contact'),
+        ),
+      ),
+      GoRoute(
+        path: AppRoute.docsRedirect,
+        pageBuilder: (context, state) => const MaterialPage(
+          child: _ExternalRedirect(destination: 'https://api.heliumedu.com/docs/'),
+        ),
+      ),
+      GoRoute(
+        path: AppRoute.apiRedirect,
+        pageBuilder: (context, state) => const MaterialPage(
+          child: _ExternalRedirect(destination: 'https://api.heliumedu.com'),
+        ),
+      ),
       GoRoute(
         path: AppRoute.forgotPasswordScreen,
         pageBuilder: (context, state) =>
@@ -99,8 +133,9 @@ void initializeRouter({String? initialLocation}) {
         pageBuilder: (context, state) {
           final email = state.uri.queryParameters['email'];
           final code = state.uri.queryParameters['code'];
+          final next = NextRoute.read(state.uri.queryParameters);
           return MaterialPage(
-            child: VerifyEmailScreen(email: email, code: code),
+            child: VerifyEmailScreen(email: email, code: code, next: next),
           );
         },
       ),
@@ -109,16 +144,26 @@ void initializeRouter({String? initialLocation}) {
         pageBuilder: (context, state) {
           final autoDetectTimeZone =
               state.uri.queryParameters['auto_detect_tz'] == 'true';
+          final next = NextRoute.read(state.uri.queryParameters);
           return MaterialPage(
-            child: SetupAccountScreen(autoDetectTimeZone: autoDetectTimeZone),
+            child: SetupAccountScreen(
+              autoDetectTimeZone: autoDetectTimeZone,
+              next: next,
+            ),
           );
         },
+      ),
+      GoRoute(
+        path: AppRoute.connectScreen,
+        pageBuilder: (context, state) => MaterialPage(
+          child: ConnectScreen(query: state.uri.query),
+        ),
       ),
       GoRoute(
         path: AppRoute.mobileWebScreen,
         pageBuilder: (context, state) {
           final nextRoute =
-              state.uri.queryParameters['next'] ?? AppRoute.landingScreen;
+              NextRoute.read(state.uri.queryParameters) ?? AppRoute.landingScreen;
           return MaterialPage(child: MobileWebScreen(nextRoute: nextRoute));
         },
       ),
@@ -476,7 +521,6 @@ Page<dynamic> _noteDialogPage(
   final linkEventId = int.tryParse(query[DeepLinkParam.linkEventId] ?? '');
   final linkResourceId =
       int.tryParse(query[DeepLinkParam.linkResourceId] ?? '');
-  final useCompact = Responsive.useCompactLayout(context);
   return responsiveDialogPage(
     context,
     state,
@@ -490,10 +534,7 @@ Page<dynamic> _noteDialogPage(
       linkEventId: linkEventId,
       linkResourceId: linkResourceId,
     ),
-    width: double.infinity,
-    insetPadding:
-        useCompact ? EdgeInsets.zero : const EdgeInsets.all(32),
-    alignment: Alignment.center,
+    fullScreen: true,
   );
 }
 
@@ -782,8 +823,7 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
 
   if (_shouldShowMobileWebPrompt(context, state)) {
     if (state.matchedLocation != AppRoute.mobileWebScreen) {
-      final encodedNext = Uri.encodeComponent(state.uri.toString());
-      return '${AppRoute.mobileWebScreen}?next=$encodedNext';
+      return NextRoute.carry(AppRoute.mobileWebScreen, state.uri.toString());
     }
     return null;
   }
@@ -805,6 +845,11 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
     AppRoute.resetPasswordScreen,
     AppRoute.verifyEmailScreen,
     AppRoute.mobileWebScreen,
+    AppRoute.statusRedirect,
+    AppRoute.supportRedirect,
+    AppRoute.contactRedirect,
+    AppRoute.docsRedirect,
+    AppRoute.apiRedirect,
   ];
 
   final matchedLocation = state.matchedLocation;
@@ -812,16 +857,14 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
   // If not logged in and trying to access protected route, redirect to login
   if (!isLoggedIn && !publicRoutes.contains(matchedLocation)) {
     // Pass intended destination as ?next param for redirect after login
-    final intendedUrl = state.uri.toString();
-    final encodedNext = Uri.encodeComponent(intendedUrl);
-    return '${AppRoute.signinScreen}?next=$encodedNext';
+    return NextRoute.carry(AppRoute.signinScreen, state.uri.toString());
   }
 
   // If logged in, check setup status for routing
   if (isLoggedIn) {
     // Runs on every navigation, and screens refresh settings once they mount,
     // so only reach for the network when the flag has never been stored.
-    if (PrefService().getBool(SettingsPrefKey.isSetupComplete.key) == null) {
+    if (PrefService().getInt(SettingsPrefKey.setupState.key) == null) {
       try {
         await DioClient().getSettings();
       } on DioException catch (e) {
@@ -838,11 +881,11 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
       }
     }
 
-    final isSetupComplete = PrefService().getBool(SettingsPrefKey.isSetupComplete.key);
+    final setupStateCode = PrefService().getInt(SettingsPrefKey.setupState.key);
 
     // Defensive fallback: if setup state is temporarily unavailable
     // (e.g. first load during API blip), avoid forcing a redirect.
-    if (isSetupComplete == null) {
+    if (setupStateCode == null) {
       _log.warning(
         'Setup completion flag unavailable during auth redirect '
         '(location=$matchedLocation), skipping setup-based redirect',
@@ -852,35 +895,37 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
       return null;
     }
 
+    final isSetupComplete = setupStateCode == SetupState.complete.code;
+
+    // A link opened before signing in or finishing setup still names where it
+    // meant to go. Path-only, so it cannot redirect off-origin.
+    final next = NextRoute.read(state.uri.queryParameters);
+    final followsNext =
+        next != null && !publicRoutes.contains(Uri.parse(next).path);
+
     // On public routes: redirect to setup or planner based on setup status
     // Exception: verify screen should always be accessible (for email change verification)
     if (publicRoutes.contains(matchedLocation) &&
         matchedLocation != AppRoute.verifyEmailScreen &&
         matchedLocation != AppRoute.resetPasswordScreen) {
-      if (!isSetupComplete) return AppRoute.setupAccountScreen;
+      if (!isSetupComplete) {
+        return followsNext
+            ? NextRoute.carry(AppRoute.setupAccountScreen, next)
+            : AppRoute.setupAccountScreen;
+      }
 
-      // A shared link opened while already signed in still names where it meant
-      // to go. Path-only, so it cannot redirect off-origin.
-      final next = state.uri.queryParameters['next'];
-      final nextUri = next == null ? null : Uri.tryParse(next);
-      final isSafe = nextUri != null &&
-          nextUri.scheme.isEmpty &&
-          nextUri.host.isEmpty &&
-          nextUri.path.startsWith('/') &&
-          !publicRoutes.contains(nextUri.path);
-
-      return isSafe ? next : AppRoute.plannerScreen;
+      return followsNext ? next : AppRoute.plannerScreen;
     }
 
     if (!isSetupComplete &&
         !publicRoutes.contains(matchedLocation) &&
         matchedLocation != AppRoute.setupAccountScreen) {
-      return AppRoute.setupAccountScreen;
+      return NextRoute.carry(AppRoute.setupAccountScreen, state.uri.toString());
     }
 
-    // On setup screen: redirect to planner if setup is complete
+    // On setup screen: move on if setup is complete
     if (matchedLocation == AppRoute.setupAccountScreen && isSetupComplete) {
-      return AppRoute.plannerScreen;
+      return followsNext ? next : AppRoute.plannerScreen;
     }
 
   }
@@ -891,6 +936,9 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
 bool _shouldShowMobileWebPrompt(BuildContext context, GoRouterState state) {
   if (!kIsWeb) return false;
 
+  // Connecting an app happens in the browser it started in, then returns there
+  if (_isConnectFlow(state)) return false;
+
   final hasBypassedPrompt =
       PrefService().getBool('mobile_web_continue') ?? false;
   if (hasBypassedPrompt) return false;
@@ -900,7 +948,35 @@ bool _shouldShowMobileWebPrompt(BuildContext context, GoRouterState state) {
       : Responsive.isIOSPlatform() || Responsive.isAndroidPlatform();
 }
 
+bool _isConnectFlow(GoRouterState state) {
+  if (state.matchedLocation == AppRoute.connectScreen) return true;
+  final next = NextRoute.read(state.uri.queryParameters);
+  return next != null && Uri.parse(next).path == AppRoute.connectScreen;
+}
+
 /// Widget that redirects to a fallback route when arguments are missing
+class _ExternalRedirect extends StatefulWidget {
+  final String destination;
+
+  const _ExternalRedirect({required this.destination});
+
+  @override
+  State<_ExternalRedirect> createState() => _ExternalRedirectState();
+}
+
+class _ExternalRedirectState extends State<_ExternalRedirect> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(UrlHelpers.launchWebUrl(widget.destination, sameTabOnWeb: true));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(body: SizedBox.shrink());
+}
+
 class _RouteRedirect extends StatelessWidget {
   final String redirectTo;
 

@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_theme.dart';
@@ -13,9 +13,11 @@ import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
+import 'package:heliumapp/presentation/ui/dialogs/conflict_resolving_dialog.dart';
 import 'package:heliumapp/presentation/ui/components/color_selector.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 
 class _ExternalCalendarProvidedWidget extends StatefulWidget {
   final bool isEdit;
@@ -32,7 +34,8 @@ class _ExternalCalendarProvidedWidget extends StatefulWidget {
 }
 
 class _ExternalCalendarWidgetState
-    extends BaseDialogState<_ExternalCalendarProvidedWidget> {
+    extends BaseDialogState<_ExternalCalendarProvidedWidget>
+    with ConflictResolvingDialog<_ExternalCalendarProvidedWidget, ExternalCalendarModel> {
   final ExternalCalendarFormController _formController =
       ExternalCalendarFormController();
 
@@ -47,16 +50,35 @@ class _ExternalCalendarWidgetState
     super.initState();
 
     if (widget.isEdit) {
-      _formController.titleController.text = widget.externalCalendar!.title;
-      _formController.urlController.text = widget.externalCalendar!.url.toString();
-      _formController.selectedColor = widget.externalCalendar!.color;
-      _formController.shownOnCalendar =
-          widget.externalCalendar!.shownOnCalendar!;
+      _populateInitialStateData(widget.externalCalendar!);
+      isLoading = true;
+      context.read<ExternalCalendarBloc>().add(
+        FetchExternalCalendarsEvent(
+          origin: EventOrigin.dialog,
+          forceRefresh: true,
+          passive: true,
+        ),
+      );
     } else {
-      _formController.markChanged();
+      _formController.markChanged(userInitiated: false);
       _formController.selectedColor = HeliumColors.getRandomColor();
       _formController.shownOnCalendar = true;
     }
+  }
+
+  void _populateInitialStateData(ExternalCalendarModel externalCalendar) {
+    _formController.titleController.text = externalCalendar.title;
+    _formController.urlController.text = externalCalendar.url.toString();
+    _formController.selectedColor = externalCalendar.color;
+    _formController.shownOnCalendar = externalCalendar.shownOnCalendar!;
+    trackVersion(externalCalendar);
+  }
+
+  @override
+  void applyLatest(ExternalCalendarModel latest) {
+    _populateInitialStateData(latest);
+    _formController.isChanged = false;
+    _formController.isUserDirty = false;
   }
 
   @override
@@ -74,7 +96,25 @@ class _ExternalCalendarWidgetState
           if (state is ExternalCalendarsError) {
             setState(() {
               errorMessage = state.message;
+              isLoading = false;
             });
+          } else if (state is ExternalCalendarsFetched &&
+              state.origin == EventOrigin.dialog &&
+              isLoading) {
+            final externalCalendar = state.externalCalendars.firstWhereOrNull(
+              (c) => c.id == widget.externalCalendar!.id,
+            );
+            setState(() {
+              if (externalCalendar == null) {
+                errorMessage = 'External calendar not found.';
+              }
+              _populateInitialStateData(
+                externalCalendar ?? widget.externalCalendar!,
+              );
+              isLoading = false;
+            });
+          } else if (state is ExternalCalendarConflict) {
+            resolveDialogConflict(state.latest);
           } else if (state is ExternalCalendarCreated ||
               state is ExternalCalendarUpdated) {
             Navigator.pop(context);
@@ -97,7 +137,7 @@ class _ExternalCalendarWidgetState
       children: [
         LabelAndTextFormField(
           label: 'Name',
-          autofocus: kIsWeb || !widget.isEdit,
+          autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
           controller: _formController.titleController,
           validator: BasicFormController.validateRequiredField,
           onChanged: (_) => _formController.markChanged(),
@@ -175,6 +215,7 @@ class _ExternalCalendarWidgetState
             origin: EventOrigin.dialog,
             id: widget.externalCalendar!.id,
             request: request,
+            version: versionToSend,
           ),
         );
       } else {

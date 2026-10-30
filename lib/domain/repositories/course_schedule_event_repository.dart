@@ -8,7 +8,6 @@ abstract class CourseScheduleRepository {
     required List<CourseModel> courses,
     required DateTime from,
     required DateTime to,
-    String? search,
   });
 
   Future<bool> hasCourseSchedules({
@@ -37,8 +36,9 @@ abstract class CourseScheduleRepository {
     int groupId,
     int courseId,
     int scheduleId,
-    CourseScheduleRequestModel request,
-  );
+    CourseScheduleRequestModel request, {
+    String? version,
+  });
 
   Future<List<CourseScheduleModel>> getCourseSchedulesForCourse(
     int groupId,

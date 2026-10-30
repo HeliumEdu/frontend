@@ -14,8 +14,13 @@ class ResetResourcesEvent extends ResourceEvent {
 
 class FetchResourcesScreenDataEvent extends ResourceEvent {
   final bool forceRefresh;
+  final bool passive;
 
-  FetchResourcesScreenDataEvent({required super.origin, this.forceRefresh = false});
+  FetchResourcesScreenDataEvent({
+    required super.origin,
+    this.forceRefresh = false,
+    this.passive = false,
+  });
 }
 
 class FetchResourceScreenDataEvent extends ResourceEvent {
@@ -25,11 +30,13 @@ class FetchResourceScreenDataEvent extends ResourceEvent {
   /// has a resolved group.
   final int? resourceGroupId;
   final int? resourceId;
+  final bool forceRefresh;
 
   FetchResourceScreenDataEvent({
     required super.origin,
     this.resourceGroupId,
     this.resourceId,
+    this.forceRefresh = false,
   });
 }
 
@@ -42,11 +49,13 @@ class CreateResourceGroupEvent extends ResourceEvent {
 class UpdateResourceGroupEvent extends ResourceEvent {
   final int resourceGroupId;
   final ResourceGroupRequestModel request;
+  final String? version;
 
   UpdateResourceGroupEvent({
     required super.origin,
     required this.resourceGroupId,
     required this.request,
+    this.version,
   });
 }
 
@@ -76,14 +85,24 @@ class UpdateResourceEvent extends ResourceEvent {
   final int resourceGroupId;
   final int resourceId;
   final ResourceRequestModel request;
+  final int? linkedNoteId;
+  final Map<String, dynamic>? noteContent;
   final bool redirectToNotebook;
+  final String? version;
+  final String? linkedNoteVersion;
+  final bool noteEdited;
 
   UpdateResourceEvent({
     required super.origin,
     required this.resourceGroupId,
     required this.resourceId,
     required this.request,
+    this.linkedNoteId,
+    this.noteContent,
     this.redirectToNotebook = false,
+    this.version,
+    this.linkedNoteVersion,
+    this.noteEdited = true,
   });
 }
 

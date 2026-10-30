@@ -14,10 +14,13 @@ import 'package:heliumapp/presentation/features/notebook/bloc/note_state.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_bloc.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_event.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_state.dart';
+import 'package:heliumapp/data/models/planner/resource_model.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
+import 'package:heliumapp/domain/linked_note_saver.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/flow/multi_step_container.dart';
 import 'package:heliumapp/presentation/features/resources/widgets/resource_details.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
+import 'package:heliumapp/presentation/ui/feedback/conflict_dialog.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/utils/deep_link_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
@@ -222,6 +225,7 @@ class _ResourceAddScreenState
         label: 'Delete',
         button: true,
         child: HeliumIconButton(
+          enabled: !isSubmitting,
           onPressed: () => _detailsKey.currentState?.onDelete(),
           icon: Icons.delete_outline,
           color: context.colorScheme.error,
@@ -250,6 +254,23 @@ class _ResourceAddScreenState
     };
   }
 
+  void _resolveConflict({
+    ResourceModel? savedResource,
+    LinkedNoteSave? linkedNoteSave,
+  }) {
+    _detailsKey.currentState?.resetSubmitting();
+    setState(() => isSubmitting = false);
+    _detailsKey.currentState?.applyConflict(
+      savedResource: savedResource,
+      linkedNoteSave: linkedNoteSave,
+    );
+    resolveFormConflict(
+      context,
+      _detailsKey.currentState,
+      canKeepEditing: linkedNoteSave?.isConflict ?? false,
+    );
+  }
+
   @override
   List<BlocListener<dynamic, dynamic>> buildListeners(BuildContext context) {
     return [
@@ -275,6 +296,16 @@ class _ResourceAddScreenState
             }
             _detailsKey.currentState?.resetSubmitting();
             setState(() { isLoading = false; isSubmitting = false; });
+          } else if (state is ResourceConflict &&
+              state.origin == EventOrigin.subScreen) {
+            _resolveConflict(linkedNoteSave: state.linkedNoteSave);
+          } else if (state is ResourceUpdated &&
+              state.origin == EventOrigin.subScreen &&
+              (state.linkedNoteSave?.isConflict ?? false)) {
+            _resolveConflict(
+              savedResource: state.resource,
+              linkedNoteSave: state.linkedNoteSave,
+            );
           } else if (state is ResourcesScreenDataFetched &&
               _currentResourceGroupId == null &&
               _currentResourceId != null) {
@@ -347,19 +378,13 @@ class _ResourceAddScreenState
               _detailsKey.currentState?.resetSubmitting();
               setState(() => isSubmitting = false);
 
-              final linkedNoteId = _detailsKey.currentState?.linkedNoteId;
-              final noteContent = _detailsKey.currentState?.noteContent;
-
-              if (linkedNoteId != null && noteContent != null) {
-                // Existing note being updated; ID is already known
+              final linkedNoteId = state.linkedNoteId;
+              if (linkedNoteId != null) {
                 DirtyDialogRegistry.releaseActive();
                 navigateAndClearStack(
                   context,
                   '${AppRoute.notebookScreen}/$linkedNoteId',
                 );
-              } else if (linkedNoteId == null && noteContent != null) {
-                // New note being created by NoteBloc; wait for NoteCreated
-                _pendingRedirectToNotebook = true;
               } else {
                 // No note content; navigate to the new-note dialog with the
                 // resource link riding via extra so it isn't in the URL.

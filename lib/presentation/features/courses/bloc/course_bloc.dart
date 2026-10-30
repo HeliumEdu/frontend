@@ -4,6 +4,7 @@ import 'package:heliumapp/data/models/planner/attachment_model.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
+import 'package:heliumapp/data/models/planner/course_schedule_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_request_model.dart';
 import 'package:heliumapp/data/models/planner/reminder_model.dart';
 import 'package:heliumapp/domain/repositories/attachment_repository.dart';
@@ -38,6 +39,8 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
     on<UpdateCourseEvent>(_onUpdateCourse);
     on<DeleteCourseEvent>(_onDeleteCourse);
     on<UpdateCourseScheduleEvent>(_onUpdateCourseSchedule);
+    on<UpdateCourseGroupExceptionsEvent>(_onUpdateCourseGroupExceptions);
+    on<UpdateCourseExceptionsEvent>(_onUpdateCourseExceptions);
     on<FetchHasCourseSchedulesEvent>(_onFetchHasCourseSchedules);
     on<FetchCourseSchedulesEvent>(_onFetchCourseSchedules);
     on<CreateCourseScheduleEvent>(_onCreateCourseSchedule);
@@ -51,7 +54,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
     FetchCoursesScreenDataEvent event,
     Emitter<CourseState> emit,
   ) async {
-    emit(CoursesLoading(origin: event.origin));
+    if (!event.passive) emit(CoursesLoading(origin: event.origin));
     try {
       final results = await Future.wait([
         courseRepository.getCourseGroups(forceRefresh: event.forceRefresh),
@@ -98,7 +101,11 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       final results = await Future.wait([
         courseRepository.getCourseGroup(event.courseGroupId),
         if (event.courseId != null)
-          courseRepository.getCourse(event.courseGroupId, event.courseId!),
+          courseRepository.getCourse(
+            event.courseGroupId,
+            event.courseId!,
+            forceRefresh: event.forceRefresh,
+          ),
       ]);
       final courseGroup = results[0] as CourseGroupModel;
       final CourseModel? course =
@@ -165,7 +172,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
     FetchCourseSchedulesEvent event,
     Emitter<CourseState> emit,
   ) async {
-    emit(CoursesLoading(origin: event.origin));
+    if (!event.passive) emit(CoursesLoading(origin: event.origin));
     try {
       final schedules = await courseScheduleRepository
           .getCourseSchedulesForCourse(
@@ -265,8 +272,14 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       final courseGroup = await courseRepository.updateCourseGroup(
         event.courseGroupId,
         event.request,
+        version: event.version,
       );
       emit(CourseGroupUpdated(origin: event.origin, courseGroup: courseGroup));
+    } on ConflictException catch (e) {
+      emit(CourseGroupConflict(
+        origin: event.origin,
+        latest: CourseGroupModel.fromJson(e.latest),
+      ));
     } on HeliumException catch (e) {
       emit(CoursesError(origin: event.origin, message: e.message));
     } catch (e) {
@@ -342,6 +355,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
         event.courseGroupId,
         event.courseId,
         event.request,
+        version: event.version,
       );
       emit(
         CourseUpdated(
@@ -350,6 +364,11 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
           advanceNavOnSuccess: event.advanceNavOnSuccess,
         ),
       );
+    } on ConflictException catch (e) {
+      emit(CourseConflict(
+        origin: event.origin,
+        latest: CourseModel.fromJson(e.latest),
+      ));
     } on HeliumException catch (e) {
       emit(CoursesError(origin: event.origin, message: e.message));
     } catch (e) {
@@ -395,6 +414,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
         event.courseId,
         event.scheduleId,
         event.request,
+        version: event.version,
       );
       emit(
         CourseScheduleUpdated(
@@ -403,8 +423,61 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
           advanceNavOnSuccess: event.advanceNavOnSuccess,
         ),
       );
+    } on ConflictException catch (e) {
+      emit(CourseScheduleConflict(
+        origin: event.origin,
+        latest: CourseScheduleModel.fromJson(e.latest),
+      ));
     } on HeliumException catch (e) {
       emit(CoursesError(origin: event.origin, message: e.message));
+    } catch (e) {
+      emit(
+        CoursesError(
+          origin: event.origin,
+          message: HeliumException.unexpectedError,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onUpdateCourseGroupExceptions(
+    UpdateCourseGroupExceptionsEvent event,
+    Emitter<CourseState> emit,
+  ) async {
+    try {
+      final courseGroup = await courseRepository.updateCourseGroupExceptions(
+        event.courseGroupId,
+        event.exceptions,
+      );
+      emit(CourseGroupExceptionsUpdated(
+        origin: event.origin,
+        courseGroup: courseGroup,
+      ));
+    } on HeliumException catch (e) {
+      emit(CoursesError(origin: event.origin, message: e.displayMessage));
+    } catch (e) {
+      emit(
+        CoursesError(
+          origin: event.origin,
+          message: HeliumException.unexpectedError,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onUpdateCourseExceptions(
+    UpdateCourseExceptionsEvent event,
+    Emitter<CourseState> emit,
+  ) async {
+    try {
+      final course = await courseRepository.updateCourseExceptions(
+        event.courseGroupId,
+        event.courseId,
+        event.exceptions,
+      );
+      emit(CourseExceptionsUpdated(origin: event.origin, course: course));
+    } on HeliumException catch (e) {
+      emit(CoursesError(origin: event.origin, message: e.displayMessage));
     } catch (e) {
       emit(
         CoursesError(

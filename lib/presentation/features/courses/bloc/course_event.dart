@@ -15,18 +15,25 @@ class ResetCoursesEvent extends CourseEvent {
 
 class FetchCoursesScreenDataEvent extends CourseEvent {
   final bool forceRefresh;
+  final bool passive;
 
-  FetchCoursesScreenDataEvent({required super.origin, this.forceRefresh = false});
+  FetchCoursesScreenDataEvent({
+    required super.origin,
+    this.forceRefresh = false,
+    this.passive = false,
+  });
 }
 
 class FetchCourseScreenDataEvent extends CourseEvent {
   final int courseGroupId;
   final int? courseId;
+  final bool forceRefresh;
 
   FetchCourseScreenDataEvent({
     required super.origin,
     required this.courseGroupId,
     required this.courseId,
+    this.forceRefresh = false,
   });
 }
 
@@ -39,11 +46,13 @@ class CreateCourseGroupEvent extends CourseEvent {
 class UpdateCourseGroupEvent extends CourseEvent {
   final int courseGroupId;
   final CourseGroupRequestModel request;
+  final String? version;
 
   UpdateCourseGroupEvent({
     required super.origin,
     required this.courseGroupId,
     required this.request,
+    this.version,
   });
 }
 
@@ -71,6 +80,7 @@ class UpdateCourseEvent extends CourseEvent {
   final int courseId;
   final CourseRequestModel request;
   final bool advanceNavOnSuccess;
+  final String? version;
 
   UpdateCourseEvent({
     required super.origin,
@@ -78,6 +88,7 @@ class UpdateCourseEvent extends CourseEvent {
     required this.courseId,
     required this.request,
     this.advanceNavOnSuccess = false,
+    this.version,
   });
 }
 
@@ -98,6 +109,7 @@ class UpdateCourseScheduleEvent extends CourseEvent {
   final int scheduleId;
   final CourseScheduleRequestModel request;
   final bool advanceNavOnSuccess;
+  final String? version;
 
   UpdateCourseScheduleEvent({
     required super.origin,
@@ -106,6 +118,7 @@ class UpdateCourseScheduleEvent extends CourseEvent {
     required this.scheduleId,
     required this.request,
     this.advanceNavOnSuccess = false,
+    this.version,
   });
 }
 
@@ -122,12 +135,14 @@ class FetchCourseSchedulesEvent extends CourseEvent {
   final int courseGroupId;
   final int courseId;
   final bool forceRefresh;
+  final bool passive;
 
   FetchCourseSchedulesEvent({
     required super.origin,
     required this.courseGroupId,
     required this.courseId,
     this.forceRefresh = false,
+    this.passive = false,
   });
 }
 
@@ -154,5 +169,29 @@ class DeleteCourseScheduleEvent extends CourseEvent {
     required this.courseGroupId,
     required this.courseId,
     required this.scheduleId,
+  });
+}
+
+class UpdateCourseGroupExceptionsEvent extends CourseEvent {
+  final int courseGroupId;
+  final List<DateTime> exceptions;
+
+  UpdateCourseGroupExceptionsEvent({
+    required super.origin,
+    required this.courseGroupId,
+    required this.exceptions,
+  });
+}
+
+class UpdateCourseExceptionsEvent extends CourseEvent {
+  final int courseGroupId;
+  final int courseId;
+  final List<DateTime> exceptions;
+
+  UpdateCourseExceptionsEvent({
+    required super.origin,
+    required this.courseGroupId,
+    required this.courseId,
+    required this.exceptions,
   });
 }

@@ -2,17 +2,17 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:heliumapp/core/helium_exception.dart';
-import 'package:heliumapp/core/notification_count_service.dart';
 import 'package:heliumapp/data/models/id_or_entity.dart';
-import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/course_schedule_model.dart';
-import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
 import 'package:heliumapp/data/models/planner/note_model.dart';
+import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
+import 'package:heliumapp/data/models/planner/request/note_request_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
+import 'package:heliumapp/domain/linked_note_saver.dart';
 import 'package:heliumapp/domain/repositories/category_repository.dart';
 import 'package:heliumapp/domain/repositories/course_repository.dart';
 import 'package:heliumapp/domain/repositories/course_schedule_event_repository.dart';
@@ -20,7 +20,6 @@ import 'package:heliumapp/domain/repositories/event_repository.dart';
 import 'package:heliumapp/domain/repositories/homework_repository.dart';
 import 'package:heliumapp/domain/repositories/note_repository.dart';
 import 'package:heliumapp/domain/repositories/resource_repository.dart';
-import 'package:heliumapp/data/models/planner/request/note_request_model.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_event.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_state.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
@@ -33,6 +32,10 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
   final CategoryRepository categoryRepository;
   final ResourceRepository resourceRepository;
   final NoteRepository noteRepository;
+  final LinkedNoteSaver _linkedNoteSaver;
+
+  final Set<int> _deletingEventIds = {};
+  final Set<int> _deletingHomeworkIds = {};
 
   PlannerItemBloc({
     required this.eventRepository,
@@ -42,7 +45,8 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
     required this.courseScheduleRepository,
     required this.resourceRepository,
     required this.noteRepository,
-  }) : super(PlannerItemInitial(origin: EventOrigin.bloc)) {
+  }) : _linkedNoteSaver = LinkedNoteSaver(noteRepository),
+       super(PlannerItemInitial(origin: EventOrigin.bloc)) {
     on<FetchPlannerItemScreenDataEvent>(_onFetchPlannerItemScreenDataEvent);
     on<CreateEventEvent>(_onCreateEvent);
     on<CloneEventEvent>(_onCloneEvent);
@@ -75,8 +79,15 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
 
       if (event.eventId != null) {
         final results = await Future.wait([
-          eventRepository.getEvent(id: event.eventId!),
-          noteRepository.getNotes(eventId: event.eventId, includeContent: true),
+          eventRepository.getEvent(
+            id: event.eventId!,
+            forceRefresh: event.forceRefresh,
+          ),
+          noteRepository.getNotes(
+            eventId: event.eventId,
+            includeContent: true,
+            forceRefresh: event.forceRefresh,
+          ),
         ]);
         plannerItem = results[0] as PlannerItemBaseModel;
         final notes = results[1] as List<NoteModel>;
@@ -89,7 +100,10 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
       } else {
         final results = await Future.wait([
           event.homeworkId != null
-              ? homeworkRepository.getHomework(id: event.homeworkId!)
+              ? homeworkRepository.getHomework(
+                  id: event.homeworkId!,
+                  forceRefresh: event.forceRefresh,
+                )
               : Future.value(null),
           courseRepository.getCourseGroups(shownOnCalendar: true),
           courseRepository.getCourses(shownOnCalendar: true),
@@ -97,7 +111,11 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
           categoryRepository.getCategories(shownOnCalendar: true),
           resourceRepository.getResources(shownOnCalendar: true),
           event.homeworkId != null
-              ? noteRepository.getNotes(homeworkId: event.homeworkId, includeContent: true)
+              ? noteRepository.getNotes(
+                  homeworkId: event.homeworkId,
+                  includeContent: true,
+                  forceRefresh: event.forceRefresh,
+                )
               : Future.value(<NoteModel>[]),
         ]);
         plannerItem = results[0] as PlannerItemBaseModel?;
@@ -239,32 +257,29 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
   ) async {
     emit(PlannerItemsLoading(origin: event.origin));
     try {
-      // Update entity and note in parallel
-      final futures = <Future<dynamic>>[
-        eventRepository.updateEvent(eventId: event.id, request: event.request),
-      ];
-
-      int? linkedNoteId = event.linkedNoteId;
-      if (event.linkedNoteId != null) {
-        // Empty content triggers note deletion on backend
-        final contentToSend = event.noteContent ?? <String, dynamic>{};
-        futures.add(noteRepository.updateNote(
-          noteId: event.linkedNoteId!,
-          request: NoteRequestModel(content: contentToSend),
+      final saved = await LinkedNoteSaver.saveWithEntity(
+        eventRepository.updateEvent(
+          eventId: event.id,
+          request: event.request,
+          version: event.version,
+        ),
+        _linkedNoteSaver.save(
+          linkedNoteId: event.linkedNoteId,
+          linkedNoteVersion: event.linkedNoteVersion,
+          noteEdited: event.noteEdited,
+          noteContent: event.noteContent,
+          eventId: event.id,
+        ),
+      );
+      if (saved.entityConflict != null) {
+        emit(PlannerItemConflict(
+          origin: event.origin,
+          linkedNoteSave: saved.note,
         ));
-        if (event.noteContent == null) linkedNoteId = null;
-      } else if (event.noteContent != null) {
-        futures.add(noteRepository.createNote(
-          request: NoteRequestModel(content: event.noteContent, eventId: event.id),
-        ));
+        return;
       }
-
-      final results = await Future.wait(futures);
-      final rawEntity = results[0] as EventModel;
-
-      if (event.linkedNoteId == null && results.length > 1) {
-        linkedNoteId = (results[1] as NoteModel).id;
-      }
+      final rawEntity = saved.entity!;
+      final linkedNoteId = saved.note!.noteId;
 
       final entity = rawEntity.copyWith(
         notes: _reconcileNotes(
@@ -283,6 +298,7 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
           advanceNavOnSuccess: event.advanceNavOnSuccess,
           redirectToNotebook: event.redirectToNotebook,
           linkedNoteId: linkedNoteId,
+          linkedNoteSave: saved.note,
         ),
       );
     } on HeliumException catch (e) {
@@ -297,25 +313,16 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
     }
   }
 
-  /// A delete cascades its reminders away server-side without pushing anything,
-  /// so the bell has to be told. Cannot throw: the delete already succeeded.
-  void _refreshNotificationCount() {
-    unawaited(() async {
-      try {
-        await NotificationCountService().refresh();
-      } catch (_) {}
-    }());
-  }
-
   Future<void> _onDeleteEvent(
     DeleteEventEvent event,
     Emitter<PlannerItemState> emit,
   ) async {
+    if (!_deletingEventIds.add(event.id)) return;
+
     emit(PlannerItemsLoading(origin: event.origin));
     try {
       await eventRepository.deleteEvent(eventId: event.id);
       emit(EventDeleted(origin: event.origin, id: event.id));
-      _refreshNotificationCount();
     } on HeliumException catch (e) {
       emit(PlannerItemsError(origin: event.origin, message: e.message));
     } catch (e) {
@@ -325,6 +332,8 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
           message: HeliumException.unexpectedError,
         ),
       );
+    } finally {
+      _deletingEventIds.remove(event.id);
     }
   }
 
@@ -435,37 +444,31 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
   ) async {
     emit(PlannerItemsLoading(origin: event.origin));
     try {
-      // Update entity and note in parallel
-      final futures = <Future<dynamic>>[
+      final saved = await LinkedNoteSaver.saveWithEntity(
         homeworkRepository.updateHomework(
           groupId: event.courseGroupId,
           courseId: event.courseId,
           homeworkId: event.homeworkId,
           request: event.request,
+          version: event.version,
         ),
-      ];
-
-      int? linkedNoteId = event.linkedNoteId;
-      if (event.linkedNoteId != null) {
-        // Empty content triggers note deletion on backend
-        final contentToSend = event.noteContent ?? <String, dynamic>{};
-        futures.add(noteRepository.updateNote(
-          noteId: event.linkedNoteId!,
-          request: NoteRequestModel(content: contentToSend),
+        _linkedNoteSaver.save(
+          linkedNoteId: event.linkedNoteId,
+          linkedNoteVersion: event.linkedNoteVersion,
+          noteEdited: event.noteEdited,
+          noteContent: event.noteContent,
+          homeworkId: event.homeworkId,
+        ),
+      );
+      if (saved.entityConflict != null) {
+        emit(PlannerItemConflict(
+          origin: event.origin,
+          linkedNoteSave: saved.note,
         ));
-        if (event.noteContent == null) linkedNoteId = null;
-      } else if (event.noteContent != null) {
-        futures.add(noteRepository.createNote(
-          request: NoteRequestModel(content: event.noteContent, homeworkId: event.homeworkId),
-        ));
+        return;
       }
-
-      final results = await Future.wait(futures);
-      final rawHomework = results[0] as HomeworkModel;
-
-      if (event.linkedNoteId == null && results.length > 1) {
-        linkedNoteId = (results[1] as NoteModel).id;
-      }
+      final rawHomework = saved.entity!;
+      final linkedNoteId = saved.note!.noteId;
 
       final homework = rawHomework.copyWith(
         notes: _reconcileNotes(
@@ -484,6 +487,8 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
           advanceNavOnSuccess: event.advanceNavOnSuccess,
           redirectToNotebook: event.redirectToNotebook,
           linkedNoteId: linkedNoteId,
+          linkedNoteSave: saved.note,
+          previousHomework: event.previousHomework,
         ),
       );
     } on HeliumException catch (e) {
@@ -502,6 +507,8 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
     DeleteHomeworkEvent event,
     Emitter<PlannerItemState> emit,
   ) async {
+    if (!_deletingHomeworkIds.add(event.homeworkId)) return;
+
     emit(PlannerItemsLoading(origin: event.origin));
     try {
       await homeworkRepository.deleteHomework(
@@ -510,7 +517,6 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
         homeworkId: event.homeworkId,
       );
       emit(HomeworkDeleted(origin: event.origin, id: event.homeworkId));
-      _refreshNotificationCount();
     } on HeliumException catch (e) {
       emit(PlannerItemsError(origin: event.origin, message: e.message));
     } catch (e) {
@@ -520,6 +526,8 @@ class PlannerItemBloc extends Bloc<PlannerItemEvent, PlannerItemState> {
           message: HeliumException.unexpectedError,
         ),
       );
+    } finally {
+      _deletingHomeworkIds.remove(event.homeworkId);
     }
   }
 

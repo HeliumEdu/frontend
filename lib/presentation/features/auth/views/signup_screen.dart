@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/pref_service.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
@@ -25,6 +26,7 @@ import 'package:heliumapp/presentation/ui/components/searchable_dropdown.dart';
 import 'package:heliumapp/utils/app_assets.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/time_zone_constants.dart';
 import 'package:sign_in_button/sign_in_button.dart';
@@ -50,6 +52,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
   bool get isAuthenticatedScreen => false;
 
   final SignupFormController _formController = SignupFormController();
+  String? _nextRoute;
   bool _isOAuthLoading = false;
 
   late final TapGestureRecognizer _termsRecognizer;
@@ -58,6 +61,14 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
   @override
   void initState() {
     super.initState();
+
+    // Defer until after initState so GoRouterState is available; it requires an
+    // attached BuildContext
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+
+      _nextRoute = NextRoute.read(GoRouterState.of(context).uri.queryParameters);
+    });
 
     _termsRecognizer = TapGestureRecognizer()
       ..onTap = () => UrlHelpers.launchWebUrl(AppConstants.termsUrl);
@@ -97,20 +108,26 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
             // Check if account setup is complete. Default to false for OAuth
             // (new users won't have the pref yet, and the setup screen handles
             // the already-complete case by redirecting immediately).
-            final isSetupComplete =
-                PrefService().getBool(SettingsPrefKey.isSetupComplete.key) ??
-                !wasOAuthFlow;
+            final setupStateCode =
+                PrefService().getInt(SettingsPrefKey.setupState.key);
+            final isSetupComplete = setupStateCode == null
+                ? !wasOAuthFlow
+                : setupStateCode == SetupState.complete.code;
 
             if (!isSetupComplete) {
               if (wasOAuthFlow) {
-                context.replace(
+                context.replace(NextRoute.carry(
                   '${AppRoute.setupAccountScreen}?auto_detect_tz=true',
-                );
+                  _nextRoute,
+                ));
               } else {
-                context.replace(AppRoute.setupAccountScreen);
+                context.replace(
+                  NextRoute.carry(AppRoute.setupAccountScreen, _nextRoute),
+                );
               }
             } else {
-              context.replace(AppRoute.plannerScreen);
+              // Redirect to intended destination or default to planner
+              context.replace(_nextRoute ?? AppRoute.plannerScreen);
             }
           } else if (state is AuthRegistered) {
             TextInput.finishAutofillContext();
@@ -132,9 +149,10 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
             }
 
             if (!context.mounted) return;
-            context.go(
+            context.go(NextRoute.carry(
               '${AppRoute.verifyEmailScreen}?email=${Uri.encodeComponent(email)}',
-            );
+              _nextRoute,
+            ));
           } else if (state is AuthError) {
             showSnackBar(
               context,
@@ -269,7 +287,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
             LabelAndTextFormField(
               key: const Key(CredentialsFormController.emailField),
               hintText: 'Email',
-              autofocus: kIsWeb,
+              autofocus: PlatformBehavior.autofocusesOnOpen,
               prefixIcon: Icons.email_outlined,
               controller: _formController.emailController,
               validator: BasicFormController.validateRequiredEmail,
@@ -340,7 +358,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
               children: [
                 TextButton(
                   onPressed: () {
-                    context.go(AppRoute.signinScreen);
+                    context.go(NextRoute.carry(AppRoute.signinScreen, _nextRoute));
                   },
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -375,7 +393,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
               text: TextSpan(
                 text: "By signing up, you agree to Helium's ",
                 style: AppStyles.formText(context).copyWith(
-                  color: context.colorScheme.onSurface.withValues(alpha: 0.6),
+                  color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
                 ),
                 children: [
                   TextSpan(

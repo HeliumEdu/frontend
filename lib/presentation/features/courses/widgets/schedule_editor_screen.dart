@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_theme.dart';
@@ -16,12 +17,13 @@ import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.d
 import 'package:heliumapp/presentation/ui/components/helium_picker_field.dart';
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
 import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
-import 'package:heliumapp/presentation/ui/feedback/discard_changes_scope.dart';
+import 'package:heliumapp/presentation/ui/dialogs/conflict_resolving_dialog.dart';
+import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
-import 'package:heliumapp/presentation/ui/layout/page_header.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/schedule_week_resolver.dart';
 import 'package:heliumapp/utils/url_helpers.dart';
@@ -77,7 +79,8 @@ class ScheduleEditorScreen extends StatefulWidget {
   State<ScheduleEditorScreen> createState() => _ScheduleEditorScreenState();
 }
 
-class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
+class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen>
+    with ConflictResolvingDialog<ScheduleEditorScreen, CourseScheduleModel> {
   final BasicFormController _formController = BasicFormController();
 
   bool _variesByDay = false;
@@ -104,6 +107,7 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
   final Map<int, TimeOfDay> _cycleStartTimes = {};
   final Map<int, TimeOfDay> _cycleEndTimes = {};
 
+
   int get _effectiveCycleLength {
     if (ScheduleTemplate.isDayCyclePreset(_template)) {
       return ScheduleTemplate.presetCycleLength[_template]!;
@@ -125,23 +129,28 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
   @override
   BasicFormController get formController => _formController;
 
-  Future<void> _handleClose() async {
-    if (!_formController.isUserDirty) {
-      Navigator.of(context).pop();
-      return;
-    }
-    final shouldDiscard = await confirmDiscardChanges(context);
-    if (shouldDiscard && mounted) {
-      Navigator.of(context).pop();
-    }
-  }
-
   @override
   void initState() {
     super.initState();
-    final schedule = widget.schedule;
+    if (!widget.isEdit) {
+      _loadSchedule(null);
+      return;
+    }
+    isLoading = true;
+    context.read<CourseBloc>().add(
+      FetchCourseSchedulesEvent(
+        origin: EventOrigin.dialog,
+        courseGroupId: widget.courseGroupId,
+        courseId: widget.courseId,
+        forceRefresh: true,
+        passive: true,
+      ),
+    );
+  }
+
+  void _loadSchedule(CourseScheduleModel? schedule) {
     if (schedule != null) {
-      _populateFrom(schedule);
+      _populateInitialStateData(schedule);
     }
     if (_selectedDays.isEmpty) {
       // A schedule needs at least one day; default to Mon/Wed/Fri.
@@ -151,13 +160,44 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
     _normalizeCycleSelection();
   }
 
+  void _resetToDefaults() {
+    _variesByDay = false;
+    _selectedDays = {};
+    _singleStartTime = const TimeOfDay(hour: 12, minute: 0);
+    _singleEndTime = const TimeOfDay(hour: 12, minute: 50);
+    _startTimes.clear();
+    _endTimes.clear();
+    _overrideDates = false;
+    _startDate = null;
+    _endDate = null;
+    _isRotating = false;
+    _template = ScheduleTemplate.abDay;
+    _cycleLengthController.text = '6';
+    _weekOffset = 0;
+    _anchorDate = null;
+    _cycleMeets
+      ..clear()
+      ..add(1);
+    _cycleStartTimes.clear();
+    _cycleEndTimes.clear();
+  }
+
+  @override
+  void applyLatest(CourseScheduleModel latest) {
+    _resetToDefaults();
+    _loadSchedule(latest);
+    _formController.isChanged = false;
+    _formController.isUserDirty = false;
+  }
+
   @override
   void dispose() {
     _cycleLengthController.dispose();
     super.dispose();
   }
 
-  void _populateFrom(CourseScheduleModel schedule) {
+  void _populateInitialStateData(CourseScheduleModel schedule) {
+    trackVersion(schedule);
     _selectedDays = schedule.getActiveDayIndices();
     _variesByDay = !schedule.allDaysSameTime();
 
@@ -207,11 +247,27 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
           if (state is CourseScheduleCreated ||
               state is CourseScheduleUpdated) {
             Navigator.of(context).pop();
+          } else if (state is CourseSchedulesFetched &&
+              state.origin == EventOrigin.dialog &&
+              isLoading) {
+            final schedule = state.schedules
+                .firstWhereOrNull((s) => s.id == widget.schedule!.id);
+            setState(() {
+              if (schedule == null) errorMessage = 'Schedule not found.';
+              _loadSchedule(schedule ?? widget.schedule);
+              isLoading = false;
+            });
+          } else if (state is CourseScheduleConflict &&
+              state.origin == EventOrigin.dialog) {
+            setState(() => isSubmitting = false);
+            resolveDialogConflict(state.latest);
           } else if (state is CoursesError &&
               state.origin == EventOrigin.dialog) {
             setState(() {
+              if (isLoading) _loadSchedule(widget.schedule);
               errorMessage = state.message;
               isSubmitting = false;
+              isLoading = false;
             });
           }
         },
@@ -220,9 +276,29 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  List<Widget> get additionalRightHeaderButtons => [
+    Semantics(
+      label: 'Learn more',
+      button: true,
+      child: IconButton(
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        tooltip: 'Learn more',
+        onPressed: () =>
+            UrlHelpers.launchWebUrl(AppConstants.supportSchedulesUrl),
+        icon: Icon(
+          Icons.menu_book_outlined,
+          color: context.colorScheme.primary,
+        ),
+      ),
+    ),
+  ];
+
+  @override
+  Widget buildDialog(BuildContext context) {
     final isFullScreen = DialogModeProvider.isFullScreenMode(context);
-    final Widget content = Material(
+    return Material(
       color: context.colorScheme.surface,
       child: SafeArea(
         top: isFullScreen,
@@ -231,61 +307,34 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
         right: false,
         child: Column(
           children: [
-            PageHeader(
-              title: dialogTitle,
-              screenType: ScreenType.entityPage,
-              isLoading: isSubmitting,
-              cancelAction: _handleClose,
-              saveAction: handleSubmit,
-              additionalRightButtons: [
-                Semantics(
-                  label: 'Learn more',
-                  button: true,
-                  child: IconButton(
-                    style: IconButton.styleFrom(
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    tooltip: 'Learn more',
-                    onPressed: () => UrlHelpers.launchWebUrl(
-                      AppConstants.supportSchedulesUrl,
-                    ),
-                    icon: Icon(
-                      Icons.menu_book_outlined,
-                      color: context.colorScheme.primary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            Expanded(
-              child: HeliumFullScreenScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                  child: Form(
-                    key: formController.formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        buildMainArea(context),
-                        if (errorMessage != null) buildErrorArea(),
-                      ],
+            buildDialogHeader(),
+            if (isLoading)
+              const LoadingIndicator()
+            else
+              Expanded(
+                child: HeliumFullScreenScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  child: Padding(
+                    padding: AppConstants.dialogContentPadding,
+                    child: Form(
+                      key: formController.formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          buildMainArea(context),
+                          if (errorMessage != null) buildErrorArea(),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),
     );
-
-    final listeners = buildListeners(context);
-    return listeners.isNotEmpty
-        ? MultiBlocListener(listeners: listeners, child: content)
-        : content;
   }
 
   @override
@@ -311,6 +360,7 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
           courseId: widget.courseId,
           scheduleId: widget.schedule!.id,
           request: request,
+          version: versionToSend,
         ),
       );
     } else {
@@ -615,7 +665,6 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
       label: isStart ? 'Start' : 'End',
       time: time,
       backgroundColor: bgColor,
-      semanticsLabel: isStart ? 'Pick start time' : 'Pick end time',
       onTap: () => _selectCycleTime(day, isStart),
     );
   }
@@ -626,9 +675,7 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
       initialTime: isStart
           ? (_cycleStartTimes[day] ?? _defaultCycleStart)
           : (_cycleEndTimes[day] ?? _defaultCycleEnd),
-      initialEntryMode: Responsive.isTouchDevice(context)
-          ? TimePickerEntryMode.dial
-          : TimePickerEntryMode.input,
+      initialEntryMode: PlatformBehavior.timePickerEntryMode,
       confirmText: 'Select',
     );
     if (pickedTime != null) {
@@ -945,7 +992,6 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
       label: isStart ? 'Start' : 'End',
       time: time,
       backgroundColor: bgColor,
-      semanticsLabel: isStart ? 'Pick start time' : 'Pick end time',
       onTap: () {
         if (dayIndex == null) {
           _selectSingleTime(isStart);
@@ -962,9 +1008,7 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
       initialTime: isStartTime
           ? (_startTimes[dayIndex] ?? _singleStartTime)
           : (_endTimes[dayIndex] ?? _singleEndTime),
-      initialEntryMode: Responsive.isTouchDevice(context)
-          ? TimePickerEntryMode.dial
-          : TimePickerEntryMode.input,
+      initialEntryMode: PlatformBehavior.timePickerEntryMode,
       confirmText: 'Select',
     );
     if (pickedTime != null) {
@@ -991,9 +1035,7 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen> {
     final pickedTime = await showTimePicker(
       context: context,
       initialTime: isStartTime ? _singleStartTime : _singleEndTime,
-      initialEntryMode: Responsive.isTouchDevice(context)
-          ? TimePickerEntryMode.dial
-          : TimePickerEntryMode.input,
+      initialEntryMode: PlatformBehavior.timePickerEntryMode,
       confirmText: 'Select',
     );
     if (pickedTime != null) {

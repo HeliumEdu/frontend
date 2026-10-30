@@ -21,6 +21,7 @@ import 'package:heliumapp/presentation/features/resources/constants/resource_con
 import 'package:heliumapp/presentation/features/resources/dialogs/resource_group_dialog.dart';
 import 'package:heliumapp/presentation/features/resources/views/resource_add_screen.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
+import 'package:heliumapp/domain/linked_note_saver.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/group_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
@@ -34,6 +35,7 @@ import 'package:heliumapp/presentation/ui/layout/mobile_gesture_detector.dart';
 import 'package:heliumapp/presentation/ui/layout/responsive_card_grid.dart';
 import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/quill_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
@@ -122,6 +124,25 @@ class _ResourcesScreenState
     });
   }
 
+  void _replaceResourceGroup(ResourceGroupModel resourceGroup) {
+    setState(() {
+      final index = _resourceGroups.indexWhere((g) => g.id == resourceGroup.id);
+      if (index == -1) return;
+      _resourceGroups[index] = resourceGroup;
+      Sort.byTitle(_resourceGroups);
+    });
+  }
+
+  void _replaceResource(ResourceModel resource) {
+    setState(() {
+      for (final resources in _resourcesMap.values) {
+        resources.removeWhere((m) => m.id == resource.id);
+      }
+      _resourcesMap.putIfAbsent(resource.resourceGroup, () => []).add(resource);
+      Sort.byTitle(_resourcesMap[resource.resourceGroup]!);
+    });
+  }
+
   @override
   List<BlocListener<dynamic, dynamic>> buildListeners(BuildContext context) {
     return [
@@ -171,15 +192,9 @@ class _ResourcesScreenState
             _saveSelectedGroup();
           } else if (state is ResourceGroupUpdated) {
             // No snackbar on updates
-
-            setState(() {
-              final index = _resourceGroups.indexWhere(
-                (g) => g.id == state.resourceGroup.id,
-              );
-              if (index == -1) return;
-              _resourceGroups[index] = state.resourceGroup;
-              Sort.byTitle(_resourceGroups);
-            });
+            _replaceResourceGroup(state.resourceGroup);
+          } else if (state is ResourceGroupConflict) {
+            _replaceResourceGroup(state.latest);
           } else if (state is ResourceGroupDeleted) {
             showSnackBar(context, 'Group deleted.');
 
@@ -203,15 +218,20 @@ class _ResourcesScreenState
               Sort.byTitle(_resourcesMap[state.resource.resourceGroup]!);
             });
           } else if (state is ResourceUpdated) {
-            setState(() {
-              for (final resources in _resourcesMap.values) {
-                resources.removeWhere((m) => m.id == state.resource.id);
-              }
-              _resourcesMap
-                  .putIfAbsent(state.resource.resourceGroup, () => [])
-                  .add(state.resource);
-              Sort.byTitle(_resourcesMap[state.resource.resourceGroup]!);
-            });
+            _replaceResource(state.resource);
+            _applyLinkedNoteSave(state.resource.id, state.linkedNoteSave);
+          } else if (state is ResourceConflict) {
+            _replaceResource(state.latest);
+            _applyLinkedNoteSave(state.latest.id, state.linkedNoteSave);
+          } else if (state is ResourceScreenDataFetched &&
+              state.resource != null) {
+            context.read<ResourceBloc>().add(
+              FetchResourcesScreenDataEvent(
+                origin: EventOrigin.subScreen,
+                forceRefresh: true,
+                passive: true,
+              ),
+            );
           } else if (state is ResourceDeleted) {
             showSnackBar(context, 'Resource deleted.');
 
@@ -327,6 +347,16 @@ class _ResourcesScreenState
 
   void _upsertNoteForResource(int resourceId, NoteModel note) {
     _notesMap[resourceId] = note;
+  }
+
+  void _applyLinkedNoteSave(int resourceId, LinkedNoteSave? linkedNoteSave) {
+    if (linkedNoteSave == null) return;
+    final note = linkedNoteSave.note;
+    if (linkedNoteSave.noteId == null) {
+      setState(() => _notesMap.remove(resourceId));
+    } else if (note != null) {
+      setState(() => _upsertNoteForResource(resourceId, note));
+    }
   }
 
   Widget _buildResourcesList() {
@@ -473,7 +503,7 @@ class _ResourcesScreenState
                     ),
                     const SizedBox(width: 8),
                   ],
-                  if (Responsive.showItemActions(context))
+                  if (PlatformBehavior.showItemActions(context))
                     PrintHidden(
                       child: Semantics(
                         label: 'Edit',

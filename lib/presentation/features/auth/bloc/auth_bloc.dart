@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
-import 'package:heliumapp/core/last_oauth_provider_store.dart';
-import 'package:heliumapp/core/notification_count_service.dart';
-import 'package:heliumapp/core/oauth_sign_in_service.dart';
 import 'package:heliumapp/core/helium_exception.dart';
+import 'package:heliumapp/core/last_oauth_provider_store.dart';
+import 'package:heliumapp/core/oauth_sign_in_service.dart';
 import 'package:heliumapp/data/models/auth/login_request_model.dart';
 import 'package:heliumapp/data/models/auth/register_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/change_email_request_model.dart';
@@ -16,9 +16,6 @@ import 'package:heliumapp/data/models/auth/request/forgot_password_request_model
 import 'package:heliumapp/data/models/auth/request/refresh_token_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/reset_password_request_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
-import 'package:heliumapp/core/analytics_service.dart';
-import 'package:heliumapp/core/jwt_utils.dart';
-import 'package:heliumapp/core/sentry_service.dart';
 import 'package:heliumapp/domain/repositories/auth_repository.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
@@ -27,6 +24,10 @@ import 'package:logging/logging.dart';
 final _log = Logger('presentation.bloc');
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
+  static const invalidAuthorizationMessage =
+      "This connection request isn't valid. Start connecting again from the "
+      'app you came from.';
+
   final AuthRepository authRepository;
   final DioClient dioClient;
 
@@ -57,6 +58,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<DeleteAccountEvent>(_onDeleteAccount);
     on<DeleteExampleScheduleEvent>(_onDeleteExampleSchedule);
     on<RefreshScheduleDataEvent>(_onRefreshScheduleData);
+    on<DescribeAuthorizationEvent>(_onDescribeAuthorization);
+    on<DecideAuthorizationEvent>(_onDecideAuthorization);
   }
 
   Future<void> _onRegister(RegisterEvent event, Emitter<AuthState> emit) async {
@@ -427,9 +430,6 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         try {
           await dioClient.getSettings(forceRefresh: true);
 
-          final userId = JwtUtils.getUserId(accessToken!);
-          SentryService().setUser(userId?.toString());
-
           emit(AuthAuthenticated());
         } catch (e) {
           if (refreshToken?.isNotEmpty ?? false) {
@@ -586,13 +586,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(AuthLoading());
 
     try {
-      await authRepository.deleteExampleSchedule();
+      final message = await authRepository.deleteExampleSchedule();
       // Warm the settings cache so the router's auth-redirect read is a hit,
       // not a post-redirect cold fetch that stalls the outgoing screen.
       await dioClient.getSettings(forceRefresh: true);
-      unawaited(NotificationCountService().refresh());
 
-      emit(AuthScheduleDataRefreshed());
+      emit(AuthScheduleDataRefreshed(message: message));
     } on HeliumException catch (e) {
       emit(AuthError(
         message: e.displayMessage,
@@ -610,5 +609,62 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     Emitter<AuthState> emit,
   ) {
     emit(AuthScheduleDataRefreshed());
+  }
+
+  Future<void> _onDescribeAuthorization(
+    DescribeAuthorizationEvent event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(AuthLoading());
+
+    try {
+      final authorization = await authRepository.describeAuthorization(
+        event.query,
+      );
+
+      emit(AuthAuthorizationDescribed(authorization: authorization));
+    } on HeliumException catch (e) {
+      emit(_authorizationError(e));
+    } catch (e) {
+      emit(AuthError(message: HeliumException.unexpectedError));
+    }
+  }
+
+  Future<void> _onDecideAuthorization(
+    DecideAuthorizationEvent event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(AuthLoading());
+
+    try {
+      final redirectUri = await authRepository.decideAuthorization(
+        event.query,
+        allow: event.allow,
+      );
+
+      emit(AuthAuthorizationDecided(redirectUri: redirectUri));
+    } on HeliumException catch (e) {
+      emit(_authorizationError(e));
+    } catch (e) {
+      emit(AuthError(message: HeliumException.unexpectedError));
+    }
+  }
+
+  AuthState _authorizationError(HeliumException e) {
+    final details = e.details;
+    if (e is! ValidationException || details is! Map<String, dynamic>) {
+      return AuthError(
+        message: e.displayMessage,
+        code: e.code,
+        httpStatusCode: e.httpStatusCode,
+        parsedError: e.parsedError,
+      );
+    }
+
+    _log.warning('OAuth authorization request rejected: ${details['error']}');
+    return AuthAuthorizationRejected(
+      message: invalidAuthorizationMessage,
+      redirectUri: details['redirect_uri'] as String?,
+    );
   }
 }

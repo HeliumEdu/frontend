@@ -10,6 +10,7 @@ import 'package:heliumapp/presentation/features/courses/bloc/course_bloc.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_event.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_state.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
+import 'package:heliumapp/presentation/ui/feedback/conflict_dialog.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/flow/multi_step_container.dart';
 import 'package:heliumapp/presentation/features/courses/widgets/course_attachments.dart';
@@ -238,6 +239,7 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
         label: 'Delete',
         button: true,
         child: HeliumIconButton(
+          enabled: !isSubmitting,
           onPressed: () => _detailsKey.currentState?.onDelete(),
           icon: Icons.delete_outline,
           color: context.colorScheme.error,
@@ -316,6 +318,11 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
             }
             _detailsKey.currentState?.resetSubmitting();
             setState(() { isLoading = false; isSubmitting = false; });
+          } else if (state is CourseConflict &&
+              state.origin == EventOrigin.subScreen) {
+            _detailsKey.currentState?.resetSubmitting();
+            setState(() => isSubmitting = false);
+            resolveFormConflict(context, _detailsKey.currentState);
           } else if (state is CoursesScreenDataFetched &&
               _currentCourseGroupId == null &&
               _currentCourseId != null) {

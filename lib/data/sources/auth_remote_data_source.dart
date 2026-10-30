@@ -7,9 +7,8 @@ import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/fcm_service.dart';
 import 'package:heliumapp/core/helium_exception.dart';
-import 'package:heliumapp/core/sentry_service.dart';
-import 'package:heliumapp/core/jwt_utils.dart';
 import 'package:heliumapp/data/models/auth/login_request_model.dart';
+import 'package:heliumapp/data/models/auth/oauth_authorization_model.dart';
 import 'package:heliumapp/data/models/auth/private_feed_model.dart';
 import 'package:heliumapp/data/models/auth/register_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/change_email_request_model.dart';
@@ -73,7 +72,17 @@ abstract class AuthRemoteDataSource extends BaseDataSource {
     ResetPasswordRequestModel request,
   );
 
-  Future<void> deleteExampleSchedule();
+  /// Clears the example schedule. Returns the message to show when the user's
+  /// own edits were kept (the API answers 400 with it), or null when everything
+  /// was cleared.
+  Future<String?> deleteExampleSchedule();
+
+  /// Describes the OAuth authorization request in [query] (passed unchanged).
+  Future<OAuthAuthorizationModel> describeAuthorization(String query);
+
+  /// Approves or denies the OAuth authorization request in [query], returning
+  /// the client's redirect URI to send the user to.
+  Future<String> decideAuthorization(String query, {required bool allow});
 }
 
 class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
@@ -141,10 +150,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
           _log.warning('Failed to register FCM token after verification', e);
         }
 
-        final verifyUserId = JwtUtils.getUserId(response.data['access'] as String);
-        unawaited(AnalyticsService().setUserId(verifyUserId?.toString()));
         unawaited(AnalyticsService().logSignUp());
-        SentryService().setUser(verifyUserId?.toString());
 
         return tokenResponse;
       } else {
@@ -220,10 +226,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
           _log.warning('Failed to register FCM token after login', e);
         }
 
-        final loginUserId = JwtUtils.getUserId(response.data['access'] as String);
-        unawaited(AnalyticsService().setUserId(loginUserId?.toString()));
         unawaited(AnalyticsService().logLogin(loginMethod: 'email'));
-        SentryService().setUser(loginUserId?.toString());
 
         return loginResponse;
       } else {
@@ -287,10 +290,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
           _log.warning('Failed to register FCM token after $provider login', e);
         }
 
-        final oauthUserId = JwtUtils.getUserId(response.data['access'] as String);
-        unawaited(AnalyticsService().setUserId(oauthUserId?.toString()));
         unawaited(AnalyticsService().logLogin(loginMethod: provider));
-        SentryService().setUser(oauthUserId?.toString());
 
         return loginResponse;
       } else {
@@ -359,7 +359,6 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       }
 
       await dioClient.clearStorage();
-      SentryService().clearUser();
 
       if (refreshToken?.isNotEmpty ?? false) {
         try {
@@ -451,7 +450,6 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
 
       if (response.statusCode == 204) {
         await dioClient.clearStorage();
-        SentryService().clearUser();
 
         return NoContentResponseModel(message: 'Account deleted');
       } else {
@@ -606,10 +604,6 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
           _log.warning('Failed to register FCM token after password reset', e);
         }
 
-        final resetUserId = JwtUtils.getUserId(tokenResponse.access);
-        unawaited(AnalyticsService().setUserId(resetUserId?.toString()));
-        SentryService().setUser(resetUserId?.toString());
-
         return tokenResponse;
       } else {
         throw unexpectedStatus(response, 'Failed to reset password.');
@@ -625,20 +619,18 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
   }
 
   @override
-  Future<void> deleteExampleSchedule() async {
+  Future<String?> deleteExampleSchedule() async {
     try {
       final response = await dioClient.dio.delete(
         ApiUrl.authUserDeleteExampleScheduleUrl,
       );
 
-      if (response.statusCode != 204) {
+      if (response.statusCode != 204 && response.statusCode != 200) {
         throw unexpectedStatus(response, 'Failed to delete example schedule.');
       }
 
-      // Clear all cached data since the example data is now deleted
-      await dioClient.cacheService.clearAll();
-      unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.exampleScheduleClear, parameters: {'category': AnalyticsCategory.onboarding.value}));
-      unawaited(AnalyticsService().setUserProperty(name: 'onboarding_complete', value: 'true'));
+      await _recordExampleScheduleCleared();
+      return response.statusCode == 200 ? response.data['message'] as String : null;
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
     } on HeliumException {
@@ -647,6 +639,60 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       _log.severe('An unexpected error occurred', e, s);
       throw HeliumException(message: HeliumException.unexpectedError);
     }
+  }
+
+  @override
+  Future<OAuthAuthorizationModel> describeAuthorization(String query) async {
+    try {
+      final response = await dioClient.dio.get(
+        '${ApiUrl.authOAuthAuthorizeUrl}?$query',
+        options: dioClient.cacheService.forceRefreshOptions(),
+      );
+
+      if (response.statusCode == 200) {
+        return OAuthAuthorizationModel.fromJson(response.data);
+      } else {
+        throw unexpectedStatus(response, 'Failed to load the connection request.');
+      }
+    } on DioException catch (e, s) {
+      throw handleDioError(e, s);
+    } on HeliumException {
+      rethrow;
+    } catch (e, s) {
+      _log.severe('An unexpected error occurred', e, s);
+      throw HeliumException(message: HeliumException.unexpectedError);
+    }
+  }
+
+  @override
+  Future<String> decideAuthorization(String query, {required bool allow}) async {
+    try {
+      final response = await dioClient.dio.post(
+        '${ApiUrl.authOAuthAuthorizeUrl}?$query',
+        data: {'allow': allow},
+      );
+
+      if (response.statusCode == 200) {
+        unawaited(AnalyticsService().logEvent(name: allow ? AnalyticsEvent.connectAllow : AnalyticsEvent.connectDeny, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
+        return response.data['redirect_uri'] as String;
+      } else {
+        throw unexpectedStatus(response, 'Failed to complete the connection request.');
+      }
+    } on DioException catch (e, s) {
+      throw handleDioError(e, s);
+    } on HeliumException {
+      rethrow;
+    } catch (e, s) {
+      _log.severe('An unexpected error occurred', e, s);
+      throw HeliumException(message: HeliumException.unexpectedError);
+    }
+  }
+
+  Future<void> _recordExampleScheduleCleared() async {
+    // Clear all cached data since the example data is now deleted
+    await dioClient.cacheService.clearAll();
+    unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.exampleScheduleClear, parameters: {'category': AnalyticsCategory.onboarding.value}));
+    unawaited(AnalyticsService().setUserProperty(name: 'onboarding_complete', value: 'true'));
   }
 
   Future<void> _blacklistRefreshToken(String refreshToken) async {

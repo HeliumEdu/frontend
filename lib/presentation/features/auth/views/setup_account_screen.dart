@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/unauthenticated_scaffold.dart';
@@ -20,8 +21,13 @@ final _log = Logger('presentation.views');
 
 class SetupAccountScreen extends StatefulWidget {
   final bool autoDetectTimeZone;
+  final String? next;
 
-  const SetupAccountScreen({super.key, this.autoDetectTimeZone = false});
+  const SetupAccountScreen({
+    super.key,
+    this.autoDetectTimeZone = false,
+    this.next,
+  });
 
   @override
   State<SetupAccountScreen> createState() => _SetupAccountScreenState();
@@ -155,12 +161,12 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
 
       final settings = await DioClient().getSettings(forceRefresh: true);
 
-      if (settings != null && settings.isSetupComplete) {
-        _log.info('... setup complete, navigating to planner');
+      if (settings != null && settings.setupState == SetupState.complete) {
+        _log.info('... setup complete, navigating on');
         _pollTimer?.cancel();
 
         if (mounted) {
-          context.replace(AppRoute.plannerScreen);
+          context.replace(widget.next ?? AppRoute.plannerScreen);
         }
       } else {
         _log.info('--> Setup not yet complete, continuing to poll');

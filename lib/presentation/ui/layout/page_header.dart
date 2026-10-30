@@ -3,12 +3,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
-import 'package:heliumapp/core/notification_count_service.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/notification_count/notification_count_bloc.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/notification_count/notification_count_state.dart';
 import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/presentation/ui/components/settings_button.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/url_helpers.dart';
 
@@ -29,6 +31,10 @@ class PageHeader extends StatelessWidget {
   final List<Widget> additionalRightButtons;
   final String? helpUrl;
 
+  /// Evens the vertical padding and sets the header off from the form beneath
+  /// it with a divider, for headers shown atop a dialog.
+  final bool isDialog;
+
   const PageHeader({
     super.key,
     required this.title,
@@ -42,6 +48,7 @@ class PageHeader extends StatelessWidget {
     this.additionalLeftButtons = const [],
     this.additionalRightButtons = const [],
     this.helpUrl,
+    this.isDialog = false,
   });
 
   /// Returns true if the settings button should appear in the page header
@@ -49,7 +56,7 @@ class PageHeader extends StatelessWidget {
   /// in the navigation rail instead.
   static bool showSettingsInHeader(BuildContext context) {
     return Responsive.isMobile(context) ||
-        (!Responsive.isTouchDevice(context) &&
+        (PlatformBehavior.showsAppStoreLinks &&
             MediaQuery.of(context).size.height <
                 AppConstants.minHeightForTrailingNav);
   }
@@ -114,7 +121,7 @@ class PageHeader extends StatelessWidget {
               const SizedBox(width: 8),
             if (screenType == ScreenType.page && helpUrl != null) ...[
               Semantics(
-                label: 'Help',
+                label: 'Learn more',
                 button: true,
                 child: IconButton(
                   style: IconButton.styleFrom(
@@ -142,9 +149,10 @@ class PageHeader extends StatelessWidget {
                     final shellPath = BranchPathScope.of(context);
                     context.push('$shellPath${AppRoute.notificationsScreen}');
                   },
-                  icon: ValueListenableBuilder<int>(
-                    valueListenable: NotificationCountService().count,
-                    builder: (context, count, child) {
+                  icon: BlocSelector<NotificationCountBloc,
+                      NotificationCountState, int>(
+                    selector: (state) => state.count,
+                    builder: (context, count) {
                       final bell = Icon(
                         Icons.notifications,
                         color: context.colorScheme.primary,
@@ -207,10 +215,19 @@ class PageHeader extends StatelessWidget {
           )
         : _buildContent(context);
 
-    return Container(
+    final header = Container(
       color: context.colorScheme.surface,
-      padding: const EdgeInsets.only(top: 6, bottom: 2, left: 12, right: 12),
+      padding: isDialog
+          ? AppConstants.dialogHeaderPadding
+          : AppConstants.pageHeaderPadding,
       child: wrappedContent,
+    );
+
+    if (!isDialog) return header;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [header, const Divider(height: 1)],
     );
   }
 }

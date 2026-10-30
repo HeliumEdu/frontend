@@ -43,6 +43,7 @@ import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/screen_dropdown_filter_helpers.dart';
@@ -123,6 +124,25 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
     super.dispose();
   }
 
+  void _replaceCourseGroup(CourseGroupModel courseGroup) {
+    setState(() {
+      final index = _courseGroups.indexWhere((g) => g.id == courseGroup.id);
+      if (index == -1) return;
+      _courseGroups[index] = courseGroup;
+      Sort.byStartDate(_courseGroups);
+    });
+  }
+
+  void _replaceCourse(CourseModel course) {
+    setState(() {
+      for (final courses in _coursesMap.values) {
+        courses.removeWhere((c) => c.id == course.id);
+      }
+      _coursesMap.putIfAbsent(course.courseGroup, () => []).add(course);
+      Sort.byTitle(_coursesMap[course.courseGroup]!);
+    });
+  }
+
   @override
   List<BlocListener<dynamic, dynamic>> buildListeners(BuildContext context) {
     return [
@@ -157,15 +177,9 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
             _saveSelectedGroup();
           } else if (state is CourseGroupUpdated) {
             // No snackbar on updates
-
-            setState(() {
-              final index = _courseGroups.indexWhere(
-                (g) => g.id == state.courseGroup.id,
-              );
-              if (index == -1) return;
-              _courseGroups[index] = state.courseGroup;
-              Sort.byStartDate(_courseGroups);
-            });
+            _replaceCourseGroup(state.courseGroup);
+          } else if (state is CourseGroupConflict) {
+            _replaceCourseGroup(state.latest);
           } else if (state is CourseGroupDeleted) {
             showSnackBar(context, 'Group deleted.');
 
@@ -195,15 +209,21 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
               value: _courseLoadBucket(totalCourses),
             ));
           } else if (state is CourseUpdated) {
-            setState(() {
-              for (final courses in _coursesMap.values) {
-                courses.removeWhere((c) => c.id == state.course.id);
-              }
-              _coursesMap
-                  .putIfAbsent(state.course.courseGroup, () => [])
-                  .add(state.course);
-              Sort.byTitle(_coursesMap[state.course.courseGroup]!);
-            });
+            _replaceCourse(state.course);
+          } else if (state is CourseExceptionsUpdated) {
+            _replaceCourse(state.course);
+          } else if (state is CourseConflict) {
+            _replaceCourse(state.latest);
+          } else if (state is CourseGroupExceptionsUpdated) {
+            _replaceCourseGroup(state.courseGroup);
+          } else if (state is CourseScreenDataFetched && state.course != null) {
+            context.read<CourseBloc>().add(
+              FetchCoursesScreenDataEvent(
+                origin: EventOrigin.subScreen,
+                forceRefresh: true,
+                passive: true,
+              ),
+            );
           } else if (state is CourseDeleted) {
             showSnackBar(context, 'Class deleted.');
 
@@ -573,7 +593,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
                     ),
                     const SizedBox(width: 8),
                   ],
-                  if (Responsive.showItemActions(context))
+                  if (PlatformBehavior.showItemActions(context))
                     PrintHidden(
                       child: HeliumIconButton(
                         onPressed: () => _onEdit(course),

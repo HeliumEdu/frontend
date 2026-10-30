@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/core/helium_exception.dart';
@@ -7,6 +6,7 @@ import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_request_model.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
+import 'package:heliumapp/presentation/ui/feedback/conflict_dialog.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_event.dart';
@@ -17,6 +17,7 @@ import 'package:heliumapp/presentation/ui/components/color_selector.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
 import 'package:heliumapp/utils/format_helpers.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/flow/multi_step_container.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
@@ -58,7 +59,8 @@ class CourseDetails extends StatefulWidget {
   State<CourseDetails> createState() => CourseDetailsState();
 }
 
-class CourseDetailsState extends State<CourseDetails> {
+class CourseDetailsState extends State<CourseDetails>
+    with ConflictResolvableForm<CourseDetails> {
   final CourseFormController formController = CourseFormController();
 
   bool isLoading = true;
@@ -89,9 +91,18 @@ class CourseDetailsState extends State<CourseDetails> {
         origin: EventOrigin.subScreen,
         courseGroupId: widget.courseGroupId,
         courseId: widget.courseId,
+        forceRefresh: true,
       ),
     );
   }
+
+  @override
+  void loadLatest() {
+    formController.isChanged = false;
+    formController.isUserDirty = false;
+    _fetchScreenData();
+  }
+
 
   @override
   void dispose() {
@@ -154,7 +165,7 @@ class CourseDetailsState extends State<CourseDetails> {
                   const SizedBox(height: 14),
                   LabelAndTextFormField(
                     label: 'Title',
-                    autofocus: kIsWeb || !widget.isEdit,
+                    autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
                     controller: formController.titleController,
                     validator: BasicFormController.validateRequiredField,
                     fieldKey: formController.getFieldKey('title'),
@@ -168,7 +179,6 @@ class CourseDetailsState extends State<CourseDetails> {
                         child: HeliumDateField(
                           label: 'From',
                           date: formController.startDate,
-                          semanticsLabel: 'Pick start date',
                           onTap: () => _selectDate(context, true),
                         ),
                       ),
@@ -177,7 +187,6 @@ class CourseDetailsState extends State<CourseDetails> {
                         child: HeliumDateField(
                           label: 'To',
                           date: formController.endDate,
-                          semanticsLabel: 'Pick end date',
                           onTap: () => _selectDate(context, false),
                         ),
                       ),
@@ -350,6 +359,7 @@ class CourseDetailsState extends State<CourseDetails> {
   }
 
   /// Submit the form. Called by parent screen when header save is pressed.
+  @override
   bool onSubmit() {
     if (isLoading || _error != null || _isSubmitting) return false;
     if (formController.validateAndScrollToError()) {
@@ -380,6 +390,7 @@ class CourseDetailsState extends State<CourseDetails> {
             courseGroupId: widget.courseGroupId,
             courseId: widget.courseId!,
             request: request,
+            version: isOverwriting ? null : _course?.version,
           ),
         );
       } else {

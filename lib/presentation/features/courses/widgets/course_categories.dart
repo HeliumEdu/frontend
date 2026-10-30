@@ -112,14 +112,13 @@ class _CourseCategoriesContentState extends State<_CourseCategoriesContent> {
             _categories.add(state.category);
             Sort.byTitle(_categories);
           });
-        } else if (state is CategoryUpdated) {
+        } else if (state
+            case CategoryUpdated(:final category) ||
+                CategoryConflict(latest: final category)) {
           // No snackbar on updates
-
           setState(() {
-            _categories[_categories.indexWhere(
-                  (c) => c.id == state.category.id,
-                )] =
-                state.category;
+            _categories[_categories.indexWhere((c) => c.id == category.id)] =
+                category;
             Sort.byTitle(_categories);
           });
         } else if (state is CategoryDeleted) {

@@ -9,7 +9,9 @@ import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/core/time_zone_database_service.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
-import 'package:heliumapp/core/notification_count_service.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/notification_count/notification_count_bloc.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/notification_count/notification_count_event.dart';
 import 'package:heliumapp/presentation/core/views/reload_scope.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
@@ -23,6 +25,7 @@ import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/page_header.dart';
 import 'package:heliumapp/utils/app_globals.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
@@ -127,12 +130,11 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
   /// actions.
   List<Widget> get additionalRightHeaderButtons => const [];
 
-  EdgeInsets get scaffoldInsets => const EdgeInsets.only(
-    left: 12,
-    right: 12,
-    top: 8,
-    bottom: 0,
-  );
+  /// Dialog-mode content runs to the bottom edge, since these screens scroll
+  /// and reserve only the safe-area inset there.
+  EdgeInsets get scaffoldInsets => DialogModeProvider.isDialogMode(context)
+      ? AppConstants.dialogContentPadding.copyWith(bottom: 0)
+      : AppConstants.pageContentPadding;
 
   @override
   @protected
@@ -197,7 +199,9 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
   void reloadPage() {
     // App-scoped, so a rebuild leaves its failure in place.
     context.read<InfoBloc>().add(LoadInfoEvent());
-    unawaited(NotificationCountService().refresh());
+    context.read<NotificationCountBloc>().add(
+      RefreshNotificationCountEvent(origin: EventOrigin.screen),
+    );
 
     final scope = ReloadScope.maybeOf(context);
     if (scope != null) {
@@ -254,11 +258,15 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
           });
           return settings;
         })
-        .catchError((Object error) {
+        .catchError((Object error) async {
+          // A forced logout clears the tokens before the 401 surfaces.
+          final loggedOut =
+              error is UnauthorizedException &&
+              !await dioClient.isAuthenticated();
           if (mounted) {
             setState(() {
               settingsLoaded = false;
-              _sessionEnded = error is UnauthorizedException;
+              _sessionEnded = _sessionEnded || loggedOut;
               if (!_sessionEnded) {
                 settingsError = error is HeliumException
                     ? error.displayMessage
@@ -422,6 +430,7 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
       title: screenTitle,
       icon: icon,
       screenType: screenType,
+      isDialog: DialogModeProvider.isDialogMode(context),
       isLoading: isSubmitting,
       cancelAction: cancelAction,
       saveAction: saveAction,
@@ -540,7 +549,7 @@ Future<void> showScreenAsDialog(
     context: context,
     useSafeArea: !isFullScreen,
     barrierDismissible:
-    barrierDismissible ?? !Responsive.isTouchDevice(context),
+    barrierDismissible ?? PlatformBehavior.dismissesDialogOnBarrierTap,
     barrierColor: isFullScreen ? Colors.transparent : Colors.black54,
     builder: (dialogContext) {
       final mediaQuery = MediaQuery.of(dialogContext);

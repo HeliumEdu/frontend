@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_quill/flutter_quill.dart';
@@ -12,10 +11,9 @@ import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/resource_group_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
 import 'package:heliumapp/data/models/planner/request/resource_request_model.dart';
-import 'package:heliumapp/data/models/planner/request/note_request_model.dart';
-import 'package:heliumapp/presentation/features/notebook/bloc/note_bloc.dart';
-import 'package:heliumapp/presentation/features/notebook/bloc/note_event.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
+import 'package:heliumapp/presentation/ui/feedback/conflict_dialog.dart';
+import 'package:heliumapp/domain/linked_note_saver.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_bloc.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_event.dart';
@@ -24,6 +22,7 @@ import 'package:heliumapp/presentation/features/shared/controllers/basic_form_co
 import 'package:heliumapp/presentation/features/resources/controllers/resource_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/select_field.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/drop_down.dart';
@@ -58,7 +57,8 @@ class ResourceDetails extends StatefulWidget {
   State<ResourceDetails> createState() => ResourceDetailsState();
 }
 
-class ResourceDetailsState extends State<ResourceDetails> {
+class ResourceDetailsState extends State<ResourceDetails>
+    with ConflictResolvableForm<ResourceDetails> {
   final ResourceFormController formController = ResourceFormController();
   final FocusNode _titleFocusNode = FocusNode();
   final FocusNode _notesFocusNode = FocusNode();
@@ -72,6 +72,8 @@ class ResourceDetailsState extends State<ResourceDetails> {
   String? _error;
   bool _isSubmitting = false;
   bool _hasRequestedInitialFocus = false;
+
+  bool _isResourceConflict = false;
 
   @override
   void initState() {
@@ -95,8 +97,25 @@ class ResourceDetailsState extends State<ResourceDetails> {
         origin: EventOrigin.subScreen,
         resourceGroupId: widget.resourceGroupId,
         resourceId: widget.resourceId,
+        forceRefresh: true,
       ),
     );
+  }
+
+  @override
+  void loadLatest() {
+    formController.isChanged = false;
+    formController.isUserDirty = false;
+    _fetchScreenData();
+  }
+
+  void applyConflict({
+    ResourceModel? savedResource,
+    LinkedNoteSave? linkedNoteSave,
+  }) {
+    _isResourceConflict = savedResource == null;
+    if (savedResource != null) setState(() => _resource = savedResource);
+    formController.applyLinkedNoteSave(linkedNoteSave);
   }
 
   @override
@@ -162,7 +181,7 @@ class ResourceDetailsState extends State<ResourceDetails> {
                 children: [
                   LabelAndTextFormField(
                     label: 'Title',
-                    autofocus: kIsWeb,
+                    autofocus: PlatformBehavior.autofocusesOnOpen,
                     focusNode: _titleFocusNode,
                     controller: formController.titleController,
                     validator: BasicFormController.validateRequiredField,
@@ -281,8 +300,6 @@ class ResourceDetailsState extends State<ResourceDetails> {
   Map<String, dynamic>? get noteContent =>
       buildNotesDelta(formController.notesController);
 
-  int? get linkedNoteId => formController.linkedNoteId;
-
   void resetSubmitting() {
     setState(() => _isSubmitting = false);
   }
@@ -308,6 +325,7 @@ class ResourceDetailsState extends State<ResourceDetails> {
     );
   }
 
+  @override
   Future<void> onSubmit({bool redirectToNotebook = false}) async {
     if (isLoading || _error != null || _isSubmitting) return;
     if (formController.validateAndScrollToError()) {
@@ -333,26 +351,6 @@ class ResourceDetailsState extends State<ResourceDetails> {
 
       if (!mounted) return;
       if (widget.isEdit && widget.resourceId != null) {
-        // Dispatch note operations to NoteBloc directly; resource.id is known
-        final content = noteContent;
-        final existingNoteId = formController.linkedNoteId;
-        if (existingNoteId != null) {
-          // Update with current content; empty content triggers deletion on backend
-          context.read<NoteBloc>().add(UpdateNoteEvent(
-            origin: EventOrigin.subScreen,
-            noteId: existingNoteId,
-            request: NoteRequestModel(content: content ?? {}),
-          ));
-        } else if (content != null) {
-          context.read<NoteBloc>().add(CreateNoteEvent(
-            origin: EventOrigin.subScreen,
-            request: NoteRequestModel(
-              content: content,
-              resourceId: widget.resourceId!,
-            ),
-          ));
-        }
-
         context.read<ResourceBloc>().add(
           UpdateResourceEvent(
             origin: EventOrigin.subScreen,
@@ -360,7 +358,15 @@ class ResourceDetailsState extends State<ResourceDetails> {
             resourceGroupId: widget.resourceGroupId!,
             resourceId: widget.resourceId!,
             request: request,
+            linkedNoteId: formController.linkedNoteId,
+            noteContent: noteContent,
             redirectToNotebook: redirectToNotebook,
+            version:
+                isOverwriting && _isResourceConflict ? null : _resource?.version,
+            linkedNoteVersion: formController.linkedNoteVersionToSend(
+              overwrite: isOverwriting,
+            ),
+            noteEdited: formController.notesEdited,
           ),
         );
       } else {
@@ -405,18 +411,8 @@ class ResourceDetailsState extends State<ResourceDetails> {
       );
       formController.selectedResourceGroupId = state.resource!.resourceGroup;
 
-      formController.notesController.dispose();
-      if (state.linkedNote != null) {
-        formController.linkedNoteId = state.linkedNote!.id;
-        formController.notesController = heliumQuillController(
-          document: state.linkedNote!.content != null
-              ? tryParseNotesDocument(state.linkedNote!.content) ??
-                  buildUnrenderableNotePlaceholder()
-              : null,
-        );
-      } else {
-        formController.notesController = heliumQuillController();
-      }
+      formController.loadLinkedNote(state.linkedNote);
+      _isResourceConflict = false;
     } else {
       // Default to the launching context's group (a specific group's view);
       // stays unset when opened without one (e.g. from "Show All"), forcing
@@ -434,8 +430,8 @@ class ResourceDetailsState extends State<ResourceDetails> {
       _setupNotesListener();
     });
 
-    // Request focus once on mobile for create mode
-    if (!_hasRequestedInitialFocus && !kIsWeb && !widget.isEdit) {
+    // Request focus once on touch devices for create mode
+    if (!_hasRequestedInitialFocus && !PlatformBehavior.autofocusesOnOpen && !widget.isEdit) {
       _hasRequestedInitialFocus = true;
       // Defer focus request so the text field is attached to the tree before
       // requestFocus is called; BLoC listeners fire during the build pipeline
@@ -448,7 +444,9 @@ class ResourceDetailsState extends State<ResourceDetails> {
   void _setupNotesListener() {
     _notesSubscription?.cancel();
     _notesSubscription = formController.notesController.document.changes.listen((change) {
-      if (isNoteEdited(change)) formController.markChanged();
+      if (!isNoteEdited(change)) return;
+      formController.markChanged();
+      formController.notesEdited = true;
     });
   }
 

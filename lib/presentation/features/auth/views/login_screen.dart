@@ -8,13 +8,14 @@ import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/last_oauth_provider_store.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/auth/controllers/credentials_form_controller.dart';
-import 'package:heliumapp/presentation/features/auth/widgets/google_account_confirm_sheet.dart';
+import 'package:heliumapp/presentation/features/auth/widgets/google_account_confirmation.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_password_field.dart';
@@ -23,6 +24,7 @@ import 'package:heliumapp/presentation/ui/layout/unauthenticated_scaffold.dart';
 import 'package:heliumapp/utils/app_assets.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/google_avatar_helpers.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:logging/logging.dart';
 import 'package:sign_in_button/sign_in_button.dart';
@@ -60,9 +62,8 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
 
-      final next = GoRouterState.of(context).uri.queryParameters['next'];
-      if (next?.isNotEmpty ?? false) {
-        _nextRoute = Uri.decodeComponent(next!);
+      _nextRoute = NextRoute.read(GoRouterState.of(context).uri.queryParameters);
+      if (_nextRoute != null) {
         showSnackBar(
           context,
           'Please sign in to continue.',
@@ -119,24 +120,26 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
             // Check if account setup is complete. Default to false for OAuth
             // (new users won't have the pref yet, and the setup screen handles
             // the already-complete case by redirecting immediately).
-            final isSetupComplete =
-                PrefService().getBool(SettingsPrefKey.isSetupComplete.key) ??
-                !wasOAuthFlow;
+            final setupStateCode =
+                PrefService().getInt(SettingsPrefKey.setupState.key);
+            final isSetupComplete = setupStateCode == null
+                ? !wasOAuthFlow
+                : setupStateCode == SetupState.complete.code;
 
             if (!isSetupComplete) {
               if (wasOAuthFlow) {
-                context.replace(
+                context.replace(NextRoute.carry(
                   '${AppRoute.setupAccountScreen}?auto_detect_tz=true',
-                );
+                  _nextRoute,
+                ));
               } else {
-                context.replace(AppRoute.setupAccountScreen);
+                context.replace(
+                  NextRoute.carry(AppRoute.setupAccountScreen, _nextRoute),
+                );
               }
             } else {
               // Redirect to intended destination or default to planner
-              final destination = _isValidNextRoute(_nextRoute)
-                  ? _nextRoute!
-                  : AppRoute.plannerScreen;
-              context.replace(destination);
+              context.replace(_nextRoute ?? AppRoute.plannerScreen);
             }
           } else if (state is AuthAccountInactive) {
             _showInactiveAccountSnackBar(context, state.email, state.message);
@@ -200,7 +203,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
             LabelAndTextFormField(
               key: const Key(CredentialsFormController.emailField),
               hintText: 'Email',
-              autofocus: kIsWeb,
+              autofocus: PlatformBehavior.autofocusesOnOpen,
               prefixIcon: Icons.email_outlined,
               controller: _formController.emailController,
               validator: BasicFormController.validateRequiredEmail,
@@ -311,7 +314,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
 
                             if (!context.mounted) return null;
 
-                            return showGoogleAccountConfirmSheet(
+                            return showGoogleAccountConfirmation(
                               parentContext: context,
                               account: account,
                             );
@@ -381,7 +384,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
               child: TextButton(
                 key: const Key(LoginScreen.signupLinkKey),
                 onPressed: () {
-                  context.go(AppRoute.signupScreen);
+                  context.go(NextRoute.carry(AppRoute.signupScreen, _nextRoute));
                 },
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -431,15 +434,6 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
         },
       ),
     );
-  }
-
-  bool _isValidNextRoute(String? route) {
-    if (route == null) return false;
-    final uri = Uri.tryParse(route);
-    return uri != null &&
-        uri.scheme.isEmpty &&
-        uri.host.isEmpty &&
-        uri.path.startsWith('/');
   }
 
   void _onSubmit() {

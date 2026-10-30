@@ -1,3 +1,4 @@
+import 'package:heliumapp/data/models/planner/homework_model.dart';
 import 'package:heliumapp/data/models/planner/request/event_request_model.dart';
 import 'package:heliumapp/data/models/planner/request/homework_request_model.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
@@ -15,11 +16,13 @@ class ResetPlannerItemsEvent extends PlannerItemEvent {
 class FetchPlannerItemScreenDataEvent extends PlannerItemEvent {
   final int? eventId;
   final int? homeworkId;
+  final bool forceRefresh;
 
   FetchPlannerItemScreenDataEvent({
     required super.origin,
     this.eventId,
     this.homeworkId,
+    this.forceRefresh = false,
   });
 }
 
@@ -51,6 +54,9 @@ class UpdateEventEvent extends PlannerItemEvent {
   final int? linkedNoteId;
   final Map<String, dynamic>? noteContent;
   final bool redirectToNotebook;
+  final String? version;
+  final String? linkedNoteVersion;
+  final bool noteEdited;
 
   UpdateEventEvent({
     required super.origin,
@@ -60,6 +66,9 @@ class UpdateEventEvent extends PlannerItemEvent {
     this.linkedNoteId,
     this.noteContent,
     this.redirectToNotebook = false,
+    this.version,
+    this.linkedNoteVersion,
+    this.noteEdited = true,
   });
 }
 
@@ -114,6 +123,11 @@ class UpdateHomeworkEvent extends PlannerItemEvent {
   final int? linkedNoteId;
   final Map<String, dynamic>? noteContent;
   final bool redirectToNotebook;
+  final String? version;
+  final String? linkedNoteVersion;
+  final bool noteEdited;
+
+  final HomeworkModel? previousHomework;
 
   UpdateHomeworkEvent({
     required super.origin,
@@ -125,6 +139,10 @@ class UpdateHomeworkEvent extends PlannerItemEvent {
     this.linkedNoteId,
     this.noteContent,
     this.redirectToNotebook = false,
+    this.version,
+    this.linkedNoteVersion,
+    this.noteEdited = true,
+    this.previousHomework,
   });
 }
 

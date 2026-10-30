@@ -12,6 +12,7 @@ import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/app_version_service.dart';
 import 'package:heliumapp/core/contrast_service.dart';
+import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/fcm_service.dart';
 import 'package:heliumapp/core/feedback_service.dart';
 import 'package:heliumapp/core/log_service.dart';
@@ -23,6 +24,7 @@ import 'package:heliumapp/core/time_zone_database_service.dart';
 import 'package:heliumapp/firebase_environment.dart';
 import 'package:heliumapp/helium_app.dart';
 import 'package:heliumapp/startup_failure_app.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/web_helpers_stub.dart'
     if (dart.library.js_interop) 'package:heliumapp/utils/web_helpers_web.dart';
 import 'package:logging/logging.dart';
@@ -53,6 +55,8 @@ var _bootstrapped = false;
 /// Swallows failures: `pendingFonts` rejects on the first face that will not
 /// load, which would otherwise abort bootstrap short of [runApp].
 Future<void> _preloadBundledFonts() async {
+  GoogleFonts.config.allowRuntimeFetching = false;
+
   try {
     await GoogleFonts.pendingFonts([
       GoogleFonts.poppins(fontWeight: FontWeight.w300),
@@ -76,15 +80,13 @@ Future<void> _bootstrap() async {
   // outside the app's zone routes its callbacks' errors to the wrong one.
   WidgetsFlutterBinding.ensureInitialized();
 
-  GoogleFonts.config.allowRuntimeFetching = false;
-
   await _preloadBundledFonts();
 
   tz.initializeTimeZones();
-  // Awaited by the first screen that needs it.
   unawaited(TimeZoneDatabaseService().ensureLoaded());
 
   await refreshSystemProxy();
+  await PlatformBehavior.initialize();
 
   try {
     await Firebase.initializeApp(options: firebaseOptionsWithOverrides());
@@ -114,6 +116,12 @@ Future<void> _bootstrap() async {
     _log.severe('Preferences initialization failed', e);
     runApp(const StartupFailureApp(onReload: reloadPage));
     return;
+  }
+
+  try {
+    await DioClient().identifyUser();
+  } catch (e, s) {
+    _log.severe('Identifying the stored user failed', e, s);
   }
 
   await AppVersionService().init();

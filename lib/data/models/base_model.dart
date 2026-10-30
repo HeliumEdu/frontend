@@ -1,7 +1,11 @@
 abstract class BaseModel {
   final int id;
 
-  BaseModel({required this.id});
+  /// The raw `updated_at`, kept as a string because a [DateTime] round trip
+  /// loses precision on web.
+  final String? version;
+
+  BaseModel({required this.id, this.version});
 
   @override
   bool operator ==(Object other) =>
@@ -11,7 +15,7 @@ abstract class BaseModel {
           id == other.id;
 
   @override
-  int get hashCode => id.hashCode;
+  int get hashCode => Object.hash(runtimeType, id);
 }
 
 abstract class BaseTitledModel extends BaseModel {
@@ -21,6 +25,7 @@ abstract class BaseTitledModel extends BaseModel {
   BaseTitledModel({
     required super.id,
     required this.title,
+    super.version,
     this.shownOnCalendar,
   });
 

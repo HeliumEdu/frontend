@@ -21,7 +21,7 @@ import 'package:heliumapp/presentation/ui/components/color_selector.dart';
 import 'package:heliumapp/presentation/features/planner/constants/reminder_constants.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/utils/app_globals.dart';
-import 'package:heliumapp/utils/responsive_helpers.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
@@ -236,7 +236,7 @@ class PreferencesScreenState extends State<PreferencesScreen> {
               controlAffinity: ListTileControlAffinity.leading,
               contentPadding: EdgeInsets.zero,
             ),
-            if (!Responsive.isTouchDevice(context))
+            if (PlatformBehavior.showsHoverTooltips)
               HeliumCheckboxListTile(
                 title: Text(
                   'Show tooltips',
@@ -303,52 +303,40 @@ class PreferencesScreenState extends State<PreferencesScreen> {
             ),
 
             _buildSectionHeader('DISPLAY'),
-            Row(
-              children: [
-                SizedBox(width: 160, child: Text('Color for Events', style: AppStyles.formLabel(context))),
-                ColorSelector(
-                  semanticLabel: 'Pick color for Events',
-                  selectedColor: _selectedEventColor,
-                  onColorSelected: (color) {
-                    setState(() {
-                      _selectedEventColor = color;
-                      _isChanged = true;
-                    });
-                  },
-                ),
-              ],
+            ColorSelector(
+              label: 'Color for Events',
+              labelWidth: 160,
+              selectedColor: _selectedEventColor,
+              onColorSelected: (color) {
+                setState(() {
+                  _selectedEventColor = color;
+                  _isChanged = true;
+                });
+              },
             ),
             const SizedBox(height: 14),
-            Row(
-              children: [
-                SizedBox(width: 160, child: Text('Color for grades', style: AppStyles.formLabel(context))),
-                ColorSelector(
-                  semanticLabel: 'Pick color for grades',
-                  selectedColor: _selectedGradeColor,
-                  onColorSelected: (color) {
-                    setState(() {
-                      _selectedGradeColor = color;
-                      _isChanged = true;
-                    });
-                  },
-                ),
-              ],
+            ColorSelector(
+              label: 'Color for grades',
+              labelWidth: 160,
+              selectedColor: _selectedGradeColor,
+              onColorSelected: (color) {
+                setState(() {
+                  _selectedGradeColor = color;
+                  _isChanged = true;
+                });
+              },
             ),
             const SizedBox(height: 14),
-            Row(
-              children: [
-                SizedBox(width: 160, child: Text('Color for Resources', style: AppStyles.formLabel(context))),
-                ColorSelector(
-                  semanticLabel: 'Pick color for Resources',
-                  selectedColor: _selectedResourceColor,
-                  onColorSelected: (color) {
-                    setState(() {
-                      _selectedResourceColor = color;
-                      _isChanged = true;
-                    });
-                  },
-                ),
-              ],
+            ColorSelector(
+              label: 'Color for Resources',
+              labelWidth: 160,
+              selectedColor: _selectedResourceColor,
+              onColorSelected: (color) {
+                setState(() {
+                  _selectedResourceColor = color;
+                  _isChanged = true;
+                });
+              },
             ),
             const SizedBox(height: 4),
             HeliumCheckboxListTile(
@@ -468,7 +456,7 @@ class PreferencesScreenState extends State<PreferencesScreen> {
   }
 
   void onSubmit() {
-    if (_isSubmitting) return;
+    if (_isLoading || _isSubmitting) return;
     setState(() => _isSubmitting = true);
     widget.onActionStarted?.call();
 

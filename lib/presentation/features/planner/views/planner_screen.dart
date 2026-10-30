@@ -27,6 +27,7 @@ import 'package:heliumapp/data/models/planner/external_calendar_event_model.dart
 import 'package:heliumapp/data/models/planner/external_calendar_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
 import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
+import 'package:heliumapp/data/models/planner/resource_model.dart';
 import 'package:heliumapp/data/models/planner/request/event_request_model.dart';
 import 'package:heliumapp/data/models/planner/reminder_model.dart';
 import 'package:heliumapp/data/models/planner/request/homework_request_model.dart';
@@ -49,6 +50,8 @@ import 'package:heliumapp/data/sources/resource_remote_data_source.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
+import 'package:heliumapp/presentation/features/notebook/bloc/note_bloc.dart';
+import 'package:heliumapp/presentation/features/notebook/bloc/note_state.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/attachment_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/attachment_state.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/reminder_bloc.dart';
@@ -73,6 +76,7 @@ import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
+import 'package:heliumapp/presentation/ui/dialogs/helium_bottom_sheet.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/shadow_container.dart';
@@ -83,6 +87,7 @@ import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
 import 'package:heliumapp/presentation/features/planner/widgets/week_column.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/url_helpers.dart';
@@ -220,6 +225,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     for (final g in _courseGroups) g.id: g,
   };
   final Map<int, CategoryModel> _categoriesMap = {};
+  final Map<int, ResourceModel> _resourcesMap = {};
   final List<CategoryModel> _deduplicatedCategories = [];
   bool _isSearchExpanded = false;
   bool _isFilterExpanded = false;
@@ -263,7 +269,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
 
   Offset? _timelineTapPosition;
 
-  int? _deferredOpenItemId;
+  PlannerItemBaseModel? _deferredOpenItem;
   VoidCallback? _deferredOpenAction;
 
   int _calendarItemsDisplayCount = _monthMinItemDisplayCount;
@@ -397,7 +403,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     _pendingToggleTimers.clear();
     _pendingToggleValues.clear();
     _inFlightCompletionCounts.clear();
-    _deferredOpenItemId = null;
+    _deferredOpenItem = null;
     _deferredOpenAction = null;
     _plannerItemDataSource?.dispose();
     _searchController.dispose();
@@ -453,10 +459,8 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
           _plannerItemDataSource!.isMonthView =
               _currentView == PlannerView.month;
 
-          if (_courses.isNotEmpty) {
-            _plannerItemDataSource!.courses = _courses;
-            _plannerItemDataSource!.courseGroupsById = _courseGroupsById;
-            _plannerItemDataSource!.categoriesMap = _categoriesMap;
+          if (!isLoading) {
+            _applyScreenDataToDataSource();
           }
 
           _plannerItemDataSource!.restoreFiltersIfEnabled();
@@ -476,7 +480,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
         listener: (context, state) {
           if (state is PlannerScreenDataFetched) {
             setState(() => screenError = null);
-            _populateInitialCalendarStateData(state);
+            _populateInitialStateData(state);
 
             // The range cache short-circuits handleLoadMore, so an
             // invalidated Dio cache alone refetches nothing.
@@ -536,10 +540,10 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
             _plannerItemDataSource!.addPlannerItem(state.event);
           } else if (state is EventUpdated) {
             _plannerItemDataSource!.updatePlannerItem(state.event);
-            _executeDeferredOpen(state.event.id);
+            _executeDeferredOpen(state.event);
           } else if (state is EventDeleted) {
             showSnackBar(context, 'Event deleted.');
-            _plannerItemDataSource!.removePlannerItem(state.id);
+            _plannerItemDataSource!.removePlannerItem(PlannerItemType.event, state.id);
           } else if (state is AllEventsDeleted) {
             _log.info('All Events deleted, refreshing calendar sources');
 
@@ -557,30 +561,44 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
             unawaited(_refreshExternalCalendarsMap());
           } else if (state is HomeworkCreated) {
             _plannerItemDataSource!.addPlannerItem(state.homework);
+          } else if (state is PlannerItemScreenDataFetched &&
+              state.plannerItem != null) {
+            final plannerItem = state.plannerItem!;
+            _plannerItemDataSource!.updatePlannerItem(
+              plannerItem,
+              hasPendingCompletionWrite: _hasPendingCompletionWrite(
+                plannerItem.id,
+              ),
+            );
           } else if (state is PlannerItemsError) {
-            if (!isShowingErrorCard) {
+            if (state.origin == EventOrigin.screen && !isShowingErrorCard) {
               showSnackBar(context, state.message!, type: SnackType.error);
             }
             for (final id in _inFlightCompletionCounts.keys) {
               _plannerItemDataSource!.clearCompletedOverride(id);
             }
             _inFlightCompletionCounts.clear();
-            _deferredOpenItemId = null;
+            _deferredOpenItem = null;
             _deferredOpenAction = null;
           } else if (state is HomeworkUpdated) {
             _decrementInFlightCompletion(state.homework.id);
-            final previousHomework = _plannerItemDataSource!.allHomeworks
-                .firstWhereOrNull((h) => h.id == state.homework.id);
+            final previousHomework =
+                state.previousHomework ??
+                _plannerItemDataSource!.allHomeworks.firstWhereOrNull(
+                  (h) => h.id == state.homework.id,
+                );
             _plannerItemDataSource!.updatePlannerItem(
               state.homework,
               hasPendingCompletionWrite: _hasPendingCompletionWrite(
                 state.homework.id,
               ),
             );
-            _executeDeferredOpen(state.homework.id);
+            _executeDeferredOpen(state.homework);
             if (state.homework.completed &&
                 previousHomework?.completed == false) {
-              FeedbackService().triggerReviewRequest();
+              if (!_isAwaitingConflictResolution(state)) {
+                FeedbackService().scheduleReviewRequest();
+              }
               unawaited(
                 AnalyticsService().logEvent(
                   name: AnalyticsEvent.homeworkComplete,
@@ -622,7 +640,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
             }
           } else if (state is HomeworkDeleted) {
             showSnackBar(context, 'Assignment deleted.');
-            _plannerItemDataSource!.removePlannerItem(state.id);
+            _plannerItemDataSource!.removePlannerItem(PlannerItemType.homework, state.id);
           }
         },
       ),
@@ -661,6 +679,19 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
                 ),
               );
             }
+          }
+        },
+      ),
+      BlocListener<NoteBloc, NoteState>(
+        listenWhen: (previous, current) =>
+            current is NoteCreated || current is NoteUpdated || current is NoteDeleted,
+        listener: (context, state) {
+          if (state is NoteCreated) {
+            _plannerItemDataSource?.syncLinkedNote(state.note.id, note: state.note);
+          } else if (state is NoteUpdated) {
+            _plannerItemDataSource?.syncLinkedNote(state.note.id, note: state.note);
+          } else if (state is NoteDeleted) {
+            _plannerItemDataSource?.syncLinkedNote(state.noteId);
           }
         },
       ),
@@ -963,7 +994,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
               !usesCustomWeekColumn &&
               showWeekNumbers,
           allowDragAndDrop:
-              !Responsive.isTouchDevice(context) ||
+              PlatformBehavior.allowsDragAndDropByDefault ||
               (userSettings?.dragAndDropOnMobile ??
                   FallbackConstants.defaultDragAndDropOnMobile),
           dragAndDropSettings: DragAndDropSettings(
@@ -995,7 +1026,11 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
             appointmentItemHeight: agendaHeight,
             placeholderTextStyle: AppStyles.smallSecondaryText(context),
             monthHeaderSettings: MonthHeaderSettings(
-              monthTextStyle: AppStyles.headingText(context),
+              monthTextStyle: AppStyles.headingText(context).copyWith(
+                color: HeliumColors.highestContrastTextColor(
+                  context.colorScheme.primary,
+                ),
+              ),
               backgroundColor: context.colorScheme.primary,
               height: 90,
             ),
@@ -1045,7 +1080,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
           timeSlotViewSettings: TimeSlotViewSettings(
             minimumAppointmentDuration: const Duration(minutes: 32),
             timeTextStyle: AppStyles.smallSecondaryText(context).copyWith(
-              color: context.colorScheme.onSurface.withValues(alpha: 0.6),
+              color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
             ),
             dayFormat: HeliumDateTime.dayNameShortPattern,
             timeFormat: HeliumTime.timeRulerPattern,
@@ -1151,15 +1186,15 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
         ? plannerItem.id
         : null;
 
-    _deferredOpenItemId = null;
+    _deferredOpenItem = null;
     _deferredOpenAction = null;
 
     final hasPendingWrite =
         (homeworkId != null && _hasPendingCompletionWrite(homeworkId)) ||
-        _plannerItemDataSource!.hasTimeOverride(plannerItem.id);
+        _plannerItemDataSource!.hasTimeOverride(plannerItem);
 
     if (hasPendingWrite) {
-      _deferredOpenItemId = plannerItem.id;
+      _deferredOpenItem = plannerItem;
       _deferredOpenAction = () {
         if (!mounted) return;
         showPlannerItemAdd(
@@ -1381,7 +1416,6 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
               Material(
                 color: Colors.transparent,
                 child: Semantics(
-                  label: 'Pick date',
                   button: true,
                   child: InkWell(
                     onTap: _openDatePicker,
@@ -2120,10 +2154,11 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
         plannerItem.start,
         userSettings!.timeZone,
       );
-      final Duration duration = tz.TZDateTime.from(
+      final endDateTime = tz.TZDateTime.from(
         plannerItem.end,
         userSettings!.timeZone,
-      ).difference(startDateTime);
+      );
+      final Duration duration = endDateTime.difference(startDateTime);
 
       final roundedMinute = PlannerHelper.roundMinute(
         dropDetails.droppingTime!.minute,
@@ -2141,10 +2176,12 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
             ? startDateTime.minute
             : roundedMinute,
       );
-      final DateTime end = start.add(duration);
+      final DateTime end = plannerItem.allDay
+          ? HeliumDateTime.allDayEndAfterMove(start, startDateTime, endDateTime)
+          : start.add(duration);
 
       _plannerItemDataSource!.setTimeOverride(
-        plannerItem.id,
+        plannerItem,
         start.toIso8601String(),
         end.toIso8601String(),
       );
@@ -2189,7 +2226,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     if (dragDetails.appointment is PlannerItemBaseModel) {
       final item = dragDetails.appointment as PlannerItemBaseModel;
       final hovered = _pointerDownHoveredItem;
-      final isMismatch = hovered != null && hovered.id != item.id;
+      final isMismatch = hovered != null && hovered != item;
 
       if (isMismatch) {
         _log.warning(
@@ -2244,7 +2281,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
         PlannerHelper.roundMinute(resizeDetails.endTime!.minute),
       );
       if (plannerItem.allDay) {
-        end = end.add(const Duration(days: 1));
+        end = HeliumDateTime.addDays(end, 1);
       }
 
       // Warn if homework is being moved outside course date range
@@ -2253,7 +2290,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
       }
 
       _plannerItemDataSource!.setTimeOverride(
-        plannerItem.id,
+        plannerItem,
         start.toIso8601String(),
         end.toIso8601String(),
       );
@@ -2478,7 +2515,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     // https://github.com/syncfusion/flutter-widgets/issues/2519
     // Skip for agenda-style items which handle taps internally via column zones.
     if (_currentView == PlannerView.month &&
-        Responsive.isTouchDevice(context) &&
+        PlatformBehavior.usesTouchInteractions &&
         !isInAgenda) {
       calendarItemWidget = GestureDetector(
         onTap: () {
@@ -2498,7 +2535,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
       child: MouseRegion(
         onEnter: (_) => _lastHoveredItem = plannerItem,
         onExit: (_) {
-          if (_lastHoveredItem?.id == plannerItem.id) {
+          if (_lastHoveredItem == plannerItem) {
             _lastHoveredItem = null;
           }
         },
@@ -2546,9 +2583,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     return _plannerItemDataSource
             ?.getItemsForDay(date)
             .firstWhereOrNull(
-              (candidate) =>
-                  candidate.id == item.id &&
-                  candidate.plannerItemType == item.plannerItemType,
+              (candidate) => candidate == item,
             ) ??
         item;
   }
@@ -2608,7 +2643,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     bool isInAgendaStyle = false,
   }) {
     if (_isCalendarInteractionInProgress ||
-        Responsive.isTouchDevice(context) ||
+        !PlatformBehavior.showsHoverTooltips ||
         !(userSettings?.showPlannerTooltips ??
             FallbackConstants.defaultShowPlannerTooltips)) {
       return child;
@@ -2697,7 +2732,8 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
           ),
         );
       }
-      if (GradeHelper.parseGrade(plannerItem.currentGrade) != null) {
+      if (_plannerItemDataSource!.isHomeworkCompleted(plannerItem) &&
+          GradeHelper.parseGrade(plannerItem.currentGrade) != null) {
         rows.add(
           _PlannerTooltipRow.text(
             icon: Icons.assignment_turned_in_outlined,
@@ -3156,7 +3192,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     }
 
     if (plannerItem is CourseScheduleEventModel &&
-        Responsive.showItemActions(context)) {
+        PlatformBehavior.showItemActions(context)) {
       buttons.add(
         Semantics(
           label: 'More',
@@ -3276,7 +3312,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     final isCheckbox =
         plannerItem is HomeworkModel &&
         PlannerHelper.shouldShowCheckbox(plannerItem, width);
-    final useTouchTargets = Responsive.useTouchTargets(context);
+    final useTouchTargets = PlatformBehavior.usesTouchTargets;
 
     Widget leftContent(Widget icon) => Padding(
       padding: const EdgeInsets.only(left: 8),
@@ -3393,7 +3429,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     // On touch the item's own detector owns checkbox taps, so the recognizer
     // survives the SfCalendar rebuild that a toggle triggers.
     final usesCheckboxZone =
-        Responsive.useTouchTargets(context) &&
+        PlatformBehavior.usesTouchTargets &&
         PlannerHelper.shouldShowCheckbox(plannerItem, width);
     if (usesCheckboxZone && inlineIcon != null) {
       inlineIcon = IgnorePointer(child: inlineIcon);
@@ -3726,7 +3762,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     );
   }
 
-  void _populateInitialCalendarStateData(PlannerScreenDataFetched state) {
+  void _populateInitialStateData(PlannerScreenDataFetched state) {
     _log.info(
       'Planner screen data loaded: ${state.courses.length} courses, '
       '${state.categories.length} categories',
@@ -3737,16 +3773,12 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
       for (final category in state.categories) {
         _categoriesMap[category.id] = category;
       }
+      _resourcesMap
+        ..clear()
+        ..addAll({for (final r in state.resources) r.id: r});
 
       if (_plannerItemDataSource != null) {
-        _plannerItemDataSource!.courses = _courses;
-        _plannerItemDataSource!.courseGroupsById = {
-          for (final g in _courseGroups) g.id: g,
-        };
-        _plannerItemDataSource!.categoriesMap = _categoriesMap;
-        _plannerItemDataSource!.resourcesMap = {
-          for (final r in state.resources) r.id: r,
-        };
+        _applyScreenDataToDataSource();
       }
 
       _deduplicatedCategories.addAll(
@@ -3755,6 +3787,13 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
 
       isLoading = false;
     });
+  }
+
+  void _applyScreenDataToDataSource() {
+    _plannerItemDataSource!.courses = _courses;
+    _plannerItemDataSource!.courseGroupsById = _courseGroupsById;
+    _plannerItemDataSource!.categoriesMap = _categoriesMap;
+    _plannerItemDataSource!.resourcesMap = _resourcesMap;
   }
 
   void _goToToday() {
@@ -3823,6 +3862,9 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     });
   }
 
+  bool _isAwaitingConflictResolution(HomeworkUpdated state) =>
+      state.linkedNoteSave?.isConflict ?? false;
+
   bool _hasPendingCompletionWrite(int homeworkId) =>
       _pendingToggleTimers.containsKey(homeworkId) ||
       _inFlightCompletionCounts.containsKey(homeworkId);
@@ -3836,10 +3878,10 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     }
   }
 
-  void _executeDeferredOpen(int itemId) {
-    if (_deferredOpenItemId != itemId) return;
+  void _executeDeferredOpen(PlannerItemBaseModel plannerItem) {
+    if (_deferredOpenItem != plannerItem) return;
     final action = _deferredOpenAction;
-    _deferredOpenItemId = null;
+    _deferredOpenItem = null;
     _deferredOpenAction = null;
     if (action == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => action());
@@ -4043,7 +4085,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
                 maxHeight: MediaQuery.of(context).size.height * 0.75,
               ),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
+          padding: Responsive.sheetContentPadding(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -4446,14 +4488,8 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     }
 
     if (isMobile) {
-      showModalBottomSheet(
+      showHeliumBottomSheet(
         context: context,
-        useRootNavigator: true,
-        isScrollControlled: true,
-        backgroundColor: context.colorScheme.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        ),
         builder: (context) => StatefulBuilder(builder: buildContent),
       );
     } else {
@@ -4514,7 +4550,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
         ),
         child: SingleChildScrollView(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: Responsive.sheetContentPadding(menuContext),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -4567,14 +4603,8 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     final isMobile = Responsive.isMobile(context);
 
     if (isMobile) {
-      showModalBottomSheet(
+      showHeliumBottomSheet(
         context: context,
-        useRootNavigator: true,
-        isScrollControlled: true,
-        backgroundColor: context.colorScheme.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        ),
         builder: (context) => StatefulBuilder(
           builder: (ctx, ss) =>
               _buildViewMenuContent(ctx, ss, isMobile: isMobile),
@@ -4695,7 +4725,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     return Icon(
       Icons.repeat,
       size: 12,
-      color: foregroundColor.withValues(alpha: 0.75),
+      color: foregroundColor.withValues(alpha: AppStyles.increasedContrastAlpha(0.75)),
     );
   }
 
@@ -4757,35 +4787,41 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     final dataSource = _plannerItemDataSource;
 
     Widget buildBox(bool isCompleted) {
-      return SizedBox(
-        width: PlannerHelper.checkboxWidth,
-        height: PlannerHelper.checkboxWidth,
-        child: Transform.scale(
-          scale: AppStyles.calendarItemPrefixScale(context),
-          child: Container(
-            decoration: BoxDecoration(
-              color: isCompleted ? primary : Colors.transparent,
-              border: Border.all(
-                color: isCompleted
-                    ? primary
-                    : foregroundColor.withValues(alpha: 0.7),
-                width: 2,
+      return Semantics(
+        container: true,
+        checked: isCompleted,
+        label: 'Complete ${homework.title}',
+        onTap: () => _toggleHomeworkCompleted(homework, completedOverride),
+        child: SizedBox(
+          width: PlannerHelper.checkboxWidth,
+          height: PlannerHelper.checkboxWidth,
+          child: Transform.scale(
+            scale: AppStyles.calendarItemPrefixScale(context),
+            child: Container(
+              decoration: BoxDecoration(
+                color: isCompleted ? primary : Colors.transparent,
+                border: Border.all(
+                  color: isCompleted
+                      ? primary
+                      : foregroundColor.withValues(alpha: AppStyles.increasedContrastAlpha(0.7)),
+                  width: 2,
+                ),
+                borderRadius: BorderRadius.circular(2),
               ),
-              borderRadius: BorderRadius.circular(2),
-            ),
-            child: isCompleted
-                ? Center(
-                    child: Transform.translate(
-                      offset: const Offset(-1.5, -1.5),
-                      child: Icon(
-                        Icons.check,
-                        size: 17,
-                        weight: 700,
-                        color: onPrimary,
+              child: isCompleted
+                  ? Center(
+                      child: Transform.translate(
+                        offset: const Offset(-1.5, -1.5),
+                        child: Icon(
+                          Icons.check,
+                          size: 17,
+                          weight: 700,
+                          color: onPrimary,
+                        ),
                       ),
-                    ),
-                  )
-                : null,
+                    )
+                  : null,
+            ),
           ),
         ),
       );
@@ -4798,13 +4834,8 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () {
-          final current =
-              dataSource?.isHomeworkCompleted(homework) ??
-              completedOverride ??
-              homework.completed;
-          _onToggleCompleted(homework, !current);
-        },
+        excludeFromSemantics: true,
+        onTap: () => _toggleHomeworkCompleted(homework, completedOverride),
         child: dataSource != null
             ? ListenableBuilder(
                 listenable: dataSource.changeNotifier,
@@ -4816,6 +4847,14 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
             : buildBox(completedOverride ?? homework.completed),
       ),
     );
+  }
+
+  void _toggleHomeworkCompleted(HomeworkModel homework, bool? completedOverride) {
+    final current =
+        _plannerItemDataSource?.isHomeworkCompleted(homework) ??
+        completedOverride ??
+        homework.completed;
+    _onToggleCompleted(homework, !current);
   }
 
   Widget _buildPrefixIconWidget(
@@ -4831,7 +4870,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
         child: Icon(
           icon,
           size: PlannerHelper.checkboxWidth,
-          color: foregroundColor.withValues(alpha: 0.7),
+          color: foregroundColor.withValues(alpha: AppStyles.increasedContrastAlpha(0.7)),
         ),
       ),
     );
@@ -4849,7 +4888,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     final foregroundColor = backgroundColor.contrasting;
     final timeStyle = AppStyles.calendarItemTextLight(
       context,
-    ).copyWith(color: foregroundColor.withValues(alpha: 0.7));
+    ).copyWith(color: foregroundColor.withValues(alpha: AppStyles.increasedContrastAlpha(0.7)));
     final timeSpan = TextSpan(
       text: HeliumDateTime.formatTime(
         HeliumDateTime.toLocal(plannerItem.start, userSettings!.timeZone),
@@ -4901,7 +4940,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
                 (isInAgenda
                         ? AppStyles.smallSecondaryTextLight(context)
                         : AppStyles.calendarItemTextLight(context))
-                    .copyWith(color: foregroundColor.withValues(alpha: 0.7)),
+                    .copyWith(color: foregroundColor.withValues(alpha: AppStyles.increasedContrastAlpha(0.7))),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -4925,7 +4964,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
     return Icon(
       Icons.repeat,
       size: 10,
-      color: foregroundColor.withValues(alpha: 0.4),
+      color: foregroundColor.withValues(alpha: AppStyles.increasedContrastAlpha(0.4)),
     );
   }
 
@@ -4939,7 +4978,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
         Icon(
           Icons.language,
           size: 10,
-          color: foregroundColor.withValues(alpha: 0.4),
+          color: foregroundColor.withValues(alpha: AppStyles.increasedContrastAlpha(0.4)),
         ),
         const SizedBox(width: 2),
         Expanded(
@@ -4949,7 +4988,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
                 (isInAgenda
                         ? AppStyles.smallSecondaryTextLight(context)
                         : AppStyles.calendarItemTextLight(context))
-                    .copyWith(color: foregroundColor.withValues(alpha: 0.7)),
+                    .copyWith(color: foregroundColor.withValues(alpha: AppStyles.increasedContrastAlpha(0.7))),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -4969,7 +5008,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
         Icon(
           Icons.pin_drop_outlined,
           size: 10,
-          color: foregroundColor.withValues(alpha: 0.4),
+          color: foregroundColor.withValues(alpha: AppStyles.increasedContrastAlpha(0.4)),
         ),
         const SizedBox(width: 2),
         Expanded(
@@ -4979,7 +5018,7 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
                 (isInAgenda
                         ? AppStyles.smallSecondaryTextLight(context)
                         : AppStyles.calendarItemTextLight(context))
-                    .copyWith(color: foregroundColor.withValues(alpha: 0.7)),
+                    .copyWith(color: foregroundColor.withValues(alpha: AppStyles.increasedContrastAlpha(0.7))),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),

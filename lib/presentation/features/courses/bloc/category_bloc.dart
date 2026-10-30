@@ -24,7 +24,7 @@ class CategoryBloc extends Bloc<CategoryEvent, CategoryState> {
     FetchCategoriesEvent event,
     Emitter<CategoryState> emit,
   ) async {
-    emit(CategoriesLoading(origin: event.origin));
+    if (!event.passive) emit(CategoriesLoading(origin: event.origin));
     try {
       final categories = await categoryRepository.getCategories(
         courseId: event.courseId,
@@ -81,8 +81,14 @@ class CategoryBloc extends Bloc<CategoryEvent, CategoryState> {
         event.courseId,
         event.categoryId,
         event.request,
+        version: event.version,
       );
       emit(CategoryUpdated(origin: event.origin, category: category));
+    } on ConflictException catch (e) {
+      emit(CategoryConflict(
+        origin: event.origin,
+        latest: CategoryModel.fromJson(e.latest),
+      ));
     } on HeliumException catch (e) {
       emit(CategoriesError(origin: event.origin, message: e.message));
     } catch (e) {

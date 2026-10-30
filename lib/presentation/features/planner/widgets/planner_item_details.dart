@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -30,6 +29,8 @@ import 'package:heliumapp/presentation/ui/components/select_field.dart';
 import 'package:heliumapp/presentation/ui/feedback/info_container.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
+import 'package:heliumapp/presentation/ui/feedback/conflict_dialog.dart';
+import 'package:heliumapp/domain/linked_note_saver.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/flow/multi_step_container.dart';
 import 'package:heliumapp/presentation/ui/components/drop_down.dart';
@@ -48,8 +49,8 @@ import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/quill_helpers.dart';
-import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:logging/logging.dart';
 import 'package:timezone/standalone.dart' as tz;
@@ -91,7 +92,8 @@ class PlannerItemDetails extends StatefulWidget {
   State<PlannerItemDetails> createState() => PlannerItemDetailsState();
 }
 
-class PlannerItemDetailsState extends State<PlannerItemDetails> {
+class PlannerItemDetailsState extends State<PlannerItemDetails>
+    with ConflictResolvableForm<PlannerItemDetails> {
   final PlannerItemFormController formController = PlannerItemFormController();
   final FocusNode _titleFocusNode = FocusNode();
   final FocusNode _notesFocusNode = FocusNode();
@@ -118,6 +120,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
   List<ResourceModel> _resources = [];
   String? _preferredCategoryName;
   List<String> _preferredResourceNames = [];
+
+  bool _isItemConflict = false;
 
   @override
   void initState() {
@@ -149,8 +153,21 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
         origin: EventOrigin.subScreen,
         eventId: _eventId,
         homeworkId: _homeworkId,
+        forceRefresh: true,
       ),
     );
+  }
+
+  @override
+  void loadLatest() => loadEntity(eventId: _eventId, homeworkId: _homeworkId);
+
+  void applyConflict({
+    PlannerItemBaseModel? savedItem,
+    LinkedNoteSave? linkedNoteSave,
+  }) {
+    _isItemConflict = savedItem == null;
+    if (savedItem != null) setState(() => _plannerItem = savedItem);
+    formController.applyLinkedNoteSave(linkedNoteSave);
   }
 
   @override
@@ -200,6 +217,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
         origin: EventOrigin.subScreen,
         eventId: eventId,
         homeworkId: homeworkId,
+        forceRefresh: true,
       ),
     );
   }
@@ -273,7 +291,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
                   LabelAndTextFormField(
                     key: const Key(PlannerItemFormController.titleField),
                     label: 'Title',
-                    autofocus: kIsWeb,
+                    autofocus: PlatformBehavior.autofocusesOnOpen,
                     focusNode: _titleFocusNode,
                     controller: formController.titleController,
                     validator: BasicFormController.validateRequiredField,
@@ -610,9 +628,11 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
     setState(() => _isSubmitting = false);
   }
 
+  @override
   Future<void> onSubmit({bool redirectToNotebook = false}) async {
     if (isLoading || _error != null || _isSubmitting) return;
     _log.info('Submitting planner item (isEvent=$_isEvent, isEdit=${widget.isEdit}, redirectToNotebook=$redirectToNotebook)');
+    setState(formController.normalizeGrade);
     if (formController.validateAndScrollToError()) {
       final selectedCourse = _courseById(formController.selectedCourse);
 
@@ -655,7 +675,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
       String end;
       if (formController.showEndDateTime) {
         final endDateForApi = formController.isAllDay
-            ? formController.endDate.add(const Duration(days: 1))
+            ? HeliumDateTime.addDays(formController.endDate, 1)
             : formController.endDate;
         end = HeliumDateTime.formatDateAndTimeForApi(
           endDateForApi,
@@ -664,9 +684,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
         );
       } else {
         if (formController.isAllDay) {
-          final endDate = formController.startDate.add(
-            const Duration(days: 1),
-          );
+          final endDate = HeliumDateTime.addDays(formController.startDate, 1);
           end = HeliumDateTime.formatDateAndTimeForApi(
             endDate,
             null,
@@ -697,6 +715,13 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
               linkedNoteId: formController.linkedNoteId,
               noteContent: noteContent,
               redirectToNotebook: redirectToNotebook,
+              version: isOverwriting && _isItemConflict
+                  ? null
+                  : (_plannerItem as EventModel?)?.version,
+              linkedNoteVersion: formController.linkedNoteVersionToSend(
+                overwrite: isOverwriting,
+              ),
+              noteEdited: formController.notesEdited,
             ),
           );
         } else {
@@ -712,7 +737,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
       } else {
         String? gradeValue;
         if (formController.isCompleted) {
-          final gradeText = HeliumNumber.normalize(formController.gradeController.text);
+          final gradeText = GradeHelper.normalizeFraction(formController.gradeController.text);
           gradeValue = gradeText.isEmpty ? '-1/100' : gradeText;
         } else if (!widget.isEdit) {
           gradeValue = '-1/100';
@@ -746,6 +771,13 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
               linkedNoteId: formController.linkedNoteId,
               noteContent: noteContent,
               redirectToNotebook: redirectToNotebook,
+              version:
+                  isOverwriting && _isItemConflict ? null : homework.version,
+              linkedNoteVersion: formController.linkedNoteVersionToSend(
+                overwrite: isOverwriting,
+              ),
+              noteEdited: formController.notesEdited,
+              previousHomework: homework,
             ),
           );
         } else {
@@ -773,7 +805,9 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
   void _setupNotesListener() {
     _notesSubscription?.cancel();
     _notesSubscription = formController.notesController.document.changes.listen((change) {
-      if (isNoteEdited(change)) formController.markChanged();
+      if (!isNoteEdited(change)) return;
+      formController.markChanged();
+      formController.notesEdited = true;
     });
   }
 
@@ -828,7 +862,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
               value: c,
               label: weightedCourseIds.contains(c.course)
                   ? (c.weight > 0
-                      ? '${c.title} (${HeliumNumber.format(c.weight, fractionDigits: 0)}%)'
+                      ? '${c.title} (${HeliumNumber.formatPercent(c.weight, fractionDigits: 0)})'
                       : '${c.title} (Not Graded)')
                   : c.title,
               iconData: Icons.category_outlined,
@@ -870,9 +904,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
           widget.userSettings!.timeZone,
         );
         if (formController.isAllDay) {
-          formController.endDate = endDateTime.subtract(
-            const Duration(days: 1),
-          );
+          formController.endDate = HeliumDateTime.addDays(endDateTime, -1);
         } else {
           formController.endDate = endDateTime;
           formController.endTime = TimeOfDay.fromDateTime(endDateTime);
@@ -890,7 +922,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
             if (plannerItem.currentGrade == '-1/100') {
               formController.gradeController.text = '';
             } else {
-              formController.gradeController.text = plannerItem.currentGrade!;
+              formController.gradeController.text = HeliumNumber.localize(plannerItem.currentGrade!);
             }
           }
 
@@ -930,15 +962,9 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
       }
     }
 
-    if (widget.isEdit && state.linkedNote != null) {
-      formController.linkedNoteId = state.linkedNote!.id;
-      formController.notesController.dispose();
-      formController.notesController = heliumQuillController(
-        document: state.linkedNote!.content != null
-            ? tryParseNotesDocument(state.linkedNote!.content) ??
-                buildUnrenderableNotePlaceholder()
-            : null,
-      );
+    if (widget.isEdit) {
+      formController.loadLinkedNote(state.linkedNote);
+      _isItemConflict = false;
     }
 
     setState(() {
@@ -951,8 +977,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
       _setupNotesListener();
     });
 
-    // Request focus once on mobile for create mode
-    if (!_hasRequestedInitialFocus && !kIsWeb && !widget.isEdit) {
+    // Request focus once on touch devices for create mode
+    if (!_hasRequestedInitialFocus && !PlatformBehavior.autofocusesOnOpen && !widget.isEdit) {
       _hasRequestedInitialFocus = true;
       // Defer focus request so the text field is attached to the tree before
       // requestFocus is called; BLoC listeners fire during the build pipeline
@@ -1034,9 +1060,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails> {
       initialTime: isStartTime
           ? formController.startTime
           : formController.endTime,
-      initialEntryMode: Responsive.isTouchDevice(context)
-          ? TimePickerEntryMode.dial
-          : TimePickerEntryMode.input,
+      initialEntryMode: PlatformBehavior.timePickerEntryMode,
       confirmText: 'Select',
     );
 

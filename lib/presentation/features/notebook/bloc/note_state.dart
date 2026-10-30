@@ -22,7 +22,13 @@ class NotesLoading extends NoteState {
 }
 
 class NotesError extends NoteState {
-  NotesError({required super.origin, required super.message});
+  final bool canRetry;
+
+  NotesError({
+    required super.origin,
+    required super.message,
+    this.canRetry = true,
+  });
 }
 
 class NotesFetched extends NoteState {
@@ -119,6 +125,36 @@ class NoteUpdated extends NoteState {
   final NoteModel note;
 
   NoteUpdated({
+    required super.origin,
+    required this.note,
+  });
+}
+
+class NoteConflict extends NoteState {
+  final int noteId;
+  final NoteModel latest;
+
+  NoteConflict({
+    required super.origin,
+    required this.noteId,
+    required this.latest,
+  });
+}
+
+class NoteMissing extends NotesError {
+  final int noteId;
+
+  NoteMissing({
+    required super.origin,
+    required super.message,
+    required this.noteId,
+  });
+}
+
+class NoteRefreshed extends NoteState {
+  final NoteModel note;
+
+  NoteRefreshed({
     required super.origin,
     required this.note,
   });

@@ -28,8 +28,9 @@ abstract class CourseRemoteDataSource extends BaseDataSource {
 
   Future<CourseGroupModel> updateCourseGroup(
     int groupId,
-    CourseGroupRequestModel request,
-  );
+    CourseGroupRequestModel request, {
+    String? version,
+  });
 
   Future<void> deleteCourseGroup(int groupId);
 
@@ -47,8 +48,9 @@ abstract class CourseRemoteDataSource extends BaseDataSource {
   Future<CourseModel> updateCourse(
     int groupId,
     int courseId,
-    CourseRequestModel request,
-  );
+    CourseRequestModel request, {
+    String? version,
+  });
 
   Future<void> deleteCourse(int groupId, int courseId);
 
@@ -58,7 +60,7 @@ abstract class CourseRemoteDataSource extends BaseDataSource {
     List<DateTime> exceptions,
   );
 
-  Future<void> updateCourseGroupExceptions(
+  Future<CourseGroupModel> updateCourseGroupExceptions(
     int groupId,
     List<DateTime> exceptions,
   );
@@ -188,14 +190,16 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
   Future<CourseModel> updateCourse(
     int groupId,
     int courseId,
-    CourseRequestModel request,
-  ) async {
+    CourseRequestModel request, {
+    String? version,
+  }) async {
     try {
       _log.info('Updating Course $courseId in CourseGroup $groupId ...');
 
       final response = await dioClient.dio.put(
         ApiUrl.plannerCourseGroupsCoursesDetailsUrl(groupId, courseId),
         data: request.toJson(),
+        options: ifMatchOptions(version),
       );
 
       if (response.statusCode == 200) {
@@ -350,13 +354,15 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
   @override
   Future<CourseGroupModel> updateCourseGroup(
     int groupId,
-    CourseGroupRequestModel request,
-  ) async {
+    CourseGroupRequestModel request, {
+    String? version,
+  }) async {
     try {
       _log.info('Updating CourseGroup $groupId ...');
       final response = await dioClient.dio.put(
         ApiUrl.plannerCourseGroupsDetailsUrl(groupId),
         data: request.toJson(),
+        options: ifMatchOptions(version),
       );
 
       if (response.statusCode == 200) {
@@ -433,7 +439,7 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
   }
 
   @override
-  Future<void> updateCourseGroupExceptions(
+  Future<CourseGroupModel> updateCourseGroupExceptions(
     int groupId,
     List<DateTime> exceptions,
   ) async {
@@ -448,6 +454,7 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
       if (response.statusCode == 200) {
         _log.info('... exceptions for CourseGroup $groupId updated');
         await dioClient.cacheService.invalidateAll();
+        return CourseGroupModel.fromJson(response.data);
       } else {
         throw unexpectedStatus(response, 'Failed to update group exceptions.');
       }

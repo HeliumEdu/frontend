@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/data/models/base_model.dart';
@@ -11,6 +11,7 @@ import 'package:heliumapp/presentation/features/courses/bloc/course_event.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_state.dart';
 import 'package:heliumapp/presentation/features/courses/dialogs/course_exceptions_dialog.dart';
 import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
+import 'package:heliumapp/presentation/ui/dialogs/conflict_resolving_dialog.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/features/courses/controllers/course_group_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
@@ -20,6 +21,7 @@ import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.d
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 
 class _CourseGroupProvidedWidget extends StatefulWidget {
   final bool isEdit;
@@ -32,7 +34,8 @@ class _CourseGroupProvidedWidget extends StatefulWidget {
 }
 
 class _CourseGroupWidgetState
-    extends BaseDialogState<_CourseGroupProvidedWidget> {
+    extends BaseDialogState<_CourseGroupProvidedWidget>
+    with ConflictResolvingDialog<_CourseGroupProvidedWidget, CourseGroupModel> {
   final CourseGroupFormController _formController = CourseGroupFormController();
   late List<DateTime> _groupExceptions;
 
@@ -47,19 +50,39 @@ class _CourseGroupWidgetState
     super.initState();
 
     if (widget.isEdit) {
-      _formController.titleController.text = widget.group!.title;
-      _formController.startDate = widget.group!.startDate;
-      _formController.endDate = widget.group!.endDate;
-      _formController.shownOnCalendar = widget.group!.shownOnCalendar!;
-      _groupExceptions = List<DateTime>.from(widget.group!.exceptions);
+      _populateInitialStateData(widget.group!);
+      isLoading = true;
+      context.read<CourseBloc>().add(
+        FetchCoursesScreenDataEvent(
+          origin: EventOrigin.dialog,
+          forceRefresh: true,
+          passive: true,
+        ),
+      );
     } else {
-      _formController.markChanged();
+      _formController.markChanged(userInitiated: false);
       _groupExceptions = [];
       _formController.titleController.clear();
       _formController.startDate = DateTime.now();
       _formController.endDate = DateTime.now().add(const Duration(days: 30));
       _formController.shownOnCalendar = true;
     }
+  }
+
+  void _populateInitialStateData(CourseGroupModel group) {
+    _formController.titleController.text = group.title;
+    _formController.startDate = group.startDate;
+    _formController.endDate = group.endDate;
+    _formController.shownOnCalendar = group.shownOnCalendar!;
+    _groupExceptions = List<DateTime>.from(group.exceptions);
+    trackVersion(group);
+  }
+
+  @override
+  void applyLatest(CourseGroupModel latest) {
+    _populateInitialStateData(latest);
+    _formController.isChanged = false;
+    _formController.isUserDirty = false;
   }
 
   @override
@@ -75,9 +98,29 @@ class _CourseGroupWidgetState
       BlocListener<CourseBloc, CourseState>(
         listener: (context, state) {
           if (state is CoursesError) {
+            if (ModalRoute.of(context)?.isCurrent == false) return;
             setState(() {
               errorMessage = state.message;
+              isLoading = false;
             });
+          } else if (state is CourseGroupExceptionsUpdated &&
+              state.courseGroup.id == widget.group?.id) {
+            setState(() {
+              _groupExceptions = state.courseGroup.exceptions;
+              trackVersion(state.courseGroup);
+            });
+          } else if (state is CoursesScreenDataFetched &&
+              state.origin == EventOrigin.dialog &&
+              isLoading) {
+            final group = state.courseGroups
+                .firstWhereOrNull((g) => g.id == widget.group!.id);
+            setState(() {
+              if (group == null) errorMessage = 'Group not found.';
+              _populateInitialStateData(group ?? widget.group!);
+              isLoading = false;
+            });
+          } else if (state is CourseGroupConflict) {
+            resolveDialogConflict(state.latest);
           } else if (state is CourseGroupCreated ||
               state is CourseGroupUpdated ||
               state is CourseGroupDeleted) {
@@ -95,34 +138,60 @@ class _CourseGroupWidgetState
   }
 
   @override
-  Widget? buildLeadingAction() {
-    if (!widget.isEdit) return null;
-    return Semantics(
-      label: 'Delete',
-      button: true,
-      child: HeliumIconButton(
-        onPressed: () {
-          showConfirmDeleteDialog(
-            parentContext: context,
-            item: widget.group!,
-            label: widget.group!.title,
-            additionalWarning:
-                'Anything in this group, including classes and their assignments, attachments and other data, will also be deleted.',
-            onDelete: (value) {
-              setState(() => isSubmitting = true);
-              context.read<CourseBloc>().add(
-                DeleteCourseGroupEvent(
-                  origin: EventOrigin.dialog,
-                  courseGroupId: value.id,
-                ),
-              );
-            },
-          );
-        },
-        icon: Icons.delete_outlined,
-        color: context.colorScheme.error,
-        minimumSize: actionButtonSize,
+  List<Widget> get additionalHeaderButtons {
+    if (!widget.isEdit) return const [];
+    return [
+      Semantics(
+        label: 'Delete',
+        button: true,
+        child: HeliumIconButton(
+          enabled: !isSubmitting,
+          onPressed: () {
+            showConfirmDeleteDialog(
+              parentContext: context,
+              item: widget.group!,
+              label: widget.group!.title,
+              additionalWarning:
+                  'Anything in this group, including classes and their assignments, attachments and other data, will also be deleted.',
+              onDelete: (value) {
+                setState(() => isSubmitting = true);
+                context.read<CourseBloc>().add(
+                  DeleteCourseGroupEvent(
+                    origin: EventOrigin.dialog,
+                    courseGroupId: value.id,
+                  ),
+                );
+              },
+            );
+          },
+          icon: Icons.delete_outlined,
+          color: context.colorScheme.error,
+        ),
       ),
+    ];
+  }
+
+  @override
+  Widget? buildSecondaryActions() {
+    if (!widget.isEdit) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: HeliumElevatedButton(
+        buttonText: 'Holidays & Breaks',
+        backgroundColor: context.colorScheme.onSurfaceVariant,
+        enabled: !isLoading && !isSubmitting,
+        onPressed: _showHolidaysAndBreaks,
+      ),
+    );
+  }
+
+  Future<void> _showHolidaysAndBreaks() {
+    return showCourseGroupExceptionsDialog(
+      context: context,
+      courseGroupId: widget.group!.id,
+      exceptions: _groupExceptions,
+      firstDate: _formController.startDate!,
+      lastDate: _formController.endDate!,
     );
   }
 
@@ -133,7 +202,7 @@ class _CourseGroupWidgetState
       children: [
         LabelAndTextFormField(
           label: 'Title',
-          autofocus: kIsWeb || !widget.isEdit,
+          autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
           controller: _formController.titleController,
           validator: BasicFormController.validateRequiredField,
           onChanged: (_) => _formController.markChanged(),
@@ -146,10 +215,12 @@ class _CourseGroupWidgetState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('From', style: AppStyles.formLabel(context)),
+                  ExcludeSemantics(
+                    child: Text('From', style: AppStyles.formLabel(context)),
+                  ),
                   const SizedBox(height: 9),
                   Semantics(
-                    label: 'Pick start date',
+                    label: 'From',
                     button: true,
                     child: GestureDetector(
                       onTap: () {
@@ -196,10 +267,12 @@ class _CourseGroupWidgetState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('To', style: AppStyles.formLabel(context)),
+                  ExcludeSemantics(
+                    child: Text('To', style: AppStyles.formLabel(context)),
+                  ),
                   const SizedBox(height: 9),
                   Semantics(
-                    label: 'Pick end date',
+                    label: 'To',
                     button: true,
                     child: GestureDetector(
                       onTap: () {
@@ -265,30 +338,6 @@ class _CourseGroupWidgetState
             ),
           ],
         ),
-        if (widget.isEdit) ...[
-          const SizedBox(height: 14),
-          HeliumElevatedButton(
-            buttonText: 'Holidays & Breaks',
-            backgroundColor: context.colorScheme.onSurfaceVariant,
-            onPressed: () async {
-              await showCourseGroupExceptionsDialog(
-                context: context,
-                exceptions: _groupExceptions,
-                onSave: (exceptions) async {
-                  await context.read<CourseBloc>().courseRepository.updateCourseGroupExceptions(
-                    widget.group!.id,
-                    exceptions,
-                  );
-                  if (context.mounted) {
-                    setState(() => _groupExceptions = exceptions);
-                  }
-                },
-                firstDate: _formController.startDate!,
-                lastDate: _formController.endDate!,
-              );
-            },
-          ),
-        ],
       ],
     );
   }
@@ -315,6 +364,7 @@ class _CourseGroupWidgetState
             origin: EventOrigin.dialog,
             courseGroupId: widget.group!.id,
             request: request,
+            version: versionToSend,
           ),
         );
       } else {

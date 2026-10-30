@@ -17,6 +17,7 @@ class CourseGroupModel extends BaseTitledModel {
     required this.startDate,
     required this.endDate,
     required this.exceptions,
+    super.version,
     this.overallGrade,
     this.numDays,
     this.numDaysCompleted,
@@ -25,6 +26,7 @@ class CourseGroupModel extends BaseTitledModel {
   factory CourseGroupModel.fromJson(Map<String, dynamic> json) {
     return CourseGroupModel(
       id: json['id'],
+      version: json['updated_at'],
       title: json['title'],
       startDate: DateTime.parse(json['start_date']),
       endDate: DateTime.parse(json['end_date']),
@@ -36,18 +38,5 @@ class CourseGroupModel extends BaseTitledModel {
       numDays: json['num_days'],
       numDaysCompleted: json['num_days_completed'],
     );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'title': title,
-      'start_date': startDate.toIso8601String(),
-      'end_date': endDate.toIso8601String(),
-      'shown_on_calendar': shownOnCalendar,
-      'overall_grade': overallGrade,
-      'num_days': numDays,
-      'num_days_completed': numDaysCompleted,
-    };
   }
 }

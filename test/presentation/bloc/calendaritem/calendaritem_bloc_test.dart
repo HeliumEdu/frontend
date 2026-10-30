@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:heliumapp/core/helium_exception.dart';
@@ -329,6 +331,32 @@ void main() {
           ],
         );
 
+        final eventDeleteInFlight = Completer<void>();
+
+        blocTest<PlannerItemBloc, PlannerItemState>(
+          'sends one request when the same event is deleted twice while the first is in flight',
+          build: () {
+            when(
+              () => mockEventRepository.deleteEvent(eventId: eventId),
+            ).thenAnswer((_) => eventDeleteInFlight.future);
+            return plannerItemBloc;
+          },
+          act: (bloc) async {
+            bloc.add(DeleteEventEvent(origin: EventOrigin.dialog, id: eventId));
+            bloc.add(DeleteEventEvent(origin: EventOrigin.dialog, id: eventId));
+            await Future<void>.delayed(Duration.zero);
+            eventDeleteInFlight.complete();
+          },
+          expect: () => [
+            isA<PlannerItemsLoading>(),
+            isA<EventDeleted>().having((s) => s.id, 'id', eventId),
+          ],
+          verify: (_) {
+            verify(() => mockEventRepository.deleteEvent(eventId: eventId))
+                .called(1);
+          },
+        );
+
         blocTest<PlannerItemBloc, PlannerItemState>(
           'emits [PlannerItemsLoading, PlannerItemsError] when deletion fails',
           build: () {
@@ -483,6 +511,157 @@ void main() {
         );
 
         blocTest<PlannerItemBloc, PlannerItemState>(
+          'emits PlannerItemConflict when the homework changed elsewhere',
+          build: () {
+            when(
+              () => mockHomeworkRepository.updateHomework(
+                groupId: courseGroupId,
+                courseId: courseId,
+                homeworkId: homeworkId,
+                request: any(named: 'request'),
+                version: 'v1',
+              ),
+            ).thenAnswer((_) async => throw ConflictException(latest: {}));
+            return plannerItemBloc;
+          },
+          act: (bloc) => bloc.add(
+            UpdateHomeworkEvent(
+              origin: EventOrigin.subScreen,
+              courseGroupId: courseGroupId,
+              courseId: courseId,
+              homeworkId: homeworkId,
+              request: request,
+              version: 'v1',
+            ),
+          ),
+          expect: () => [
+            isA<PlannerItemsLoading>(),
+            isA<PlannerItemConflict>().having(
+              (s) => s.linkedNoteSave?.isConflict ?? false,
+              'linked note conflict',
+              isFalse,
+            ),
+          ],
+        );
+
+        blocTest<PlannerItemBloc, PlannerItemState>(
+          'reports a linked note conflict without saving a copy',
+          build: () {
+            when(
+              () => mockHomeworkRepository.updateHomework(
+                groupId: courseGroupId,
+                courseId: courseId,
+                homeworkId: homeworkId,
+                request: any(named: 'request'),
+                version: any(named: 'version'),
+              ),
+            ).thenAnswer(
+              (_) async => MockModels.createHomework(id: homeworkId),
+            );
+            when(
+              () => mockNoteRepository.updateNote(
+                noteId: 3,
+                request: any(named: 'request'),
+                version: 'note-v1',
+              ),
+            ).thenAnswer(
+              (_) async => throw ConflictException(
+                latest: {
+                  'id': 3,
+                  'title': 'Updated Homework',
+                  'updated_at': '2026-10-07T11:00:00Z',
+                },
+              ),
+            );
+            return plannerItemBloc;
+          },
+          act: (bloc) => bloc.add(
+            UpdateHomeworkEvent(
+              origin: EventOrigin.subScreen,
+              courseGroupId: courseGroupId,
+              courseId: courseId,
+              homeworkId: homeworkId,
+              request: request,
+              linkedNoteId: 3,
+              linkedNoteVersion: 'note-v1',
+              noteContent: {'ops': []},
+              noteEdited: true,
+            ),
+          ),
+          expect: () => [
+            isA<PlannerItemsLoading>(),
+            isA<HomeworkUpdated>()
+                .having(
+                  (s) => s.linkedNoteSave?.isConflict,
+                  'linked note conflict',
+                  isTrue,
+                )
+                .having(
+                  (s) => s.linkedNoteSave?.note?.version,
+                  'latest note version',
+                  '2026-10-07T11:00:00Z',
+                )
+                .having((s) => s.linkedNoteId, 'linkedNoteId', 3),
+          ],
+          verify: (_) {
+            verifyNever(
+              () => mockNoteRepository.createNote(
+                request: any(named: 'request'),
+              ),
+            );
+          },
+        );
+
+        blocTest<PlannerItemBloc, PlannerItemState>(
+          'does not save an untouched linked note',
+          build: () {
+            when(
+              () => mockHomeworkRepository.updateHomework(
+                groupId: courseGroupId,
+                courseId: courseId,
+                homeworkId: homeworkId,
+                request: any(named: 'request'),
+                version: any(named: 'version'),
+              ),
+            ).thenAnswer(
+              (_) async => MockModels.createHomework(id: homeworkId),
+            );
+            return plannerItemBloc;
+          },
+          act: (bloc) => bloc.add(
+            UpdateHomeworkEvent(
+              origin: EventOrigin.subScreen,
+              courseGroupId: courseGroupId,
+              courseId: courseId,
+              homeworkId: homeworkId,
+              request: request,
+              linkedNoteId: 3,
+              noteContent: {'ops': []},
+              noteEdited: false,
+            ),
+          ),
+          expect: () => [
+            isA<PlannerItemsLoading>(),
+            isA<HomeworkUpdated>()
+                .having((s) => s.linkedNoteId, 'linkedNoteId', 3),
+          ],
+          verify: (_) {
+            verifyNever(
+              () => mockNoteRepository.updateNote(
+                noteId: any(named: 'noteId'),
+                request: any(named: 'request'),
+                version: any(named: 'version'),
+              ),
+            );
+            verifyNever(
+              () => mockNoteRepository.createNote(
+                request: any(named: 'request'),
+              ),
+            );
+          },
+        );
+
+        blocTest<PlannerItemBloc, PlannerItemState>(
           'emits [PlannerItemsLoading, PlannerItemsError] when update fails',
           build: () {
             when(
@@ -544,6 +723,47 @@ void main() {
             isA<PlannerItemsLoading>(),
             isA<HomeworkDeleted>().having((s) => s.id, 'id', homeworkId),
           ],
+        );
+
+        final homeworkDeleteInFlight = Completer<void>();
+
+        blocTest<PlannerItemBloc, PlannerItemState>(
+          'sends one request when the same homework is deleted twice while the first is in flight',
+          build: () {
+            when(
+              () => mockHomeworkRepository.deleteHomework(
+                groupId: courseGroupId,
+                courseId: courseId,
+                homeworkId: homeworkId,
+              ),
+            ).thenAnswer((_) => homeworkDeleteInFlight.future);
+            return plannerItemBloc;
+          },
+          act: (bloc) async {
+            final delete = DeleteHomeworkEvent(
+              origin: EventOrigin.dialog,
+              courseGroupId: courseGroupId,
+              courseId: courseId,
+              homeworkId: homeworkId,
+            );
+            bloc.add(delete);
+            bloc.add(delete);
+            await Future<void>.delayed(Duration.zero);
+            homeworkDeleteInFlight.complete();
+          },
+          expect: () => [
+            isA<PlannerItemsLoading>(),
+            isA<HomeworkDeleted>().having((s) => s.id, 'id', homeworkId),
+          ],
+          verify: (_) {
+            verify(
+              () => mockHomeworkRepository.deleteHomework(
+                groupId: courseGroupId,
+                courseId: courseId,
+                homeworkId: homeworkId,
+              ),
+            ).called(1);
+          },
         );
 
         blocTest<PlannerItemBloc, PlannerItemState>(

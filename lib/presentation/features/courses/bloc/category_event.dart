@@ -9,8 +9,15 @@ class FetchCategoriesEvent extends CategoryEvent {
   final int? courseId;
   final String? title;
   final bool forceRefresh;
+  final bool passive;
 
-  FetchCategoriesEvent({required super.origin, this.courseId, this.title, this.forceRefresh = false});
+  FetchCategoriesEvent({
+    required super.origin,
+    this.courseId,
+    this.title,
+    this.forceRefresh = false,
+    this.passive = false,
+  });
 }
 
 class CreateCategoryEvent extends CategoryEvent {
@@ -31,6 +38,7 @@ class UpdateCategoryEvent extends CategoryEvent {
   final int courseId;
   final int categoryId;
   final CategoryRequestModel request;
+  final String? version;
 
   UpdateCategoryEvent({
     required super.origin,
@@ -38,6 +46,7 @@ class UpdateCategoryEvent extends CategoryEvent {
     required this.courseId,
     required this.categoryId,
     required this.request,
+    this.version,
   });
 }
 

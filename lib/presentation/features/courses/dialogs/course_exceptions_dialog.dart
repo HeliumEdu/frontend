@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_theme.dart';
-import 'package:heliumapp/core/helium_exception.dart';
-import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
+import 'package:heliumapp/presentation/features/courses/bloc/course_bloc.dart';
+import 'package:heliumapp/presentation/features/courses/bloc/course_event.dart';
+import 'package:heliumapp/presentation/features/courses/bloc/course_state.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
+import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
+import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
 import 'package:heliumapp/presentation/ui/feedback/empty_card.dart';
-import 'package:heliumapp/presentation/ui/feedback/error_container.dart';
-import 'package:heliumapp/presentation/ui/feedback/info_container.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
-import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
-import 'package:heliumapp/utils/snack_bar_helpers.dart';
 
 /// Reusable dialog for managing a list of exception dates.
 ///
@@ -21,7 +22,8 @@ import 'package:heliumapp/utils/snack_bar_helpers.dart';
 class CourseExceptionsDialog extends StatefulWidget {
   final String title;
   final List<DateTime> exceptions;
-  final Future<void> Function(List<DateTime>) onSave;
+  final int courseGroupId;
+  final int? courseId;
   final List<DateTime> readOnlyExceptions;
   final String? readOnlyLabel;
   final DateTime? firstDate;
@@ -31,7 +33,8 @@ class CourseExceptionsDialog extends StatefulWidget {
     super.key,
     required this.title,
     required this.exceptions,
-    required this.onSave,
+    required this.courseGroupId,
+    this.courseId,
     this.readOnlyExceptions = const [],
     this.readOnlyLabel,
     this.firstDate,
@@ -42,11 +45,18 @@ class CourseExceptionsDialog extends StatefulWidget {
   State<CourseExceptionsDialog> createState() => _CourseExceptionsDialogState();
 }
 
-class _CourseExceptionsDialogState extends State<CourseExceptionsDialog> {
+class _CourseExceptionsDialogState
+    extends BaseDialogState<CourseExceptionsDialog> {
+  static const _datesListHeight = 300.0;
+
+  final BasicFormController _formController = BasicFormController();
   late List<DateTime> _exceptions;
-  bool _isSaving = false;
-  String? _message;
-  SnackType _messageType = SnackType.error;
+
+  @override
+  String get dialogTitle => widget.title;
+
+  @override
+  BasicFormController get formController => _formController;
 
   @override
   void initState() {
@@ -55,77 +65,27 @@ class _CourseExceptionsDialogState extends State<CourseExceptionsDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: Responsive.isMobile(context)
-          ? const EdgeInsets.symmetric(horizontal: 16, vertical: 16)
-          : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-      child: SizedBox(
-        width: Responsive.getDialogWidth(context),
-        height: 480,
-        child: Material(
-          color: context.colorScheme.surface,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Text(
-                    widget.title,
-                    style: AppStyles.pageTitle(context),
-                  ),
-                ),
-                const SizedBox(height: 16),
+  List<BlocListener<dynamic, dynamic>> buildListeners(BuildContext context) {
+    return [
+      BlocListener<CourseBloc, CourseState>(listener: _onCourseStateChanged),
+    ];
+  }
 
-                Expanded(child: _buildEditableSection(context)),
-
-                if (widget.readOnlyExceptions.isNotEmpty) ...[
-                  const SizedBox(height: 20),
-                  _buildReadOnlySection(context),
-                ],
-
-                if (_message != null) ...[
-                  const SizedBox(height: 12),
-                  if (_messageType == SnackType.info)
-                    InfoContainer(
-                      text: _message!,
-                      onDismiss: () => setState(() => _message = null),
-                    )
-                  else
-                    ErrorContainer(
-                      text: _message!,
-                      onDismiss: () => setState(() => _message = null),
-                    ),
-                ],
-
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: HeliumElevatedButton(
-                        buttonText: 'Cancel',
-                        backgroundColor: context.colorScheme.outline,
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: HeliumElevatedButton(
-                        buttonText: 'Save',
-                        isLoading: _isSaving,
-                        onPressed: _save,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+  @override
+  Widget buildMainArea(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: _datesListHeight,
+          child: _buildEditableSection(context),
         ),
-      ),
+        if (widget.readOnlyExceptions.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _buildReadOnlySection(context),
+        ],
+      ],
     );
   }
 
@@ -161,12 +121,14 @@ class _CourseExceptionsDialogState extends State<CourseExceptionsDialog> {
     if (picked == null) return;
 
     final dateOnly = HeliumDateTime.dateOnly(picked);
+    _formController.markChanged();
     setState(() {
       _exceptions = [..._exceptions, dateOnly]..sort();
     });
   }
 
   void _removeDate(DateTime date) {
+    _formController.markChanged();
     setState(() {
       _exceptions =
           _exceptions
@@ -180,30 +142,43 @@ class _CourseExceptionsDialogState extends State<CourseExceptionsDialog> {
     });
   }
 
-  Future<void> _save() async {
-    setState(() {
-      _isSaving = true;
-      _message = null;
-    });
-    try {
-      await widget.onSave(_exceptions);
-      if (mounted) Navigator.pop(context);
-    } on HeliumException catch (e) {
-      if (mounted) {
-        setState(() {
-          _isSaving = false;
-          _message = e.displayMessage;
-          _messageType = SnackType.error;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isSaving = false;
-          _message = HeliumException.unexpectedError;
-          _messageType = SnackType.error;
-        });
-      }
+  @override
+  void handleSubmit() {
+    if (!_formController.isChanged) {
+      cancelAction();
+      return;
+    }
+    super.handleSubmit();
+    if (!isSubmitting) return;
+
+    setState(() => errorMessage = null);
+    final courseId = widget.courseId;
+    context.read<CourseBloc>().add(
+      courseId == null
+          ? UpdateCourseGroupExceptionsEvent(
+              origin: EventOrigin.dialog,
+              courseGroupId: widget.courseGroupId,
+              exceptions: _exceptions,
+            )
+          : UpdateCourseExceptionsEvent(
+              origin: EventOrigin.dialog,
+              courseGroupId: widget.courseGroupId,
+              courseId: courseId,
+              exceptions: _exceptions,
+            ),
+    );
+  }
+
+  void _onCourseStateChanged(BuildContext context, CourseState state) {
+    if (!isSubmitting) return;
+    if (state is CourseGroupExceptionsUpdated ||
+        state is CourseExceptionsUpdated) {
+      Navigator.pop(context);
+    } else if (state is CoursesError && state.origin == EventOrigin.dialog) {
+      setState(() {
+        isSubmitting = false;
+        errorMessage = state.message;
+      });
     }
   }
 
@@ -320,8 +295,9 @@ class _CourseExceptionsDialogState extends State<CourseExceptionsDialog> {
 Future<void> showCourseExceptionsDialog({
   required BuildContext context,
   required String courseTitle,
+  required int courseGroupId,
+  required int courseId,
   required List<DateTime> courseExceptions,
-  required Future<void> Function(List<DateTime>) onSave,
   List<DateTime> courseGroupExceptions = const [],
   DateTime? firstDate,
   DateTime? lastDate,
@@ -332,7 +308,8 @@ Future<void> showCourseExceptionsDialog({
     builder: (_) => CourseExceptionsDialog(
       title: 'Cancellations',
       exceptions: courseExceptions,
-      onSave: onSave,
+      courseGroupId: courseGroupId,
+      courseId: courseId,
       readOnlyExceptions: courseGroupExceptions,
       readOnlyLabel: 'Also cancelled via class group exceptions',
       firstDate: firstDate,
@@ -344,8 +321,8 @@ Future<void> showCourseExceptionsDialog({
 /// Shows a [CourseExceptionsDialog] for course-group holidays
 Future<void> showCourseGroupExceptionsDialog({
   required BuildContext context,
+  required int courseGroupId,
   required List<DateTime> exceptions,
-  required Future<void> Function(List<DateTime>) onSave,
   DateTime? firstDate,
   DateTime? lastDate,
 }) {
@@ -355,7 +332,7 @@ Future<void> showCourseGroupExceptionsDialog({
     builder: (_) => CourseExceptionsDialog(
       title: 'Holidays & Breaks',
       exceptions: exceptions,
-      onSave: onSave,
+      courseGroupId: courseGroupId,
       firstDate: firstDate,
       lastDate: lastDate,
     ),

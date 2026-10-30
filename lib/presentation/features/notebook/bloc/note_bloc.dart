@@ -18,6 +18,9 @@ import 'package:heliumapp/domain/repositories/resource_repository.dart';
 import 'package:heliumapp/presentation/features/notebook/bloc/note_event.dart';
 import 'package:heliumapp/presentation/features/notebook/bloc/note_state.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
+import 'package:logging/logging.dart';
+
+final _log = Logger('presentation.bloc');
 
 class NoteBloc extends Bloc<NoteEvent, NoteState> {
   final NoteRepository noteRepository;
@@ -26,6 +29,8 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
   final ResourceRepository resourceRepository;
   final CourseRepository courseRepository;
   final CategoryRepository categoryRepository;
+
+  final Set<int> _deletingNoteIds = {};
 
   NoteBloc({
     required this.noteRepository,
@@ -40,6 +45,7 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
     on<FetchLinkableEntitiesEvent>(_onFetchLinkableEntities);
     on<CreateNoteEvent>(_onCreateNote);
     on<UpdateNoteEvent>(_onUpdateNote);
+    on<RefreshNoteEvent>(_onRefreshNote);
     on<DeleteNoteEvent>(_onDeleteNote);
     on<ResetNotesEvent>(
       (event, emit) => emit(NoteInitial(origin: EventOrigin.bloc)),
@@ -248,7 +254,11 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
       final note = await noteRepository.createNote(request: event.request);
       emit(NoteCreated(origin: event.origin, note: note));
     } on HeliumException catch (e) {
-      emit(NotesError(origin: event.origin, message: e.message));
+      emit(NotesError(
+        origin: event.origin,
+        message: e.message,
+        canRetry: e is! ValidationException,
+      ));
     } catch (e) {
       emit(NotesError(
         origin: event.origin,
@@ -266,6 +276,7 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
       final note = await noteRepository.updateNote(
         noteId: event.noteId,
         request: event.request,
+        version: event.version,
       );
       if (note == null) {
         // Note was deleted because content was cleared on a linked note
@@ -273,8 +284,24 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
       } else {
         emit(NoteUpdated(origin: event.origin, note: note));
       }
+    } on ConflictException catch (e) {
+      emit(NoteConflict(
+        origin: event.origin,
+        noteId: event.noteId,
+        latest: NoteModel.fromJson(e.latest),
+      ));
+    } on NotFoundException catch (e) {
+      emit(NoteMissing(
+        origin: event.origin,
+        message: e.message,
+        noteId: event.noteId,
+      ));
     } on HeliumException catch (e) {
-      emit(NotesError(origin: event.origin, message: e.message));
+      emit(NotesError(
+        origin: event.origin,
+        message: e.message,
+        canRetry: e is! ValidationException,
+      ));
     } catch (e) {
       emit(NotesError(
         origin: event.origin,
@@ -283,10 +310,27 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
     }
   }
 
+  Future<void> _onRefreshNote(
+    RefreshNoteEvent event,
+    Emitter<NoteState> emit,
+  ) async {
+    try {
+      final note = await noteRepository.getNote(
+        id: event.noteId,
+        forceRefresh: true,
+      );
+      emit(NoteRefreshed(origin: event.origin, note: note));
+    } on HeliumException catch (e) {
+      _log.info('Background refresh of Note ${event.noteId} failed: ${e.runtimeType}');
+    }
+  }
+
   Future<void> _onDeleteNote(
     DeleteNoteEvent event,
     Emitter<NoteState> emit,
   ) async {
+    if (!_deletingNoteIds.add(event.noteId)) return;
+
     emit(NotesLoading(origin: event.origin));
     try {
       await noteRepository.deleteNote(noteId: event.noteId);
@@ -298,6 +342,8 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
         origin: event.origin,
         message: HeliumException.unexpectedError,
       ));
+    } finally {
+      _deletingNoteIds.remove(event.noteId);
     }
   }
 }

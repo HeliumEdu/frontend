@@ -44,7 +44,7 @@ ifdef SENTRY_ENVIRONMENT
 endif
 
 SYMBOLS_DIR := build/symbols
-IOS_DSYMS_DIR := build/ios/archive/Runner.xcarchive/dSYMs
+IOS_DSYMS_DIR := build/ios/archive/Helium.xcarchive/dSYMs
 
 IOS_SYMBOL_DIRS := $(SYMBOLS_DIR)/ $(IOS_DSYMS_DIR)/
 ANDROID_SYMBOL_DIRS := $(SYMBOLS_DIR)/
@@ -147,7 +147,10 @@ screenshots:
 	@if [ ! -d "$$HOME/.fastlane/frameit/latest" ] || [ -z "$$(ls $$HOME/.fastlane/frameit/latest/*.png 2>/dev/null)" ]; then \
 		fastlane frameit download_frames; \
 	fi
-	./bin/grab-screenshots.sh
+	@./bin/grab-screenshots.sh
+	@[ -x .venv/bin/python ] || python3 -m venv .venv
+	@.venv/bin/python -c 'import playwright, PIL' 2>/dev/null || .venv/bin/pip install -q playwright pillow
+	@.venv/bin/python bin/grab-screenshots-web.py
 
 clean:
 	flutter clean

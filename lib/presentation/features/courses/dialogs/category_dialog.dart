@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/data/models/base_model.dart';
@@ -9,6 +9,7 @@ import 'package:heliumapp/presentation/features/courses/bloc/category_event.dart
 import 'package:heliumapp/presentation/features/courses/bloc/category_state.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
+import 'package:heliumapp/presentation/ui/dialogs/conflict_resolving_dialog.dart';
 import 'package:heliumapp/presentation/ui/components/color_selector.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/features/courses/controllers/category_form_controller.dart';
@@ -16,6 +17,7 @@ import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.d
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/format_helpers.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 
 class _CategoryProvidedWidget extends StatefulWidget {
   final int courseGroupId;
@@ -34,7 +36,8 @@ class _CategoryProvidedWidget extends StatefulWidget {
   State<_CategoryProvidedWidget> createState() => _CategoryWidgetState();
 }
 
-class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget> {
+class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget>
+    with ConflictResolvingDialog<_CategoryProvidedWidget, CategoryModel> {
   final CategoryFormController _formController = CategoryFormController();
 
   @override
@@ -48,20 +51,38 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget> {
     super.initState();
 
     if (widget.isEdit) {
-      _formController.titleController.text = widget.category!.title;
-      if (widget.category!.weight == 0) {
-        _formController.weightController.text = '';
-      } else {
-        final weight = widget.category!.weight;
-        _formController.weightController.text = HeliumNumber.format(weight, trimZeros: true);
-      }
-      _formController.selectedColor = widget.category!.color;
+      _populateInitialStateData(widget.category!);
+      isLoading = true;
+      context.read<CategoryBloc>().add(
+        FetchCategoriesEvent(
+          origin: EventOrigin.dialog,
+          courseId: widget.courseId,
+          forceRefresh: true,
+          passive: true,
+        ),
+      );
     } else {
-      _formController.markChanged();
+      _formController.markChanged(userInitiated: false);
       _formController.titleController.clear();
       _formController.weightController.clear();
       _formController.selectedColor = HeliumColors.getRandomColor();
     }
+  }
+
+  void _populateInitialStateData(CategoryModel category) {
+    _formController.titleController.text = category.title;
+    _formController.weightController.text = category.weight == 0
+        ? ''
+        : HeliumNumber.format(category.weight, trimZeros: true);
+    _formController.selectedColor = category.color;
+    trackVersion(category);
+  }
+
+  @override
+  void applyLatest(CategoryModel latest) {
+    _populateInitialStateData(latest);
+    _formController.isChanged = false;
+    _formController.isUserDirty = false;
   }
 
   @override
@@ -79,7 +100,20 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget> {
           if (state is CategoriesError) {
             setState(() {
               errorMessage = state.message;
+              isLoading = false;
             });
+          } else if (state is CategoriesFetched &&
+              state.origin == EventOrigin.dialog &&
+              isLoading) {
+            final category = state.categories
+                .firstWhereOrNull((c) => c.id == widget.category!.id);
+            setState(() {
+              if (category == null) errorMessage = 'Category not found.';
+              _populateInitialStateData(category ?? widget.category!);
+              isLoading = false;
+            });
+          } else if (state is CategoryConflict) {
+            resolveDialogConflict(state.latest);
           } else if (state is CategoryCreated || state is CategoryUpdated) {
             Navigator.pop(context);
           }
@@ -101,7 +135,7 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget> {
       children: [
         LabelAndTextFormField(
           label: 'Title',
-          autofocus: kIsWeb || !widget.isEdit,
+          autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
           controller: _formController.titleController,
           validator: BasicFormController.validateRequiredField,
           onChanged: (_) => _formController.markChanged(),
@@ -167,6 +201,7 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget> {
             courseId: widget.courseId,
             categoryId: widget.category!.id,
             request: request,
+            version: versionToSend,
           ),
         );
       } else {

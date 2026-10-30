@@ -4,6 +4,7 @@ import 'package:heliumapp/core/contrast_service.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 
 const Color seedColor = Color(0xff418eb9);
 class AppTheme {
@@ -45,6 +46,34 @@ class AppTheme {
         )
       : colorScheme.primary;
 
+  /// Semantic colors for text, icons, and borders on the surface. Unchanged by
+  /// default; when the OS asks for increased contrast, success, warning, and
+  /// info are moved only as far as WCAG AA requires, including on their own
+  /// tints and on container surfaces.
+  static SemanticColors applyIncreasedContrast(
+    SemanticColors semantic,
+    ColorScheme colorScheme,
+  ) {
+    if (!ContrastService().increaseContrast) return semantic;
+
+    return semantic.copyWith(
+      success: _increaseContrast(semantic.success, colorScheme),
+      warning: _increaseContrast(semantic.warning, colorScheme),
+      info: _increaseContrast(semantic.info, colorScheme),
+    );
+  }
+
+  static Color _increaseContrast(Color color, ColorScheme colorScheme) {
+    final target = colorScheme.brightness == Brightness.dark ? Colors.white : Colors.black;
+
+    for (var amount = 0.0; amount < 1.0; amount += 0.05) {
+      final candidate = Color.lerp(color, target, amount)!;
+      final tint = Color.lerp(colorScheme.surfaceContainer, candidate, 0.15)!;
+      if (HeliumColors.contrastRatio(candidate, tint) >= 4.5) return candidate;
+    }
+    return target;
+  }
+
   static ThemeData _buildTheme(
     ColorScheme colorScheme,
     SemanticColors semantic, {
@@ -55,8 +84,12 @@ class AppTheme {
           ? const PageTransitionsTheme(builders: {
               TargetPlatform.android: _NoMotionPageTransitionsBuilder(),
               TargetPlatform.iOS: _NoMotionPageTransitionsBuilder(),
+              TargetPlatform.macOS: _NoMotionPageTransitionsBuilder(),
+              TargetPlatform.windows: _NoMotionPageTransitionsBuilder(),
+              TargetPlatform.linux: _NoMotionPageTransitionsBuilder(),
             })
           : const PageTransitionsTheme(),
+      platform: PlatformBehavior.hostPlatform,
       useMaterial3: true,
       colorScheme: colorScheme,
       textTheme: AppStyles.defaultTextTheme(colorScheme),
@@ -232,7 +265,7 @@ class AppTheme {
         color: colorScheme.outline.withValues(alpha: 0.2),
         thickness: 1,
       ),
-      extensions: [semantic],
+      extensions: [applyIncreasedContrast(semantic, colorScheme)],
     );
   }
 }

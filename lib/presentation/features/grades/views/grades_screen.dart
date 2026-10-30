@@ -32,6 +32,7 @@ import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/grade_label.dart';
 import 'package:heliumapp/presentation/ui/components/group_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
+import 'package:heliumapp/presentation/ui/dialogs/helium_bottom_sheet.dart';
 import 'package:heliumapp/presentation/ui/feedback/empty_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
@@ -134,8 +135,13 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       (userSettings?.onTrackTolerance ??
           FallbackConstants.defaultOnTrackTolerance)
           .toDouble();
+
+  double get _chartAnimationDurationMs => MotionService()
+      .effectiveDuration(_chartAnimationDuration)
+      .inMilliseconds
+      .toDouble();
   static const double _defaultDesiredGradeBoost = 5.0;
-  static const double _chartAnimationDurationMs = 250;
+  static const _chartAnimationDuration = Duration(milliseconds: 250);
 
   List<CourseGroupModel> _courseGroups = [];
   List<GradeCourseGroupModel> _grades = [];
@@ -199,7 +205,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
             });
           } else if (state is GradeScreenDataFetched) {
             setState(() => screenError = null);
-            _populateInitiateStateData(state);
+            _populateInitialStateData(state);
           }
         },
       ),
@@ -281,7 +287,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     );
   }
 
-  void _populateInitiateStateData(GradeScreenDataFetched state) {
+  void _populateInitialStateData(GradeScreenDataFetched state) {
     setState(() {
       _courseGroups = state.courseGroups;
       _grades = state.grades;
@@ -478,15 +484,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       overallGradeUrgency,
     );
 
-    double? trend;
-    final gradedItems = selectedGroup.homeworkSeries
-        .where((item) => item.graded)
-        .toList();
-    if (gradedItems.length >= 2) {
-      final recent = gradedItems.last.cumulativeGrade ?? 0.0;
-      final previous = gradedItems[gradedItems.length - 2].cumulativeGrade ?? 0.0;
-      trend = recent - previous;
-    }
+    final trend = selectedGroup.trend;
 
     return _buildSummaryCard(
       child: Column(
@@ -750,26 +748,25 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     );
   }
 
+  bool _hasGrade(GradeCourseModel course) => GradeHelper.parseGrade(course.overallGrade) != null;
+
+  bool _isAtRisk(GradeCourseModel course) =>
+      course.numHomeworkGraded > 0 && _hasGrade(course) && course.overallGrade < _atRiskThreshold;
+
   Widget _buildAtRiskCoursesCard(GradeCourseGroupModel selectedGroup) {
     final atRiskCourses = selectedGroup.courses
-        .where(
-          (course) =>
-      course.numHomeworkGraded > 0 &&
-          course.overallGrade < _atRiskThreshold,
-    )
+        .where(_isAtRisk)
         .toList();
     final atRiskCount = atRiskCourses.length;
-    final totalGraded = selectedGroup.courses.fold(
-      0,
-          (sum, course) => sum + course.numHomeworkGraded,
-    );
+    final totalGraded = selectedGroup.courses
+        .where(_hasGrade)
+        .fold(0, (sum, course) => sum + course.numHomeworkGraded);
 
     return MouseRegion(
       cursor: atRiskCount > 0
           ? SystemMouseCursors.click
           : SystemMouseCursors.basic,
       child: Semantics(
-        label: 'Show at-risk classes',
         button: atRiskCount > 0,
         child: GestureDetector(
           onTap: atRiskCount > 0
@@ -949,7 +946,6 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                   ? SystemMouseCursors.click
                   : MouseCursor.defer,
               child: Semantics(
-                label: 'Switch class',
                 button: sortedCourses.length > 1,
                 child: GestureDetector(
                   onTap: sortedCourses.length > 1
@@ -1008,7 +1004,6 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
               MouseRegion(
                 cursor: SystemMouseCursors.click,
                 child: Semantics(
-                  label: 'Open assignment',
                   button: true,
                   child: GestureDetector(
                     onTap: () {
@@ -1089,14 +1084,8 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     final isMobile = Responsive.isMobile(context);
 
     if (isMobile) {
-      showModalBottomSheet(
+      showHeliumBottomSheet(
         context: context,
-        useRootNavigator: true,
-        isScrollControlled: true,
-        backgroundColor: context.colorScheme.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        ),
         builder: (ctx) =>
             StatefulBuilder(
               builder: (menuContext, _) =>
@@ -1155,7 +1144,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
         ),
         child: SingleChildScrollView(
         child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: Responsive.sheetContentPadding(menuContext),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -1577,7 +1566,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                     text: 'At-Risk Zone',
                     textStyle: AppStyles.smallSecondaryText(context).copyWith(
                       color: context.semanticColors.warning.withValues(
-                        alpha: 0.8,
+                        alpha: AppStyles.increasedContrastAlpha(0.8),
                       ),
                     ),
                     horizontalTextAlignment: charts.TextAnchor.start,
@@ -1657,7 +1646,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     final isOverallSeries = seriesName == _overallSeriesName;
     final isCourseSeries = isTermView && !isOverallSeries;
     final isNonOverallSeries = !isOverallSeries;
-    final classGradeAtPoint = '${HeliumNumber.format(chartPoint.grade, fractionDigits: 2)}%';
+    final classGradeAtPoint = HeliumNumber.formatPercent(chartPoint.grade, fractionDigits: 2);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -2079,7 +2068,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
           ),
           child: SingleChildScrollView(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: Responsive.sheetContentPadding(menuContext),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -2170,14 +2159,8 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     }
 
     if (isMobile) {
-      showModalBottomSheet(
+      showHeliumBottomSheet(
         context: context,
-        useRootNavigator: true,
-        isScrollControlled: true,
-        backgroundColor: context.colorScheme.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        ),
         builder: (context) => StatefulBuilder(builder: buildContent),
       );
     } else {
@@ -2270,8 +2253,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                           ),
                         ),
                       ),
-                      if (course.numHomeworkGraded > 0 &&
-                          course.overallGrade < _atRiskThreshold) ...[
+                      if (_isAtRisk(course)) ...[
                         const SizedBox(width: 8),
                         const _AtRiskBadge(),
                       ],
