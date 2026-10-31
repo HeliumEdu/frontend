@@ -29,6 +29,7 @@ platform :ios do
   lane :deploy_testflight do |options|
     ipa_path = options[:ipa_path] || "../build/ios/ipa/heliumedu.ipa"
     build_number = options[:build_number]
+    version = options[:version]
 
     api_key = app_store_connect_api_key(
       key_id: ENV["APP_STORE_CONNECT_API_KEY_ID"],
@@ -54,18 +55,19 @@ platform :ios do
       # chatter and raises anyway. Before trusting the failure, re-query App
       # Store Connect for the build we just uploaded — if Apple already has it,
       # the upload genuinely succeeded and the raise is a false positive.
-      raise upload_error unless build_number
-      raise upload_error unless build_uploaded?(build_number)
+      raise upload_error if rejected_by_app_store?(upload_error)
+      raise upload_error unless build_number && version
+      raise upload_error unless build_appears?(build_number, version)
 
       UI.important(
-        "upload_to_testflight raised (#{upload_error.message}), but build " \
-        "#{build_number} is present in App Store Connect — treating the " \
+        "upload_to_testflight raised (#{upload_error.message}), but #{version} " \
+        "build #{build_number} is present in App Store Connect — treating the " \
         "upload as successful (transient altool retry false positive)."
       )
     end
   end
 
-  desc "Stage an App Store version with the latest TestFlight build, push metadata text every time and screenshots only when push_store_assets:true. Optionally auto-submit for App Review (post-review publish remains manual via App Store Connect). The marketing app icon is part of the IPA and is not affected by this flag."
+  desc "Stage an App Store version with the given TestFlight build (CI uploads it), push metadata text every time and screenshots only when push_store_assets:true. Optionally auto-submit for App Review (an approved version releases automatically). The marketing app icon is part of the IPA and is not affected by this flag."
   lane :deploy_appstore do |options|
     version = options[:version]
     build_number = options[:build_number]
@@ -88,9 +90,9 @@ platform :ios do
     # If the target App Store version is past the editable stage (submitted,
     # in review, live, etc.), fail the lane rather than letting
     # `upload_to_app_store` partially mutate an in-flight submission. The
-    # TestFlight upload above already succeeded; the operator must resolve
-    # the existing submission in App Store Connect (or, if the version is
-    # already shipped, do a patch bump) before re-running.
+    # TestFlight build stays in place; the operator must resolve the existing
+    # submission in App Store Connect (or, if the version is already shipped,
+    # release the next version) before re-running.
     locked_states = %w[
       READY_FOR_REVIEW
       WAITING_FOR_REVIEW
@@ -107,9 +109,10 @@ platform :ios do
     if existing && locked_states.include?(existing.app_store_state)
       UI.user_error!(
         "App Store version #{version} is in state " \
-        "`#{existing.app_store_state}` — cannot stage. TestFlight upload " \
-        "above succeeded; do a patch bump (if the version is shipped) or " \
-        "resolve the in-flight submission in App Store Connect, then re-run."
+        "`#{existing.app_store_state}` — cannot stage. The TestFlight " \
+        "build stays in place; release the next version (if this one is " \
+        "shipped) or resolve the in-flight submission in App Store Connect, " \
+        "then re-run."
       )
     end
 
@@ -126,11 +129,7 @@ platform :ios do
       # the set, so order in App Store Connect drifts from local filename order.
       overwrite_screenshots: true,
       submit_for_review: submit_for_review && !submit_separately,
-      # `automatic_release: false` is the post-review manual-publish gate —
-      # Apple's equivalent of Play's Managed Publishing, applied per-version.
-      # The version sits in PENDING_DEVELOPER_RELEASE after Apple approves
-      # until the operator clicks "Release this version" in App Store Connect.
-      automatic_release: false,
+      automatic_release: true,
       force: true,
       precheck_include_in_app_purchases: false
     )
@@ -140,7 +139,7 @@ platform :ios do
     if submit_for_review
       # When submitting for review, deliver itself locates and attaches the
       # build as part of the submission flow — no manual selection needed.
-      UI.success("Submitted App Store version #{version} (build #{build_number}) for review. Apple's review is async; when approved the version will sit in PENDING_DEVELOPER_RELEASE awaiting a manual 'Release this version' click in App Store Connect.")
+      UI.success("Submitted App Store version #{version} (build #{build_number}) for review. Apple's review is async; once approved, the version releases automatically.")
       next
     end
 
@@ -184,7 +183,7 @@ platform :ios do
         skip_metadata: true,
         skip_screenshots: true,
         submit_for_review: true,
-        automatic_release: false,
+        automatic_release: true,
         force: true,
         precheck_include_in_app_purchases: false
       )
@@ -200,19 +199,42 @@ platform :ios do
     end
   end
 
-  # Returns true if a build with the given CFBundleVersion exists in App Store
-  # Connect. Assumes Spaceship auth is already primed (app_store_connect_api_key
-  # sets the token in lane context). Swallows lookup errors so a flaky verify
-  # never masks the original upload failure — the caller re-raises in that case.
-  def build_uploaded?(build_number)
+  # App Store Connect refused the binary outright (an older or closed version, a
+  # build number it already has): no retry chatter, so never look for the build
+  # to excuse it.
+  def rejected_by_app_store?(error)
+    message = error.message
+    ["This bundle is invalid", "is closed for new build submissions", "bundle version must be higher",
+     "ATTRIBUTE.INVALID.DUPLICATE"].any? { |rejection| message.include?(rejection) }
+  end
+
+  # App Store Connect lists a new build a minute or more after the upload
+  # returns, so a single check right away reads "not there yet" as "not
+  # uploaded". Poll for up to ten minutes before believing the failure.
+  def build_appears?(build_number, version, attempts: 20, interval: 30)
+    attempts.times do |attempt|
+      return true if build_uploaded?(build_number, version)
+      UI.message("#{version} build #{build_number} not listed in App Store Connect yet (#{attempt + 1}/#{attempts}); checking again in #{interval}s")
+      sleep(interval)
+    end
+    false
+  end
+
+  # Returns true if App Store Connect has this build of this version; the build
+  # number alone can match another version's build. Assumes Spaceship auth is
+  # already primed (app_store_connect_api_key sets the token in lane context).
+  # Swallows lookup errors so a flaky verify never masks the original upload
+  # failure — the caller re-raises in that case.
+  def build_uploaded?(build_number, version)
     app_identifier = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
     spaceship_app = Spaceship::ConnectAPI::App.find(app_identifier)
     return false unless spaceship_app
 
-    # Spaceship's `build_number:` keyword filters on the Build's own `version`
-    # field, which is the CFBundleVersion (our CI build number).
+    # `version:` filters on the version (pre-release train) and `build_number:`
+    # on the Build's own `version` field, which is the CFBundleVersion.
     !Spaceship::ConnectAPI::Build.all(
       app_id: spaceship_app.id,
+      version: version.to_s,
       build_number: build_number.to_s,
       limit: 1
     ).empty?
