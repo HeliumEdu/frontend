@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/core/dio_client.dart';
+import 'package:heliumapp/core/motion_service.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/notification/notification_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
@@ -87,7 +89,23 @@ class _NotificationsProvidedScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState
-    extends BasePageScreenState<_NotificationsProvidedScreen> {
+    extends BasePageScreenState<_NotificationsProvidedScreen>
+    with SingleTickerProviderStateMixin {
+  static const _swipeDuration = Duration(milliseconds: 200);
+  static const _swipeResizeDuration = Duration(milliseconds: 300);
+
+  /// Width floor reserved for the notification title so a long course/room
+  /// badge stretches only into the space beyond it, never squeezing the title
+  /// below this.
+  static const double _minTitleWidth = 120.0;
+
+  late final AnimationController _dismissAllController;
+  late final Animation<Offset> _dismissAllOffset;
+  bool _isSlidingAll = false;
+  List<NotificationModel> _notifications = [];
+  bool _isOpeningEntity = false;
+  bool _isDismissingAll = false;
+
   @override
   String get screenTitle => 'Notifications';
 
@@ -97,39 +115,48 @@ class _NotificationsScreenState
   @override
   ScreenType get screenType => ScreenType.subPage;
 
+  /// Each row pads its own content, like a container's.
+  @override
+  bool get isContentBoxed => true;
+
   @override
   List<Widget> get additionalRightHeaderButtons {
     final isEnabled = _notifications.isNotEmpty && !_isDismissingAll;
 
     return [
-      Semantics(
-        label: 'Dismiss all',
-        button: true,
-        child: IconButton(
-          style: IconButton.styleFrom(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          tooltip: 'Dismiss all',
-          onPressed: isEnabled ? _dismissAllReminders : null,
-          icon: Icon(
-            Icons.clear_all,
-            color: isEnabled
-                ? context.colorScheme.secondary
-                : context.colorScheme.onSurface.withValues(alpha: 0.38),
-          ),
+      IconButton(
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        tooltip: 'Dismiss all',
+        onPressed: isEnabled ? _dismissAllReminders : null,
+        icon: Icon(
+          Icons.clear_all,
+          color: isEnabled
+              ? context.colorScheme.secondary
+              : context.colorScheme.onSurface.withValues(alpha: 0.38),
         ),
       ),
     ];
   }
 
-  /// Width floor reserved for the notification title so a long course/room
-  /// badge stretches only into the space beyond it, never squeezing the title
-  /// below this.
-  static const double _minTitleWidth = 120.0;
+  @override
+  void initState() {
+    super.initState();
+    _dismissAllController = AnimationController(
+      vsync: this,
+      duration: _swipeDuration,
+    )..addStatusListener(_onDismissAllStatusChanged);
+    _dismissAllOffset = _dismissAllController.drive(
+      Tween(begin: Offset.zero, end: const Offset(-1, 0)),
+    );
+  }
 
-  List<NotificationModel> _notifications = [];
-  bool _isOpeningEntity = false;
-  bool _isDismissingAll = false;
+  @override
+  void dispose() {
+    _dismissAllController.dispose();
+    super.dispose();
+  }
 
   bool _activeChanged(
     NotificationCountState previous,
@@ -180,11 +207,19 @@ class _NotificationsScreenState
           if (state is RemindersError) {
             setState(() {
               _isDismissingAll = false;
-              if (state.origin == EventOrigin.screen) isLoading = false;
+              if (state.origin == EventOrigin.screen) {
+                isLoading = false;
+                screenError = state.message ?? HeliumException.unexpectedError;
+              }
             });
             if (state.origin != EventOrigin.screen) {
               if (!isShowingErrorCard) {
                 showSnackBar(context, state.message!, type: SnackType.error);
+              }
+              if (_dismissAllController.isAnimating) {
+                _dismissAllController.reverse();
+              } else {
+                _fetchReminders(forceRefresh: true);
               }
             }
           } else if (state is RemindersFetched &&
@@ -225,9 +260,7 @@ class _NotificationsScreenState
             );
           } else if (state is AllRemindersDismissed) {
             showSnackBar(context, 'All Reminders dismissed.');
-            context.read<NotificationCountBloc>().add(
-              ClearRemindersEvent(origin: EventOrigin.screen),
-            );
+            if (!_isSlidingAll) _clearNotifications();
             setState(() => _isDismissingAll = false);
           }
         },
@@ -260,11 +293,11 @@ class _NotificationsScreenState
           return const LoadingIndicator();
         }
 
-        if (state is RemindersError && state.origin == EventOrigin.screen) {
+        if (screenError != null) {
           return ErrorCard(
-            message: state.message!,
+            message: screenError!,
             source: 'notification_screen',
-            onReload: () => _fetchReminders(forceRefresh: true),
+            onReload: reloadPage,
             expanded: true,
           );
         }
@@ -347,7 +380,10 @@ class _NotificationsScreenState
         reminders: state.reminders,
       ),
     );
-    setState(() => isLoading = false);
+    setState(() {
+      isLoading = false;
+      screenError = null;
+    });
   }
 
   void _removeEventNotifications() {
@@ -392,7 +428,7 @@ class _NotificationsScreenState
     // matching the backend's class_start = start_of_range + offset logic.
     final classStartLocal = HeliumDateTime.toLocal(
       reminder.startOfRange!.add(_offsetToDuration(reminder)),
-      userSettings!.timeZone,
+      userSettings.timeZone,
     );
 
     final meetingEnd = course == null
@@ -400,7 +436,7 @@ class _NotificationsScreenState
         : PlannerHelper.courseMeetingEnd(
             schedules: course.schedules,
             meetingStart: classStartLocal,
-            timeZone: userSettings!.timeZone,
+            timeZone: userSettings.timeZone,
           );
     if (meetingEnd == null) {
       return HeliumDateTime.formatDateTimeRange(classStartLocal, classStartLocal, false, false);
@@ -421,7 +457,7 @@ class _NotificationsScreenState
       final category = homework.category.entity;
       title = homework.title;
       color =
-          (userSettings?.colorByCategory == true
+          (settingsLoaded && userSettings.colorByCategory
               ? category?.color
               : course?.color) ??
           FallbackConstants.fallbackColor;
@@ -429,9 +465,9 @@ class _NotificationsScreenState
     } else if (reminder.event?.entity != null) {
       final event = reminder.event!.entity!;
       title = event.title;
-      color =
-          userSettings?.eventsColor ??
-          FallbackConstants.fallbackColor;
+      color = settingsLoaded
+          ? userSettings.eventsColor
+          : FallbackConstants.fallbackColor;
       timestamp = event.start.toIso8601String();
     } else if (reminder.course?.entity != null) {
       final course = reminder.course!.entity!;
@@ -575,11 +611,11 @@ class _NotificationsScreenState
                               ? HeliumDateTime.formatDateTimeRange(
                                   HeliumDateTime.toLocal(
                                     plannerItem.start,
-                                    userSettings!.timeZone,
+                                    userSettings.timeZone,
                                   ),
                                   HeliumDateTime.toLocal(
                                     plannerItem.end,
-                                    userSettings!.timeZone,
+                                    userSettings.timeZone,
                                   ),
                                   plannerItem.showEndTime,
                                   plannerItem.allDay,
@@ -632,8 +668,13 @@ class _NotificationsScreenState
       ),
     );
 
-    if (isTouchDevice) {
-      return Semantics(
+    if (!isTouchDevice) return _withDismissAllSlide(rowContent);
+
+    final resizeDuration = MotionService().effectiveDuration(
+      _swipeResizeDuration,
+    );
+    return _withDismissAllSlide(
+      Semantics(
         customSemanticsActions: {
           const CustomSemanticsAction(label: 'Dismiss reminder'): () =>
               _dismissReminder(notification),
@@ -641,25 +682,81 @@ class _NotificationsScreenState
         child: Dismissible(
           key: Key('notification_${notification.id}'),
           direction: DismissDirection.endToStart,
-          background: Container(
-            alignment: Alignment.centerRight,
-            padding: const EdgeInsets.only(right: 20),
-            color: context.colorScheme.secondary,
-            child: Icon(
-              Icons.close,
-              color: context.colorScheme.onSecondary,
-            ),
-          ),
-          confirmDismiss: (direction) async {
-            await _dismissReminder(notification);
-            return false;
-          },
+          movementDuration: MotionService().effectiveDuration(_swipeDuration),
+          resizeDuration: resizeDuration == Duration.zero ? null : resizeDuration,
+          background: _buildSwipeBackground(context),
+          onDismissed: (_) => _onRowSwiped(notification),
           child: rowContent,
         ),
-      );
-    }
+      ),
+    );
+  }
 
-    return rowContent;
+  Widget _buildSwipeBackground(BuildContext context) {
+    return Container(
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.only(right: AppConstants.unboxedContentInset),
+      color: context.colorScheme.secondary,
+      child: Icon(
+        Icons.close,
+        color: context.colorScheme.onSecondary,
+      ),
+    );
+  }
+
+  /// Slides the row off the way a swipe does, revealing only the uncovered
+  /// part of the swipe background behind it.
+  Widget _withDismissAllSlide(Widget row) {
+    if (!_isSlidingAll) return row;
+    return Stack(
+      clipBehavior: Clip.hardEdge,
+      children: [
+        Positioned.fill(
+          child: ClipRect(
+            clipper: _TrailingRevealClipper(_dismissAllController),
+            child: _buildSwipeBackground(context),
+          ),
+        ),
+        SlideTransition(position: _dismissAllOffset, child: row),
+      ],
+    );
+  }
+
+  /// A swiped [Dismissible] must leave the list in the same frame, so the row
+  /// is removed before the server confirms.
+  void _onRowSwiped(NotificationModel notification) {
+    setState(() {
+      _notifications = _notifications
+          .where((item) => item.id != notification.id)
+          .toList();
+    });
+    context.read<NotificationCountBloc>().add(
+      RemoveReminderEvent(
+        origin: EventOrigin.screen,
+        reminderId: notification.id,
+      ),
+    );
+    _dismissReminder(notification);
+  }
+
+  void _clearNotifications() {
+    context.read<NotificationCountBloc>().add(
+      ClearRemindersEvent(origin: EventOrigin.screen),
+    );
+  }
+
+  void _onDismissAllStatusChanged(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.completed) {
+      setState(() {
+        _notifications = [];
+        _isSlidingAll = false;
+      });
+      _dismissAllController.value = 0;
+      _clearNotifications();
+    } else if (status == AnimationStatus.dismissed && _isSlidingAll) {
+      setState(() => _isSlidingAll = false);
+    }
   }
 
   Future<void> _openNotification(NotificationModel notification) async {
@@ -702,7 +799,13 @@ class _NotificationsScreenState
 
   void _dismissAllReminders() {
     if (_isDismissingAll) return;
-    setState(() => _isDismissingAll = true);
+    final slides =
+        MotionService().effectiveDuration(_swipeDuration) != Duration.zero;
+    setState(() {
+      _isDismissingAll = true;
+      _isSlidingAll = slides;
+    });
+    if (slides) _dismissAllController.forward(from: 0);
 
     context.read<ReminderBloc>().add(
       DismissAllRemindersEvent(
@@ -713,4 +816,25 @@ class _NotificationsScreenState
       ),
     );
   }
+}
+
+class _TrailingRevealClipper extends CustomClipper<Rect> {
+  final Animation<double> reveal;
+
+  _TrailingRevealClipper(this.reveal) : super(reclip: reveal);
+
+  @override
+  Rect getClip(Size size) {
+    final revealedWidth = size.width * reveal.value;
+    return Rect.fromLTRB(
+      size.width - revealedWidth,
+      0,
+      size.width,
+      size.height,
+    );
+  }
+
+  @override
+  bool shouldReclip(_TrailingRevealClipper oldClipper) =>
+      oldClipper.reveal != reveal;
 }

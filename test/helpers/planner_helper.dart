@@ -28,8 +28,6 @@ Map<String, dynamic> givenCourseGroupJson({
   String endDate = '2025-12-15',
   bool shownOnCalendar = true,
   double? overallGrade,
-  int? numDays = 112,
-  int? numDaysCompleted = 50,
   String exceptions = '',
 }) {
   return {
@@ -39,8 +37,6 @@ Map<String, dynamic> givenCourseGroupJson({
     'end_date': endDate,
     'shown_on_calendar': shownOnCalendar,
     'overall_grade': overallGrade,
-    'num_days': numDays,
-    'num_days_completed': numDaysCompleted,
     'exceptions': exceptions,
   };
 }
@@ -56,8 +52,6 @@ void verifyCourseGroupMatchesJson(
   expect(courseGroup.endDate, equals(DateTime.parse(json['end_date'] as String)));
   expect(courseGroup.shownOnCalendar, equals(json['shown_on_calendar']));
   expect(courseGroup.overallGrade, equals(json['overall_grade']));
-  expect(courseGroup.numDays, equals(json['num_days']));
-  expect(courseGroup.numDaysCompleted, equals(json['num_days_completed']));
 }
 
 // ============================================================================
@@ -373,7 +367,6 @@ Map<String, dynamic> givenEventJson({
   String end = '2025-08-25T16:00:00Z',
   int priority = 50,
   String? url,
-  String comments = 'Meet at the library',
   String? ownerId,
   String? color,
   List<dynamic>? attachments,
@@ -388,7 +381,6 @@ Map<String, dynamic> givenEventJson({
     'end': end,
     'priority': priority,
     'url': url,
-    'comments': comments,
     'owner_id': ownerId,
     'color': color,
     'attachments': attachments ?? [],
@@ -430,7 +422,6 @@ Map<String, dynamic> givenHomeworkJson({
   String end = '2025-08-26T23:59:00Z',
   int priority = 75,
   String? url,
-  String comments = 'Complete all exercises from chapter 5',
   bool completed = false,
   int course = 1,
   int category = 1,
@@ -448,7 +439,6 @@ Map<String, dynamic> givenHomeworkJson({
     'end': end,
     'priority': priority,
     'url': url,
-    'comments': comments,
     'completed': completed,
     'course': course,
     'course_group': 1,
@@ -521,7 +511,6 @@ Map<String, dynamic> givenResourceJson({
   String title = '📕 Introduction to Algorithms',
   int status = 0,
   int condition = 0,
-  String? details,
   String website = 'https://example.com/course',
   String? price,
   int resourceGroup = 1,
@@ -532,7 +521,6 @@ Map<String, dynamic> givenResourceJson({
     'title': title,
     'status': status,
     'condition': condition,
-    'details': details,
     'website': website,
     'price': price,
     'resource_group': resourceGroup,

@@ -1,4 +1,4 @@
-.PHONY: all env install screenshots clean clean-chrome icons sync-assets build-android build-android-release build-ios-dev build-ios build-ios-release update-version firebase-config build-web upload-web-symbols upload-ios-symbols upload-android-symbols test start-platform stop-platform install-chromedriver test-integration test-integration-smoke test-playwright coverage run-devserver build-docker-local build-docker run-docker stop-docker restart-docker publish promote
+.PHONY: all env install screenshots screenshots-caption clean clean-chrome icons sync-assets build-android build-android-release build-aab build-ios-dev build-ios build-ios-release build-ipa update-version firebase-config build-web upload-web-symbols upload-ios-symbols upload-android-symbols test start-platform stop-platform install-chromedriver test-integration test-integration-smoke test-playwright coverage run-devserver build-docker-local build-docker run-docker stop-docker restart-docker publish promote
 
 SHELL := /usr/bin/env bash
 TAG_VERSION ?= latest
@@ -152,6 +152,10 @@ screenshots:
 	@.venv/bin/python -c 'import playwright, PIL' 2>/dev/null || .venv/bin/pip install -q playwright pillow
 	@.venv/bin/python bin/grab-screenshots-web.py
 
+screenshots-caption:
+	@brew list imagemagick >/dev/null 2>&1 || brew install imagemagick
+	@./bin/recaption-screenshots.sh
+
 clean:
 	flutter clean
 
@@ -178,6 +182,25 @@ build-ios: install
 build-ios-release: install
 	flutter build ipa --release --no-codesign --obfuscate --split-debug-info=$(SYMBOLS_DIR) $(RELEASE_ARGS) $(BUILD_OVERRIDE_ARGS)
 	./bin/export-ios-signed.sh
+
+# A prod release candidate for the shared Flutter workflows (alexdlaird/.github): VERSION and BUILD name the build and
+# tag it for Sentry (release, dist), then its debug symbols go to Sentry. SENTRY_DSN and SENTRY_AUTH_TOKEN come from the
+# environment.
+build-aab:
+	$(call require-candidate-vars)
+	$(MAKE) build-android-release ENVIRONMENT=prod RELEASE_VERSION="$(VERSION)" SENTRY_DIST="$(BUILD)" \
+		SENTRY_DSN="$(SENTRY_DSN)" BUILD_NAME="$(VERSION)" BUILD_NUMBER="$(BUILD)"
+	npm install -g @sentry/cli@3.6.2
+	$(MAKE) upload-android-symbols
+
+build-ipa:
+	$(call require-candidate-vars)
+	$(MAKE) build-ios-release ENVIRONMENT=prod RELEASE_VERSION="$(VERSION)" SENTRY_DIST="$(BUILD)" \
+		SENTRY_DSN="$(SENTRY_DSN)" BUILD_NAME="$(VERSION)" BUILD_NUMBER="$(BUILD)"
+	npm install -g @sentry/cli@3.6.2
+	$(MAKE) upload-ios-symbols
+
+require-candidate-vars = $(if $(and $(VERSION),$(BUILD),$(SENTRY_DSN)),,$(error VERSION, BUILD and SENTRY_DSN are required))
 
 build-web: install
 	flutter build web --release --source-maps --no-tree-shake-icons --pwa-strategy=none $(RELEASE_ARGS) $(BUILD_OVERRIDE_ARGS)
@@ -209,14 +232,7 @@ upload-web-symbols:
 
 icons:
 	flutter pub run flutter_launcher_icons
-	cp web/icons/Icon-192.png web/favicon.png
-	@if [ -d ../www/public ]; then \
-		cp web/icons/Icon-192.png ../www/public/icon-192.png; \
-		cp web/icons/Icon-512.png ../www/public/icon-512.png; \
-		echo "Copied app icons to ../www/public; run 'make sync-assets' in connector"; \
-	else \
-		echo "⚠ ../www/public not found; skipping the www icon copy"; \
-	fi
+	@./bin/fanout-icons.sh
 
 sync-assets:
 	bin/sync-assets.sh
@@ -298,6 +314,7 @@ build-docker:
 	docker buildx build \
 		--target frontend_web \
 		--build-arg FLUTTER_VERSION=$(FLUTTER_VERSION) \
+		--build-arg FIREBASE_AUTH_DOMAIN=$(FIREBASE_AUTH_DOMAIN) \
 		--build-arg RELEASE_VERSION=$(RELEASE_VERSION) \
 		--build-arg SENTRY_DIST=$(SENTRY_DIST) \
 		--build-arg SENTRY_DSN=$(SENTRY_DSN) \
@@ -326,8 +343,8 @@ publish: build-docker
 promote:
 	aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws/heliumedu
 
-	docker buildx imagetools create -t public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-$(DOCKER_TAG_VERSION) public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-$(SOURCE_TAG)
-	docker buildx imagetools create -t public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-latest public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-$(SOURCE_TAG)
+	docker buildx imagetools create --prefer-index=false -t public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-$(DOCKER_TAG_VERSION) public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-$(SOURCE_TAG)
+	docker buildx imagetools create --prefer-index=false -t public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-latest public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-$(SOURCE_TAG)
 
 	docker create --platform=linux/$(PLATFORM) --name frontend-web public.ecr.aws/heliumedu/helium/frontend-web:$(PLATFORM)-$(SOURCE_TAG)
 	docker cp frontend-web:/app build

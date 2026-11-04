@@ -1,8 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:heliumapp/utils/app_globals.dart';
 
 class ResponsiveBreakpoints {
+  static const double narrowMobile = 360;
+
   static const double slimMobile = 390;
 
   static const double mobile = 600;
@@ -31,6 +32,10 @@ class Responsive {
     return isSlimMobileWidth(MediaQuery.of(context).size.width);
   }
 
+  static bool isNarrowMobile(BuildContext context) {
+    return isNarrowMobileWidth(MediaQuery.of(context).size.width);
+  }
+
   static bool isPhoneLandscape(BuildContext context) {
     final size = MediaQuery.of(context).size;
     return size.width >= ResponsiveBreakpoints.mobile &&
@@ -44,15 +49,12 @@ class Responsive {
     return isMobile(context) || isPhoneLandscape(context);
   }
 
-  /// On phones, the inset to a page's bordered containers, or to its content
-  /// when it isn't [boxed]; on wider screens, the wide-screen inset.
-  static double pageEdgeInset(BuildContext context, {bool boxed = true}) {
-    if (!useCompactLayout(context)) return AppConstants.wideScreenPageEdgeInset;
-    return boxed
-        ? AppConstants.pageEdgeInset
-        : AppConstants.unboxedContentInset;
+  static bool isPortraitTablet(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    return size.width >= ResponsiveBreakpoints.mobile &&
+        size.width <= ResponsiveBreakpoints.tablet &&
+        size.height > size.width;
   }
-
   static bool isTablet(BuildContext context) {
     return isTabletWidth(MediaQuery.of(context).size.width);
   }
@@ -71,6 +73,10 @@ class Responsive {
 
   static bool isSlimMobileWidth(double width) {
     return width < ResponsiveBreakpoints.slimMobile;
+  }
+
+  static bool isNarrowMobileWidth(double width) {
+    return width < ResponsiveBreakpoints.narrowMobile;
   }
 
   static bool isTabletWidth(double width) {

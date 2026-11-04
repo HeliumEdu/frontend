@@ -8,8 +8,11 @@ import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/dirty_dialog_registry.dart';
 import 'package:heliumapp/config/donation_config.dart';
+import 'package:heliumapp/core/helium_exception.dart';
+import 'package:heliumapp/core/motion_service.dart';
 import 'package:heliumapp/config/theme_notifier.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
+import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
@@ -20,11 +23,11 @@ import 'package:heliumapp/presentation/features/planner/bloc/planneritem_bloc.da
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_event.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_state.dart';
 import 'package:heliumapp/presentation/features/settings/views/change_email_screen.dart';
-import 'package:heliumapp/presentation/features/settings/views/change_password_screen.dart';
 import 'package:heliumapp/presentation/features/settings/views/external_calendars_screen.dart';
 import 'package:heliumapp/presentation/features/settings/views/feeds_screen.dart';
 import 'package:heliumapp/presentation/features/settings/views/import_export_screen.dart';
 import 'package:heliumapp/presentation/features/settings/views/preferences_screen.dart';
+import 'package:heliumapp/presentation/features/settings/views/security_screen.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/account_email_field.dart';
@@ -32,8 +35,10 @@ import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/support_helium_card.dart';
+import 'package:heliumapp/presentation/ui/feedback/confirm_action_dialog.dart';
 import 'package:heliumapp/presentation/ui/feedback/confirm_clear_example_data.dart';
 import 'package:heliumapp/presentation/ui/feedback/discard_changes_scope.dart';
+import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/feedback/warning_container.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
@@ -51,7 +56,7 @@ enum SettingsSubScreen {
   externalCalendars,
   feeds,
   changeEmail,
-  changePassword,
+  security,
   importExport,
 }
 
@@ -92,27 +97,23 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
     }
 
     return [
-      Semantics(
-        label: 'Sign out',
-        button: true,
-        child: IconButton(
-          style: IconButton.styleFrom(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          onPressed: () => _showLogoutDialog(context, force: true),
-          icon: Icon(
-            Icons.logout_outlined,
-            color: context.semanticColors.warning,
-          ),
+      IconButton(
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        onPressed: () => _showLogoutDialog(force: true),
+        icon: Icon(
+          Icons.logout_outlined,
+          color: context.semanticColors.warning,
+          semanticLabel: 'Sign out',
         ),
       ),
     ];
   }
 
-  final _preferencesKey = GlobalKey<PreferencesScreenState>();
-  final _changeEmailKey = GlobalKey<ChangeEmailScreenState>();
-  final _changePasswordKey = GlobalKey<ChangePasswordScreenState>();
-  final _externalCalendarsKey = GlobalKey<ExternalCalendarsScreenState>();
+  var _preferencesKey = GlobalKey<PreferencesScreenState>();
+  var _changeEmailKey = GlobalKey<ChangeEmailScreenState>();
+  var _externalCalendarsKey = GlobalKey<ExternalCalendarsScreenState>();
 
   final BasicFormController _deleteAccountFormController =
       BasicFormController();
@@ -122,18 +123,14 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
   final themeNotifier = ThemeNotifier();
 
   SettingsSubScreen? _activeSubScreen;
-  String _email = '';
-  String? _emailChanging;
+  UserModel? _profile;
+  bool _isSubScreenForward = true;
   String _version = '';
-  bool _hasUsablePassword = true;
-  bool _hasOAuthProviders = false;
-  List<String> _oauthProviders = [];
   bool _dangerZoneExpanded = false;
   bool _clearingExampleData = false;
   Timer? _dangerZoneTimer;
-  // Cached at sub-screen entry so title/form don't flash if _hasUsablePassword
-  // updates while the changePassword sub-screen is still mounted.
-  bool _changePasswordPasswordless = false;
+
+  UserModel get profile => _profile!;
 
   @override
   String get screenTitle => switch (_activeSubScreen) {
@@ -141,8 +138,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
     SettingsSubScreen.externalCalendars => 'External Calendars',
     SettingsSubScreen.feeds => 'Feeds',
     SettingsSubScreen.changeEmail => 'Change Email',
-    SettingsSubScreen.changePassword =>
-      _changePasswordPasswordless ? 'Set Password' : 'Change Password',
+    SettingsSubScreen.security => 'Security & API',
     SettingsSubScreen.importExport => 'Import/Export',
     null => 'Settings',
   };
@@ -153,10 +149,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
     SettingsSubScreen.externalCalendars => AppConstants.externalCalendarIcon,
     SettingsSubScreen.feeds => Icons.rss_feed,
     SettingsSubScreen.changeEmail => Icons.email_outlined,
-    SettingsSubScreen.changePassword =>
-      _changePasswordPasswordless
-          ? Icons.lock_open_outlined
-          : Icons.lock_outlined,
+    SettingsSubScreen.security => Icons.shield_outlined,
     SettingsSubScreen.importExport => Icons.swap_horiz,
     null => Icons.settings,
   };
@@ -165,7 +158,6 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
   ScreenType get screenType => switch (_activeSubScreen) {
     SettingsSubScreen.preferences => ScreenType.entityPage,
     SettingsSubScreen.changeEmail => ScreenType.entityPage,
-    SettingsSubScreen.changePassword => ScreenType.entityPage,
     _ => ScreenType.subPage,
   };
 
@@ -178,10 +170,6 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
     SettingsSubScreen.changeEmail => () {
       if (isSubmitting) return;
       _changeEmailKey.currentState?.onSubmit();
-    },
-    SettingsSubScreen.changePassword => () {
-      if (isSubmitting) return;
-      _changePasswordKey.currentState?.onSubmit();
     },
     _ => null,
   };
@@ -207,21 +195,6 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
     }
   };
 
-  Future<bool> _confirmDiscardActiveSubScreen() async {
-    final isDirty = switch (_activeSubScreen) {
-      SettingsSubScreen.preferences =>
-        _preferencesKey.currentState?.isChanged ?? false,
-      SettingsSubScreen.changeEmail =>
-        _changeEmailKey.currentState?.isChanged ?? false,
-      SettingsSubScreen.changePassword =>
-        _changePasswordKey.currentState?.isChanged ?? false,
-      _ => false,
-    };
-    if (!isDirty) return true;
-    if (!mounted) return false;
-    return confirmDiscardChanges(context);
-  }
-
   @override
   bool get showActionButton =>
       _activeSubScreen == SettingsSubScreen.externalCalendars;
@@ -236,8 +209,6 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
   void initState() {
     super.initState();
 
-    context.read<AuthBloc>().add(FetchProfileEvent());
-
     _activeSubScreen = _subScreenFromTab(widget.initialTab);
     DirtyDialogRegistry.register(
       prefix: _settingsBaseUrl(),
@@ -249,46 +220,9 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
     router.routerDelegate.addListener(_syncSubScreenFromUrl);
   }
 
-  bool _activeSubScreenIsDirty() => switch (_activeSubScreen) {
-        SettingsSubScreen.preferences =>
-          _preferencesKey.currentState?.isChanged ?? false,
-        SettingsSubScreen.changeEmail =>
-          _changeEmailKey.currentState?.isChanged ?? false,
-        SettingsSubScreen.changePassword =>
-          _changePasswordKey.currentState?.isChanged ?? false,
-        _ => false,
-      };
-
-  static SettingsSubScreen? _subScreenFromTab(String? tab) => switch (tab) {
-    'preferences' => SettingsSubScreen.preferences,
-    'external-calendars' => SettingsSubScreen.externalCalendars,
-    'feeds' => SettingsSubScreen.feeds,
-    'change-email' => SettingsSubScreen.changeEmail,
-    'change-password' => SettingsSubScreen.changePassword,
-    'import-export' => SettingsSubScreen.importExport,
-    _ => null,
-  };
-
-  static String? _tabFromSubScreen(SettingsSubScreen subScreen) =>
-      switch (subScreen) {
-        SettingsSubScreen.preferences => 'preferences',
-        SettingsSubScreen.externalCalendars => 'external-calendars',
-        SettingsSubScreen.feeds => 'feeds',
-        SettingsSubScreen.changeEmail => 'change-email',
-        SettingsSubScreen.changePassword => 'change-password',
-        SettingsSubScreen.importExport => 'import-export',
-      };
-
-  /// Base URL path for the settings dialog on the current shell tab —
-  /// e.g. on `/notebook` returns `/notebook/settings`. Derived from the
-  /// dialog's shellPath, which is authoritative for the active overlay
-  /// route's underlying shell.
-  String _settingsBaseUrl() =>
-      '${widget.shellPath}${AppRoute.settingScreen}';
-
-  /// Underlying shell tab path used as the close-fallback target when the
-  /// dialog was entered via deep link and there's no history to pop.
-  String _shellBaseUrl() => widget.shellPath;
+  @override
+  void loadScreenData({required bool forceRefresh}) =>
+      context.read<AuthBloc>().add(FetchProfileEvent());
 
   @override
   void dispose() {
@@ -298,30 +232,6 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
     _deleteAccountPasswordController.dispose();
 
     super.dispose();
-  }
-
-  void _syncSubScreenFromUrl() {
-    if (!mounted) return;
-    final path = router.routerDelegate.currentConfiguration.uri.path;
-    final settingsBase = _settingsBaseUrl();
-    if (path.startsWith(settingsBase)) {
-      DirtyDialogRegistry.updateFullPath(
-        prefix: settingsBase,
-        fullPath: path,
-      );
-    }
-    final segments = path.split('/').where((s) => s.isNotEmpty).toList();
-    final settingsIdx = segments.indexOf('settings');
-    final tab = (settingsIdx >= 0 && settingsIdx < segments.length - 1)
-        ? segments[settingsIdx + 1]
-        : null;
-    final newSubScreen = _subScreenFromTab(tab);
-    if (newSubScreen != _activeSubScreen) {
-      if (newSubScreen == SettingsSubScreen.changePassword) {
-        _changePasswordPasswordless = !_hasUsablePassword;
-      }
-      setState(() => _activeSubScreen = newSubScreen);
-    }
   }
 
   @override
@@ -348,7 +258,12 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
       ),
       BlocListener<AuthBloc, AuthState>(
         listener: (context, state) async {
-          if (state is AuthError) {
+          if (state is AuthError && _profile == null) {
+            setState(() {
+              isLoading = false;
+              screenError = state.message ?? HeliumException.unexpectedError;
+            });
+          } else if (state is AuthError) {
             // Only handle on the main settings page; sub-screens handle their own errors.
             if (_activeSubScreen == null) {
               setState(() {
@@ -361,19 +276,13 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
               }
             }
           } else if (state is AuthProfileFetched) {
-            final platform = await PackageInfo.fromPlatform();
-
             setState(() {
-              _version = 'v${platform.version}';
-
-              _email = state.user.email;
-              _emailChanging = state.user.emailChanging;
-              _hasUsablePassword = state.user.hasUsablePassword;
-              _hasOAuthProviders = state.user.hasOAuthProviders;
-              _oauthProviders = state.user.oauthProviders;
-
+              _profile = state.user;
               isLoading = false;
             });
+            final platform = await PackageInfo.fromPlatform();
+            if (!mounted) return;
+            setState(() => _version = 'v${platform.version}');
           } else if (state is AuthScheduleDataRefreshed && _clearingExampleData) {
             setState(() {
               _clearingExampleData = false;
@@ -391,14 +300,15 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
               if (!context.mounted) return;
               context.go(AppRoute.coursesScreen);
             });
-          } else if (state is AuthEmailChangeRequested) {
-            setState(() {
-              _emailChanging = state.newEmail;
-            });
-          } else if (state is AuthEmailChangeCancelled) {
-            setState(() {
-              _emailChanging = null;
-            });
+          } else if (state is AuthProfileUpdated) {
+            setState(() => _profile = state.user);
+          } else if (state is AuthApiTokenCreated) {
+            setState(() => _profile = state.user);
+          } else if (state is AuthApiTokenRevoked) {
+            setState(() => _profile = state.user);
+          } else if (state is AuthEmailChangeRequested ||
+              state is AuthEmailChangeCancelled) {
+            context.read<AuthBloc>().add(FetchProfileEvent());
           } else if (state is AuthLoggedOut) {
             if (!context.mounted) return;
             // The session is gone; any in-progress form is moot. Release
@@ -427,67 +337,61 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
 
   @override
   Widget buildMainArea(BuildContext context) {
+    if (screenError != null) {
+      return ErrorCard(
+        message: screenError!,
+        source: 'settings_screen',
+        onReload: reloadPage,
+      );
+    }
+    if (_profile == null) {
+      return const Center(child: LoadingIndicator(expanded: false));
+    }
+
     final content = _activeSubScreen == null
         ? BlocBuilder<AuthBloc, AuthState>(
             builder: (context, state) {
               if (state is AuthLoading) {
-                return const LoadingIndicator();
+                return const Center(child: LoadingIndicator(expanded: false));
               }
 
               return _buildSettingsPage();
             },
           )
-        : Expanded(
-            child: switch (_activeSubScreen!) {
-              SettingsSubScreen.preferences => PreferencesScreen(
-                key: _preferencesKey,
-                userSettings: userSettings,
-                onActionStarted: () => setState(() => isSubmitting = true),
-                onCompleted: () {
-                  setState(() => isSubmitting = false);
-                  context.go(_settingsBaseUrl());
-                },
-                onFailed: () => setState(() => isSubmitting = false),
-              ),
-              SettingsSubScreen.changeEmail => ChangeEmailScreen(
-                key: _changeEmailKey,
-                onActionStarted: () => setState(() => isSubmitting = true),
-                onCompleted: () {
-                  setState(() => isSubmitting = false);
-                  context.go(_settingsBaseUrl());
-                },
-                onFailed: () => setState(() => isSubmitting = false),
-              ),
-              SettingsSubScreen.changePassword => ChangePasswordScreen(
-                key: _changePasswordKey,
-                passwordless: _changePasswordPasswordless,
-                onActionStarted: () => setState(() => isSubmitting = true),
-                onCompleted: () {
-                  setState(() {
-                    isSubmitting = false;
-                    _hasUsablePassword = true;
-                    // Don't clear _changePasswordPasswordless here — it must
-                    // stay true until after the sub-screen is no longer
-                    // rendered, otherwise the title flashes to "Change Password"
-                    // for one frame before navigation completes.
-                  });
-                  context.go(_settingsBaseUrl());
-                },
-                onFailed: () => setState(() => isSubmitting = false),
-              ),
-              SettingsSubScreen.externalCalendars => ExternalCalendarsScreen(
-                key: _externalCalendarsKey,
-              ),
-              SettingsSubScreen.feeds => FeedsScreen(userSettings: userSettings),
-              SettingsSubScreen.importExport => ImportExportScreen(
-                userSettings: userSettings,
-                onNavigateRequested: _onNavigateRequested,
-                onActionStarted: () => setState(() => isSubmitting = true),
-                onCompleted: () => setState(() => isSubmitting = false),
-                onFailed: () => setState(() => isSubmitting = false),
-              ),
-            },
-          );
+        : switch (_activeSubScreen!) {
+            SettingsSubScreen.preferences => PreferencesScreen(
+              key: _preferencesKey,
+              user: profile,
+              onActionStarted: () => setState(() => isSubmitting = true),
+              onCompleted: () {
+                setState(() => isSubmitting = false);
+                context.go(_settingsBaseUrl());
+              },
+              onFailed: () => setState(() => isSubmitting = false),
+            ),
+            SettingsSubScreen.changeEmail => ChangeEmailScreen(
+              key: _changeEmailKey,
+              user: profile,
+              onActionStarted: () => setState(() => isSubmitting = true),
+              onCompleted: () {
+                setState(() => isSubmitting = false);
+                context.go(_settingsBaseUrl());
+              },
+              onFailed: () => setState(() => isSubmitting = false),
+            ),
+            SettingsSubScreen.security => SecurityScreen(user: profile),
+            SettingsSubScreen.externalCalendars => ExternalCalendarsScreen(
+              key: _externalCalendarsKey,
+            ),
+            SettingsSubScreen.feeds => FeedsScreen(user: profile),
+            SettingsSubScreen.importExport => ImportExportScreen(
+              userSettings: userSettings,
+              onNavigateRequested: _onNavigateRequested,
+              onActionStarted: () => setState(() => isSubmitting = true),
+              onCompleted: () => setState(() => isSubmitting = false),
+              onFailed: () => setState(() => isSubmitting = false),
+            ),
+          };
 
     // PopScope intercepts Material's route-level pop (triggered by ESC via
     // barrierDismissible, system back, or programmatic pop). When a sub-screen
@@ -502,7 +406,123 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
           context.go(_settingsBaseUrl());
         }
       },
-      child: content,
+      child: Expanded(
+        child: AnimatedSwitcher(
+          duration: MotionService().effectiveDuration(
+            AppConstants.uiAnimationDuration,
+          ),
+          transitionBuilder: _subScreenSlide(),
+          layoutBuilder: _stackSubScreens,
+          child: KeyedSubtree(key: ValueKey(_activeSubScreen), child: content),
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _confirmDiscardActiveSubScreen() async {
+    final isDirty = switch (_activeSubScreen) {
+      SettingsSubScreen.preferences =>
+        _preferencesKey.currentState?.isChanged ?? false,
+      SettingsSubScreen.changeEmail =>
+        _changeEmailKey.currentState?.isChanged ?? false,
+      _ => false,
+    };
+    if (!isDirty) return true;
+    if (!mounted) return false;
+    return confirmDiscardChanges(context);
+  }
+
+  bool _activeSubScreenIsDirty() => switch (_activeSubScreen) {
+        SettingsSubScreen.preferences =>
+          _preferencesKey.currentState?.isChanged ?? false,
+        SettingsSubScreen.changeEmail =>
+          _changeEmailKey.currentState?.isChanged ?? false,
+        _ => false,
+      };
+
+  static SettingsSubScreen? _subScreenFromTab(String? tab) => switch (tab) {
+    'preferences' => SettingsSubScreen.preferences,
+    'external-calendars' => SettingsSubScreen.externalCalendars,
+    'feeds' => SettingsSubScreen.feeds,
+    'change-email' => SettingsSubScreen.changeEmail,
+    'security' || 'change-password' => SettingsSubScreen.security,
+    'import-export' => SettingsSubScreen.importExport,
+    _ => null,
+  };
+
+  static String? _tabFromSubScreen(SettingsSubScreen subScreen) =>
+      switch (subScreen) {
+        SettingsSubScreen.preferences => 'preferences',
+        SettingsSubScreen.externalCalendars => 'external-calendars',
+        SettingsSubScreen.feeds => 'feeds',
+        SettingsSubScreen.changeEmail => 'change-email',
+        SettingsSubScreen.security => 'security',
+        SettingsSubScreen.importExport => 'import-export',
+      };
+
+  /// Base URL path for the settings dialog on the current shell tab —
+  /// e.g. on `/notebook` returns `/notebook/settings`. Derived from the
+  /// dialog's shellPath, which is authoritative for the active overlay
+  /// route's underlying shell.
+  String _settingsBaseUrl() =>
+      '${widget.shellPath}${AppRoute.settingScreen}';
+
+  /// Underlying shell tab path used as the close-fallback target when the
+  /// dialog was entered via deep link and there's no history to pop.
+  String _shellBaseUrl() => widget.shellPath;
+
+  void _syncSubScreenFromUrl() {
+    if (!mounted) return;
+    final path = router.routerDelegate.currentConfiguration.uri.path;
+    final settingsBase = _settingsBaseUrl();
+    if (path.startsWith(settingsBase)) {
+      DirtyDialogRegistry.updateFullPath(
+        prefix: settingsBase,
+        fullPath: path,
+      );
+    }
+    final segments = path.split('/').where((s) => s.isNotEmpty).toList();
+    final settingsIdx = segments.indexOf('settings');
+    final tab = (settingsIdx >= 0 && settingsIdx < segments.length - 1)
+        ? segments[settingsIdx + 1]
+        : null;
+    final newSubScreen = _subScreenFromTab(tab);
+    if (newSubScreen != _activeSubScreen) {
+      setState(() {
+        _isSubScreenForward = newSubScreen != null;
+        _activeSubScreen = newSubScreen;
+        _renewSubScreenKeys();
+      });
+    }
+  }
+
+  /// A sub-screen sliding out keeps its key until its transition ends, so the
+  /// one sliding in takes fresh keys.
+  void _renewSubScreenKeys() {
+    _preferencesKey = GlobalKey<PreferencesScreenState>();
+    _changeEmailKey = GlobalKey<ChangeEmailScreenState>();
+    _externalCalendarsKey = GlobalKey<ExternalCalendarsScreenState>();
+  }
+
+  /// Slides the incoming screen in from the side it's moving toward and the
+  /// outgoing one out the other side: in from the right going into a
+  /// sub-screen, from the left going back.
+  AnimatedSwitcherTransitionBuilder _subScreenSlide() {
+    final incomingKey = ValueKey(_activeSubScreen);
+    final enterFrom = _isSubScreenForward ? 1.0 : -1.0;
+    return (child, animation) => SlideTransition(
+      position: Tween<Offset>(
+        begin: Offset(child.key == incomingKey ? enterFrom : -enterFrom, 0),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: animation, curve: Curves.easeInOut)),
+      child: child,
+    );
+  }
+
+  Widget _stackSubScreens(Widget? current, List<Widget> previous) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [...previous, ?current],
     );
   }
 
@@ -519,63 +539,61 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
   }
 
   Widget _buildSettingsPage() {
-    return Expanded(
-      child: HeliumFullScreenScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        child: Column(
-          children: [
-            _buildProfileArea(),
+    return HeliumFullScreenScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      child: Column(
+        children: [
+          _buildProfileArea(),
 
-            if (showDonationLink) ...[
-              const SizedBox(height: 12),
-
-              const SupportHeliumCard(),
-            ],
-
+          if (showDonationLink) ...[
             const SizedBox(height: 12),
 
-            if (userSettings?.showGettingStarted ?? false) ...[
-              _buildExampleDataArea(),
+            const SupportHeliumCard(),
+          ],
 
-              const SizedBox(height: 12),
-            ],
+          const SizedBox(height: 12),
 
-            _buildSubSettingsArea(),
-
-            const SizedBox(height: 12),
-
-            _buildDangerZoneArea(),
+          if (userSettings.showGettingStarted) ...[
+            _buildExampleDataArea(),
 
             const SizedBox(height: 12),
+          ],
 
-            if (_version.isNotEmpty)
-              Center(
-                child: Column(
-                  children: [
-                    Text(
-                      _version,
+          _buildSubSettingsArea(),
+
+          const SizedBox(height: 12),
+
+          _buildDangerZoneArea(),
+
+          const SizedBox(height: 12),
+
+          if (_version.isNotEmpty)
+            Center(
+              child: Column(
+                children: [
+                  Text(
+                    _version,
+                    style: AppStyles.smallSecondaryText(context).copyWith(
+                      color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  TextButton(
+                    onPressed: () =>
+                        UrlHelpers.launchWebUrl(AppConstants.githubUrl),
+                    child: Text(
+                      'Open Source on GitHub',
                       style: AppStyles.smallSecondaryText(context).copyWith(
                         color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    TextButton(
-                      onPressed: () =>
-                          UrlHelpers.launchWebUrl(AppConstants.githubUrl),
-                      child: Text(
-                        'Open Source on GitHub',
-                        style: AppStyles.smallSecondaryText(context).copyWith(
-                          color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
+            ),
 
-            const SizedBox(height: 12),
-          ],
-        ),
+          const SizedBox(height: 12),
+        ],
       ),
     );
   }
@@ -594,14 +612,17 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
                   ButtonSegment<ThemeMode>(
                     value: ThemeMode.light,
                     icon: Icon(Icons.light_mode),
+                    tooltip: 'Light',
                   ),
                   ButtonSegment<ThemeMode>(
                     value: ThemeMode.dark,
                     icon: Icon(Icons.dark_mode),
+                    tooltip: 'Dark',
                   ),
                   ButtonSegment<ThemeMode>(
                     value: ThemeMode.system,
                     icon: Icon(Icons.settings_brightness),
+                    tooltip: 'System',
                   ),
                 ],
                 selected: {themeNotifier.themeMode},
@@ -640,14 +661,15 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
             children: [
               const SizedBox(height: 12),
               AccountEmailField(
-                email: _email,
-                oauthProviders: _oauthProviders,
+                email: profile.email,
+                oauthProviders: profile.oauthProviders,
               ),
-              if (_emailChanging != null && _emailChanging!.isNotEmpty) ...[
+              if (profile.emailChanging?.isNotEmpty ?? false) ...[
                 const SizedBox(height: 8),
                 WarningContainer(
                   text:
-                      'Change pending — click the link sent to $_emailChanging to verify.',
+                      'Change pending — click the link sent to '
+                      '${profile.emailChanging} to verify.',
                   icon: Icons.schedule,
                 ),
               ],
@@ -688,8 +710,9 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
             onTap: () => _navigateToSubSettings(SettingsSubScreen.feeds),
             iconColor: context.colorScheme.primary,
           ),
-          if (!_hasOAuthProviders) const Divider(height: 1, indent: 68),
-          if (!_hasOAuthProviders)
+          if (!profile.hasOAuthProviders)
+            const Divider(height: 1, indent: 68),
+          if (!profile.hasOAuthProviders)
             _buildSettingsItem(
               icon: Icons.email_outlined,
               label: 'Change Email',
@@ -700,15 +723,10 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
             ),
           const Divider(height: 1, indent: 68),
           _buildSettingsItem(
-            icon: _hasUsablePassword
-                ? Icons.lock_outline
-                : Icons.lock_open_outlined,
-            label: _hasUsablePassword ? 'Change Password' : 'Set Password',
-            hint: _hasUsablePassword
-                ? 'Update your password'
-                : 'Add a password to your account',
-            onTap: () =>
-                _navigateToSubSettings(SettingsSubScreen.changePassword),
+            icon: Icons.shield_outlined,
+            label: 'Security & API',
+            hint: 'Password, token, and apps',
+            onTap: () => _navigateToSubSettings(SettingsSubScreen.security),
             iconColor: context.colorScheme.primary,
           ),
           const Divider(height: 1, indent: 68),
@@ -724,7 +742,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
             icon: Icons.logout_outlined,
             label: 'Sign Out',
             hint: 'Sign out of your account',
-            onTap: () => _showLogoutDialog(context),
+            onTap: _showLogoutDialog,
             iconColor: context.semanticColors.warning,
             iconBackgroundColor: context.colorScheme.error.withValues(
               alpha: 0.1,
@@ -739,9 +757,6 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
 
   void _navigateToSubSettings(SettingsSubScreen subScreen) {
     if (isSubmitting) return;
-    if (subScreen == SettingsSubScreen.changePassword) {
-      _changePasswordPasswordless = !_hasUsablePassword;
-    }
     context.go('${_settingsBaseUrl()}/${_tabFromSubScreen(subScreen)}');
   }
 
@@ -1138,80 +1153,22 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
     );
   }
 
-  void _showLogoutDialog(BuildContext parentContext, {bool force = false}) {
-    bool isSubmitting = false;
-
-    showDialog(
-      context: parentContext,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (BuildContext context, StateSetter setState) {
-          return PopScope(
-            canPop: !isSubmitting,
-            child: AlertDialog(
-              title: Row(
-                children: [
-                  Icon(
-                    Icons.logout_rounded,
-                    color: context.colorScheme.error,
-                    size: 24,
-                  ),
-                  const SizedBox(width: 12),
-                  Text('Sign Out', style: AppStyles.pageTitle(context)),
-                ],
-              ),
-              content: SizedBox(
-                width: Responsive.getDialogWidth(context),
-                child: Text(
-                  'Are you sure you want to sign out?',
-                  style: AppStyles.standardBodyText(context),
-                ),
-              ),
-              actions: [
-                SizedBox(
-                  width: Responsive.getDialogWidth(context),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: HeliumElevatedButton(
-                          buttonText: 'Cancel',
-                          backgroundColor: context.colorScheme.outline,
-                          enabled: !isSubmitting,
-                          onPressed: () {
-                            Navigator.of(dialogContext).pop();
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: HeliumElevatedButton(
-                          buttonText: 'Sign Out',
-                          backgroundColor: context.colorScheme.error,
-                          isLoading: isSubmitting,
-                          onPressed: () {
-                            setState(() {
-                              isSubmitting = true;
-                            });
-
-                            Navigator.of(dialogContext).pop();
-
-                            if (force) {
-                              unawaited(dioClient.forceLogout());
-                              return;
-                            }
-
-                            parentContext.read<AuthBloc>().add(LogoutEvent());
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+  Future<void> _showLogoutDialog({bool force = false}) async {
+    final confirmed = await showConfirmActionDialog(
+      context: context,
+      title: 'Sign Out',
+      message: 'Are you sure you want to sign out?',
+      actionText: 'Sign Out',
+      style: ConfirmActionStyle.warning,
+      icon: Icons.logout_rounded,
     );
+    if (!confirmed || !mounted) return;
+
+    if (force) {
+      unawaited(dioClient.forceLogout());
+      return;
+    }
+    context.read<AuthBloc>().add(LogoutEvent());
   }
 
   void _showDeleteAccountDialog(BuildContext parentContext) {
@@ -1230,7 +1187,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
                 isSubmitting = true;
               });
 
-              final password = _hasUsablePassword
+              final password = profile.hasUsablePassword
                   ? _deleteAccountPasswordController.text.trim()
                   : null;
 
@@ -1279,12 +1236,12 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          _hasUsablePassword
+                          profile.hasUsablePassword
                               ? 'To permanently delete your account — and all data you have stored in Helium—confirm your password below. This action cannot be undone.'
                               : 'To permanently delete your account — and all data you have stored in Helium—confirm by clicking the Delete button below. This action cannot be undone.',
                           style: AppStyles.standardBodyText(context),
                         ),
-                        if (_hasUsablePassword) ...[
+                        if (profile.hasUsablePassword) ...[
                           const SizedBox(height: 20),
                           Row(
                             children: [
@@ -1301,30 +1258,25 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
                                   onFieldSubmitted: (value) => handleSubmit(),
                                   obscureText: obscurePassword,
                                   prefixIcon: Icons.lock_outline,
-                                  suffixIcon: Semantics(
-                                    label: obscurePassword
-                                        ? 'Show password'
-                                        : 'Hide password',
-                                    button: true,
-                                    child: IconButton(
-                                      onPressed: () {
-                                        setState(() {
-                                          obscurePassword = !obscurePassword;
-                                        });
-                                      },
-                                      icon: Icon(
-                                        obscurePassword
-                                            ? Icons.visibility_outlined
-                                            : Icons.visibility_off_outlined,
-                                        color: context.colorScheme.onSurface
-                                            .withValues(alpha: 0.4),
-                                        size: Responsive.getIconSize(
-                                          context,
-                                          mobile: 20,
-                                          tablet: 22,
-                                          desktop: 24,
-                                        ),
+                                  suffixIcon: IconButton(
+                                    onPressed: () {
+                                      setState(() {
+                                        obscurePassword = !obscurePassword;
+                                      });
+                                    },
+                                    icon: Icon(
+                                      obscurePassword
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                      color: context.colorScheme.onSurface
+                                          .withValues(alpha: 0.4),
+                                      size: Responsive.getIconSize(
+                                        context,
+                                        mobile: 20,
+                                        tablet: 22,
+                                        desktop: 24,
                                       ),
+                                      semanticLabel: obscurePassword ? 'Show password' : 'Hide password',
                                     ),
                                   ),
                                 ),
