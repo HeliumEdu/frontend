@@ -273,6 +273,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  double_feature:
+    dependency: "direct main"
+    description:
+      name: double_feature
+      sha256: "0828ec6c83a556bcd1e9712219a2d3d9e6c251699fbd7786ad71a9b2102cfc84"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.1"
   equatable:
     dependency: transitive
     description:
