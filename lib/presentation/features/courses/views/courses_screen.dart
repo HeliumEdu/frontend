@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/data/models/planner/attachment_model.dart';
 import 'package:heliumapp/data/models/planner/note_model.dart';
 import 'package:heliumapp/domain/linked_note_saver.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/notebook/bloc/note_bloc.dart';
 import 'package:heliumapp/presentation/features/notebook/bloc/note_state.dart';
 import 'package:heliumapp/presentation/ui/components/notes_viewer.dart';
@@ -13,6 +14,7 @@ import 'package:heliumapp/utils/quill_helpers.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/analytics_service.dart';
+import 'package:heliumapp/core/feedback_service.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
@@ -48,6 +50,7 @@ import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/course_group_helpers.dart';
 import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/format_helpers.dart';
+import 'package:heliumapp/utils/grade_helpers.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/attachment_helpers.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
@@ -86,7 +89,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
         isNew: true,
       );
     } else {
-      showSnackBar(context, 'Create a group first.', type: SnackType.info);
+      showSnackBar(context, AppLocalizations.of(context).coursesCreateGroupFirstMessage, type: SnackType.info);
     }
   };
 
@@ -114,8 +117,10 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
   }
 
   @override
-  void loadScreenData({required bool forceRefresh}) {
-    if (forceRefresh) {
+  void loadScreenData({required bool forceRefresh, bool keepPlace = false}) {
+    if (forceRefresh &&
+        !keepPlace &&
+        !(settingsLoaded && userSettings.rememberFilterState)) {
       setState(() {
         _selectedGroupId = CourseGroupHelpers.currentGroupId(_courseGroups);
       });
@@ -125,6 +130,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
         origin: EventOrigin.screen,
         forceRefresh: forceRefresh,
         passive: forceRefresh,
+        background: keepPlace,
       ),
     );
   }
@@ -166,12 +172,14 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
       ),
       BlocListener<CourseBloc, CourseState>(
         listener: (context, state) {
-          if (state is CoursesError && state.origin == EventOrigin.screen) {
+          if (state is CoursesError &&
+              state.origin == EventOrigin.screen &&
+              !state.background) {
             setState(() { isLoading = false; screenError = state.message; });
           } else if (state is CoursesScreenDataFetched) {
-            _populateInitialStateData(state);
+            _populateScreenData(state);
           } else if (state is CourseGroupCreated) {
-            showSnackBar(context, 'Group created.');
+            showSnackBar(context, AppLocalizations.of(context).courseGroupCreatedMessage);
 
             setState(() {
               _courseGroups.add(state.courseGroup);
@@ -180,13 +188,17 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
               _coursesMap[_selectedGroupId!] = [];
             });
             _saveSelectedGroup();
+            if (!state.courseGroup.exampleSchedule &&
+                _courseGroups.where((g) => !g.exampleSchedule).length >= 2) {
+              FeedbackService().scheduleReviewRequest();
+            }
           } else if (state is CourseGroupUpdated) {
             // No snackbar on updates
             _replaceCourseGroup(state.courseGroup);
           } else if (state is CourseGroupConflict) {
             _replaceCourseGroup(state.latest);
           } else if (state is CourseGroupDeleted) {
-            showSnackBar(context, 'Group deleted.');
+            showSnackBar(context, AppLocalizations.of(context).courseGroupDeletedMessage);
 
             setState(() {
               _courseGroups.removeWhere((g) => g.id == state.id);
@@ -209,10 +221,9 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
               Sort.byTitle(_coursesMap[state.course.courseGroup]!);
             });
             _applyLinkedNoteSave(state.course.id, state.linkedNoteSave);
-            final totalCourses = _coursesMap.values.fold<int>(0, (sum, c) => sum + c.length);
             unawaited(AnalyticsService().setUserProperty(
               name: 'course_load_bucket',
-              value: _courseLoadBucket(totalCourses),
+              value: _courseLoadBucket(_ownCourseCount()),
             ));
           } else if (state is CourseUpdated) {
             _replaceCourse(state.course);
@@ -222,8 +233,6 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
           } else if (state is CourseConflict) {
             _replaceCourse(state.latest);
             _applyLinkedNoteSave(state.latest.id, state.linkedNoteSave);
-          } else if (state is CourseGroupExceptionsUpdated) {
-            _replaceCourseGroup(state.courseGroup);
           } else if (state is CourseScreenDataFetched && state.course != null) {
             context.read<CourseBloc>().add(
               FetchCoursesScreenDataEvent(
@@ -233,7 +242,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
               ),
             );
           } else if (state is CourseDeleted) {
-            showSnackBar(context, 'Class deleted.');
+            showSnackBar(context, AppLocalizations.of(context).courseDeletedMessage);
 
             setState(() {
               for (final courses in _coursesMap.values) {
@@ -241,13 +250,13 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
               }
               _notesMap.remove(state.id);
             });
-            final totalCourses = _coursesMap.values.fold<int>(0, (sum, c) => sum + c.length);
             unawaited(AnalyticsService().setUserProperty(
               name: 'course_load_bucket',
-              value: _courseLoadBucket(totalCourses),
+              value: _courseLoadBucket(_ownCourseCount()),
             ));
           } else if (state case CourseScheduleCreated(:final schedule) ||
-              CourseScheduleUpdated(:final schedule)) {
+              CourseScheduleUpdated(:final schedule) ||
+              CourseScheduleExceptionsUpdated(:final schedule)) {
             // Find the schedule's course across loaded groups (its group may
             // differ from the active filter) and replace that schedule by id
             // rather than assuming a single schedule at index 0.
@@ -406,7 +415,11 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
             _saveSelectedGroup();
           },
           onCreate: () {
-            showCourseGroupDialog(parentContext: context, isEdit: false);
+            showCourseGroupDialog(
+              parentContext: context,
+              isEdit: false,
+              latestGroup: CourseGroupHelpers.latestGroup(_courseGroups),
+            );
           },
           onEdit: (group) {
             showCourseGroupDialog(
@@ -440,11 +453,11 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
         if (_courseGroups.isEmpty) {
           return EmptyCard(
             icon: Icons.school,
-            title: "You haven't added any groups yet",
-            message: 'Click "+ Add Group" to get started',
+            title: AppLocalizations.of(context).coursesNoGroupsTitle,
+            message: AppLocalizations.of(context).coursesNoGroupsMessage,
             expanded: false,
             action: HeliumElevatedButton(
-              buttonText: 'Where to Start',
+              buttonText: AppLocalizations.of(context).coursesWhereToStartButton,
               icon: Icons.menu_book_outlined,
               backgroundColor: context.colorScheme.onSurfaceVariant,
               fullWidth: false,
@@ -455,13 +468,18 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
 
         if (_selectedGroupId == null ||
             (_coursesMap[_selectedGroupId]?.isEmpty ?? true)) {
+          final hasClassesElsewhere = _coursesMap.values.any(
+            (courses) => courses.isNotEmpty,
+          );
           return EmptyCard(
             icon: Icons.school,
-            title: "You haven't added any classes yet",
-            message: 'Click "+" to get started',
+            title: hasClassesElsewhere
+                ? AppLocalizations.of(context).coursesNoClassesInGroupTitle
+                : AppLocalizations.of(context).coursesNoClassesTitle,
+            message: AppLocalizations.of(context).commonAddToGetStartedMessage,
             expanded: false,
             action: HeliumElevatedButton(
-              buttonText: 'Where to Start',
+              buttonText: AppLocalizations.of(context).coursesWhereToStartButton,
               icon: Icons.menu_book_outlined,
               backgroundColor: context.colorScheme.onSurfaceVariant,
               fullWidth: false,
@@ -503,7 +521,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
     );
   }
 
-  void _populateInitialStateData(CoursesScreenDataFetched state) {
+  void _populateScreenData(CoursesScreenDataFetched state) {
     setState(() {
       _courseGroups = state.courseGroups;
       Sort.byStartDate(_courseGroups);
@@ -573,6 +591,10 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
     final attachments = _attachmentsByCourse[course.id] ?? const <AttachmentModel>[];
     final attachmentCount = attachments.length;
     final reminderCount = _reminderCounts[course.id] ?? 0;
+    final gradeScaleLabel = GradeHelper.gradeScaleLabelFor(
+      course,
+      _courseGroups.firstWhereOrNull((group) => group.id == course.courseGroup),
+    );
 
     return MobileGestureDetector(
       onTap: () => _onEdit(course),
@@ -599,7 +621,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
                           UrlHelpers.launchMailUrl(course.teacherEmail);
                         },
                         icon: Icons.email_outlined,
-                        tooltip: 'Email teacher',
+                        label: AppLocalizations.of(context).plannerEmailTeacherLabel,
                         color: context.semanticColors.info,
                       ),
                     ),
@@ -612,7 +634,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
                           UrlHelpers.launchWebUrl(course.website.toString());
                         },
                         icon: Icons.launch_outlined,
-                        tooltip: 'Launch class website',
+                        label: AppLocalizations.of(context).plannerLaunchClassWebsiteLabel,
                         color: context.semanticColors.success,
                       ),
                     ),
@@ -623,6 +645,8 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
                       child: HeliumIconButton(
                         onPressed: () => _onEdit(course),
                         icon: Icons.edit_outlined,
+                        showTooltip: false,
+                        label: AppLocalizations.of(context).commonEditLabel,
                       ),
                     ),
                   ],
@@ -662,7 +686,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
                               ),
                               const SizedBox(width: 4),
                               SelectableText(
-                                'Online',
+                                AppLocalizations.of(context).plannerOnlineLabel,
                                 style: AppStyles.standardBodyText(
                                   context,
                                 ).copyWith(
@@ -735,7 +759,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              '$categoryCount ${categoryCount.plural('category', 'categories')}',
+                              AppLocalizations.of(context).coursesCategoryCount(categoryCount),
                               style: AppStyles.smallSecondaryText(
                                 context,
                               ).copyWith(
@@ -746,15 +770,18 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
                             ),
                             if (course.hasWeightedGrading == true) ...[
                               const SizedBox(width: 6),
-                              Icon(
-                                Icons.balance,
-                                size: Responsive.getIconSize(
-                                  context,
-                                  mobile: 14,
-                                  tablet: 16,
-                                  desktop: 16,
+                              Tooltip(
+                                message: AppLocalizations.of(context).coursesWeightedGradingTooltip,
+                                child: Icon(
+                                  Icons.balance,
+                                  size: Responsive.getIconSize(
+                                    context,
+                                    mobile: 14,
+                                    tablet: 16,
+                                    desktop: 16,
+                                  ),
+                                  color: context.colorScheme.onSurface,
                                 ),
-                                color: context.colorScheme.onSurface,
                               ),
                             ],
                           ],
@@ -762,33 +789,19 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
                       ],
                       if (course.credits > 0) ...[
                         const SizedBox(height: 6),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.school_outlined,
-                              size: Responsive.getIconSize(
-                                context,
-                                mobile: 14,
-                                tablet: 16,
-                                desktop: 16,
-                              ),
-                              color: context.colorScheme.onSurface.withValues(
-                                alpha: 0.5,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              _formatCredits(course.credits),
-                              style: AppStyles.smallSecondaryText(
-                                context,
-                              ).copyWith(
-                                color: context.colorScheme.onSurface.withValues(
-                                  alpha: 0.6,
-                                ),
-                              ),
-                            ),
-                          ],
+                        _buildCardDetail(
+                          context,
+                          icon: Icons.school_outlined,
+                          text: _formatCredits(course.credits),
+                        ),
+                      ],
+                      if (gradeScaleLabel != null) ...[
+                        const SizedBox(height: 6),
+                        _buildCardDetail(
+                          context,
+                          icon: Icons.table_rows_outlined,
+                          text: gradeScaleLabel,
+                          tooltip: AppLocalizations.of(context).coursesGradeScaleTooltip,
                         ),
                       ],
                       if (attachmentCount > 0) ...[
@@ -827,7 +840,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
                   const SizedBox(width: 4),
                   Expanded(
                     child: SelectableText(
-                      '${HeliumDateTime.formatDate(course.startDate)} to ${HeliumDateTime.formatDate(course.endDate)}',
+                      HeliumDateTime.formatDateRange(course.startDate, course.endDate),
                       style: AppStyles.standardBodyText(context).copyWith(
                         color: context.colorScheme.onSurface.withValues(
                           alpha: 0.5,
@@ -913,9 +926,40 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
     }
   }
 
+  Widget _buildCardDetail(
+    BuildContext context, {
+    required IconData icon,
+    required String text,
+    String? tooltip,
+  }) {
+    final detail = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          icon,
+          size: Responsive.getIconSize(
+            context,
+            mobile: 14,
+            tablet: 16,
+            desktop: 16,
+          ),
+          color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedIconAlpha),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          text,
+          style: AppStyles.smallSecondaryText(context).copyWith(
+            color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
+          ),
+        ),
+      ],
+    );
+    return tooltip == null ? detail : Tooltip(message: tooltip, child: detail);
+  }
+
   String _formatCredits(double credits) {
     final formatted = HeliumNumber.format(credits, fractionDigits: 1, trimZeros: true);
-    return '$formatted ${credits.plural('credit')}';
+    return AppLocalizations.of(context).coursesCreditCount(credits, formatted);
   }
 
   List<Container> _buildCourseScheduleContainers(CourseModel course) {
@@ -963,6 +1007,10 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
     );
   }
 
+  int _ownCourseCount() => _courseGroups
+      .where((group) => !group.exampleSchedule)
+      .fold(0, (sum, group) => sum + (_coursesMap[group.id]?.length ?? 0));
+
   String _courseLoadBucket(int count) {
     if (count <= 1) return '1';
     if (count <= 3) return '2_3';
@@ -974,7 +1022,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
     if (_selectedGroupId == null || !settingsLoaded) return;
 
     ScreenDropdownFilterHelpers.save(
-      ScreensDropdownFilterPrefKey.coursesGroupId,
+      ScreensDropdownFilterPrefKey.courseGroupId,
       _selectedGroupId!,
       userSettings,
     );
@@ -982,7 +1030,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
 
   void _restoreSelectedGroup(UserSettingsModel settings) {
     final savedGroupId = ScreenDropdownFilterHelpers.restore(
-      ScreensDropdownFilterPrefKey.coursesGroupId,
+      ScreensDropdownFilterPrefKey.courseGroupId,
       settings,
     );
     if (savedGroupId == null) return;

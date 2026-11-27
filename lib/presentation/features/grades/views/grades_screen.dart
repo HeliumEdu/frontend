@@ -4,18 +4,21 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
 import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/config/pref_service.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/motion_service.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
-import 'package:heliumapp/data/models/planner/grade_category_model.dart';
 import 'package:heliumapp/data/models/planner/grade_course_group_model.dart';
 import 'package:heliumapp/data/models/planner/grade_course_model.dart';
-import 'package:heliumapp/data/models/planner/homework_series_item_model.dart';
+import 'package:heliumapp/data/models/planner/grade_scale_band_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
@@ -25,16 +28,19 @@ import 'package:heliumapp/presentation/features/grades/bloc/grade_state.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_state.dart';
 import 'package:heliumapp/presentation/features/grades/dialogs/grade_calculator_container.dart';
+import 'package:heliumapp/presentation/features/grades/widgets/grade_course_card.dart';
+import 'package:heliumapp/presentation/features/grades/widgets/grade_trend_chart.dart';
 import 'package:heliumapp/presentation/features/planner/views/planner_item_add_screen.dart';
-import 'package:heliumapp/presentation/ui/components/category_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/grade_label.dart';
 import 'package:heliumapp/presentation/ui/components/group_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
+import 'package:heliumapp/presentation/ui/components/hover_tap_target.dart';
 import 'package:heliumapp/presentation/ui/dialogs/helium_menu.dart';
 import 'package:heliumapp/presentation/ui/feedback/empty_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
+import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
@@ -45,57 +51,31 @@ import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/utils/screen_dropdown_filter_helpers.dart';
-import 'package:heliumapp/utils/sort_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:syncfusion_flutter_charts/charts.dart' as charts;
 import 'package:syncfusion_flutter_gauges/gauges.dart';
+
+enum _PaceStatus {
+  warmingUp,
+  allDone,
+  ahead,
+  onTrack,
+  behind;
+
+  String get label => switch (this) {
+    warmingUp => LocaleNotifier().localizations.gradesPaceWarmingUp,
+    allDone => LocaleNotifier().localizations.gradesPaceAllDone,
+    ahead => LocaleNotifier().localizations.gradesPaceAhead,
+    onTrack => LocaleNotifier().localizations.gradesPaceOnTrack,
+    behind => LocaleNotifier().localizations.gradesPaceBehind,
+  };
+}
 
 class GradesScreen extends StatelessWidget {
   const GradesScreen({super.key});
 
   @override
   Widget build(BuildContext context) => const _GradesProvidedScreen();
-}
-
-class _AtRiskBadge extends StatelessWidget {
-  const _AtRiskBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: context.colorScheme.error.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999.0),
-        border: Border.all(
-          color: context.colorScheme.error.withValues(alpha: 0.3),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.warning_amber_rounded,
-            size: Responsive.getIconSize(
-              context,
-              mobile: 12,
-              tablet: 13,
-              desktop: 14,
-            ),
-            color: context.colorScheme.error,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            'At-Risk',
-            style: AppStyles.smallSecondaryText(context).copyWith(
-              color: context.colorScheme.error,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _GradesProvidedScreen extends StatefulWidget {
@@ -106,24 +86,10 @@ class _GradesProvidedScreen extends StatefulWidget {
 }
 
 class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
-  static const _savedGradeGraphSettingsKey = 'saved_grades_graph_settings';
-  static const _overallSeriesName = 'Overall Grade';
 
   @override
   bool get enablePrint => true;
 
-
-  // Category table row element heights
-  static const double _contributionBarHeight = 24;
-
-  // Category table column widths
-  static const double _gradedColTablet = 70;
-  static const double _gradedColDesktop = 120;
-  static const double _contributionColMobile = 90;
-  static const double _contributionColTablet = 120;
-  static const double _contributionColDesktop = 170;
-  static const double _averageColMobile = 90;
-  static const double _averageColDesktop = 105;
 
   double get _atRiskThreshold => userSettings.atRiskThreshold.toDouble();
 
@@ -138,12 +104,13 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
 
   List<CourseGroupModel> _courseGroups = [];
   List<GradeCourseGroupModel> _grades = [];
+  double? _cumulativeGpa;
   int? _selectedGroupId;
   int? _pendingImpactCourseId;
   final Set<int> _expandedCourseIds = {};
   final Map<int, GlobalKey> _courseCardKeys = {};
 
-  _GraphViewMode _graphViewMode = const _GraphViewMode.term();
+  GradeTrendViewMode _graphViewMode = const GradeTrendViewMode.term();
   final Map<String, bool> _visibleSeries = {};
   bool _autoAdjustToGradedRange = false;
   bool _hideLegend = false;
@@ -153,21 +120,23 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
   Future<UserSettingsModel?> loadSettings() {
     return super.loadSettings().then((settings) {
       if (!mounted || settings == null) return settings;
-      _restoreGraphSettingsIfEnabled(settings);
       _restoreSelectedGroup(settings);
+      _restoreGraphSettingsIfEnabled(settings);
       return settings;
     });
   }
 
   @override
-  void loadScreenData({required bool forceRefresh}) {
-    if (forceRefresh) {
+  void loadScreenData({required bool forceRefresh, bool keepPlace = false}) {
+    if (forceRefresh &&
+        !keepPlace &&
+        !(settingsLoaded && userSettings.rememberFilterState)) {
       setState(() {
         _selectedGroupId = CourseGroupHelpers.currentGroupId(_courseGroups);
       });
     }
     context.read<GradeBloc>().add(
-      FetchGradeScreenDataEvent(forceRefresh: forceRefresh),
+      FetchGradeScreenDataEvent(forceRefresh: forceRefresh, background: keepPlace),
     );
   }
 
@@ -177,22 +146,31 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
           if (state is AuthProfileUpdated) {
+            final settings = state.user.settings;
+            final priorChanged = settingsLoaded &&
+                (settings.priorCredits != userSettings.priorCredits ||
+                    settings.priorGpa != userSettings.priorGpa);
             setState(() {
-              userSettings = state.user.settings;
+              userSettings = settings;
             });
+            if (priorChanged) {
+              context.read<GradeBloc>().add(
+                FetchGradeScreenDataEvent(forceRefresh: true),
+              );
+            }
           }
         },
       ),
       BlocListener<GradeBloc, GradeState>(
         listener: (context, state) {
-          if (state is GradesError) {
+          if (state is GradesError && !state.background) {
             setState(() {
               isLoading = false;
-              screenError = state.message ?? HeliumException.unexpectedError;
+              screenError = state.message ?? HeliumException.unexpectedErrorMessage;
             });
           } else if (state is GradeScreenDataFetched) {
             setState(() => screenError = null);
-            _populateInitialStateData(state);
+            _populateScreenData(state);
           }
         },
       ),
@@ -232,6 +210,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
             _selectedGroupId = value.id;
             _pendingImpactCourseId = null;
             _expandedCourseIds.clear();
+            _showEntireTermIfGraphViewUnavailable();
           });
           _saveSelectedGroup();
         },
@@ -261,10 +240,12 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
             [];
 
         if (_grades.isEmpty || courses.isEmpty) {
-          return const EmptyCard(
+          return EmptyCard(
             icon: Icons.bar_chart,
-            title: "You haven't added any classes yet",
-            message: 'Head over to "Classes" to get started',
+            title: _grades.isEmpty
+                ? AppLocalizations.of(context).coursesNoClassesTitle
+                : AppLocalizations.of(context).gradesNoClassesInTermTitle,
+            message: AppLocalizations.of(context).gradesNoClassesMessage,
             expanded: false,
           );
         }
@@ -274,14 +255,37 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     );
   }
 
-  void _populateInitialStateData(GradeScreenDataFetched state) {
+  void _populateScreenData(GradeScreenDataFetched state) {
     setState(() {
       _courseGroups = state.courseGroups;
       _grades = state.grades;
+      _cumulativeGpa = state.cumulativeGpa;
       _selectedGroupId = _selectableGroupId(_selectedGroupId);
       _pendingImpactCourseId = null;
+      _showEntireTermIfGraphViewUnavailable();
       isLoading = false;
     });
+  }
+
+  /// Falls back to Entire Term when the graph's view isn't offered for the
+  /// selected term: a class from another term, or GPA Across Terms.
+  void _showEntireTermIfGraphViewUnavailable() {
+    final selectedGroup =
+        _grades.firstWhereOrNull((g) => g.id == _selectedGroupId);
+    final isAvailable = _graphViewMode.isGpaAcrossTerms
+        ? _offersGpaAcrossTerms
+        : _graphViewMode.isTerm ||
+            (selectedGroup?.courses.any((c) => c.id == _graphViewMode.courseId) ??
+                false);
+    if (!isAvailable) _graphViewMode = const GradeTrendViewMode.term();
+  }
+
+  bool get _offersGpaAcrossTerms {
+    final termsWithGpa = _grades
+        .where((g) => g.inCumulativeGpa && g.gpa != null)
+        .length;
+    return termsWithGpa > 1 ||
+        (termsWithGpa == 1 && userSettings.priorCredits > 0);
   }
 
   Widget _buildGradesPage(List<GradeCourseModel> courses) {
@@ -304,7 +308,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                     st,
                   );
                   return ErrorCard(
-                    message: 'An unknown error occurred loading the graph',
+                    message: AppLocalizations.of(context).gradesGraphErrorMessage,
                     source: 'grades_screen',
                     expanded: false,
                     onReload: reloadPage,
@@ -320,23 +324,22 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
               physics: const NeverScrollableScrollPhysics(),
               itemCount: courses.length,
               itemBuilder: (context, index) {
-                try {
-                  final course = courses[index];
-                  return PrintPageBreak(
-                    child: _buildCourseCard(
-                      index,
-                      course,
-                      forceExpanded: isCapturing,
+                final course = courses[index];
+                return PrintPageBreak(
+                  child: GradeCourseCard(
+                    cardKey: _courseCardKeys.putIfAbsent(
+                      course.id,
+                      () => GlobalKey(),
                     ),
-                  );
-                } catch (e, st) {
-                  ErrorHelpers.logAndReport(
-                    'Failed to render grade course card at index $index',
-                    e,
-                    st,
-                  );
-                  return const SizedBox.shrink();
-                }
+                    index: index,
+                    course: course,
+                    isExpanded:
+                        isCapturing || _expandedCourseIds.contains(course.id),
+                    isAtRisk: GradeHelper.isAtRisk(course, _atRiskThreshold),
+                    userSettings: userSettings,
+                    onToggle: () => _toggleExpandedCourse(course.id),
+                  ),
+                );
               },
             ),
           ],
@@ -417,11 +420,15 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
         desktop: 80,
       );
 
+  /// The share of the gauge's square box that its half circle (arc and end
+  /// caps) fills, from the top; the rest of the box is empty.
+  static const _halfGaugeHeightFactor = 0.54;
+
   double get _summaryGaugeHeight =>
       Responsive.getResponsiveValue(
         context,
         mobile: 100,
-        tablet: 110,
+        tablet: 100,
         desktop: 140,
       );
 
@@ -465,84 +472,164 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          _buildSummaryTitle('Overall Grade'),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: _summaryGaugeHeight,
-            child: SfRadialGauge(
-              axes: <RadialAxis>[
-                RadialAxis(
-                  minimum: 0,
-                  maximum: 100,
-                  startAngle: 180,
-                  endAngle: 0,
-                  showLabels: false,
-                  showTicks: false,
-                  axisLineStyle: const AxisLineStyle(
-                    thickness: 0.15,
-                    cornerStyle: CornerStyle.bothCurve,
-                    thicknessUnit: GaugeSizeUnit.factor,
-                  ),
-                  pointers: <GaugePointer>[
-                    RangePointer(
-                      value: grade,
-                      width: 0.15,
-                      sizeUnit: GaugeSizeUnit.factor,
+          _buildSummaryTitle(AppLocalizations.of(context).gradesOverallGradeTitle),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.topCenter,
+            heightFactor: _halfGaugeHeightFactor,
+            child: SizedBox(
+              height: _summaryGaugeHeight,
+              child: SfRadialGauge(
+                axes: <RadialAxis>[
+                  RadialAxis(
+                    minimum: 0,
+                    maximum: 100,
+                    startAngle: 180,
+                    endAngle: 0,
+                    showLabels: false,
+                    showTicks: false,
+                    axisLineStyle: const AxisLineStyle(
+                      thickness: 0.15,
                       cornerStyle: CornerStyle.bothCurve,
-                      gradient: SweepGradient(
-                        colors: <Color>[
-                          overallGradeColor,
-                          overallGradeColor.withValues(alpha: 0.7),
-                        ],
-                      ),
+                      thicknessUnit: GaugeSizeUnit.factor,
                     ),
-                  ],
-                  annotations: <GaugeAnnotation>[
-                    GaugeAnnotation(
-                      widget: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            gradeDisplay,
-                            style: AppStyles.headingText(context).copyWith(
-                              fontSize: Responsive.getFontSize(
-                                context,
-                                mobile: 28,
-                                tablet: 32,
-                                desktop: 36,
-                              ),
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          if (trend != null) ...[
-                            const SizedBox(height: 4),
-                            Icon(
-                              trend > 0
-                                  ? Icons.trending_up
-                                  : trend < 0
-                                  ? Icons.trending_down
-                                  : Icons.trending_flat,
-                              size: 20,
-                              color: trend > 0
-                                  ? HeliumColors.urgencyColor(context, 1)
-                                  : trend < 0
-                                  ? HeliumColors.urgencyColor(context, 3)
-                                  : context.colorScheme.onSurface.withValues(
-                                alpha: 0.5,
-                              ),
-                            ),
+                    pointers: <GaugePointer>[
+                      RangePointer(
+                        value: grade,
+                        width: 0.15,
+                        sizeUnit: GaugeSizeUnit.factor,
+                        cornerStyle: CornerStyle.bothCurve,
+                        gradient: SweepGradient(
+                          colors: <Color>[
+                            overallGradeColor,
+                            overallGradeColor.withValues(alpha: 0.7),
                           ],
-                        ],
+                        ),
                       ),
-                      angle: 90,
-                      positionFactor: 0.7,
-                    ),
-                  ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                gradeDisplay,
+                style: AppStyles.headingText(context).copyWith(
+                  fontSize: Responsive.getFontSize(
+                    context,
+                    mobile: 28,
+                    tablet: 32,
+                    desktop: 36,
+                  ),
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              if (trend != null) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  trend > 0
+                      ? Icons.trending_up
+                      : trend < 0
+                      ? Icons.trending_down
+                      : Icons.trending_flat,
+                  size: 20,
+                  color: trend > 0
+                      ? HeliumColors.urgencyColor(context, 1)
+                      : trend < 0
+                      ? HeliumColors.urgencyColor(context, 3)
+                      : context.colorScheme.onSurface.withValues(alpha: 0.5),
                 ),
               ],
+            ],
+          ),
+          if (selectedGroup.gpa != null ||
+              (selectedGroup.inCumulativeGpa &&
+                  userSettings.priorCredits > 0 &&
+                  _canShowCumulativeGpa(selectedGroup)))
+            _buildGpaSummary(selectedGroup),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGpaSummary(GradeCourseGroupModel selectedGroup) {
+    final showsPriorCredits = _canShowCumulativeGpa(selectedGroup) &&
+        !Responsive.isSlimMobile(context);
+    final hint = GradeHelper.gpaHint(
+      selectedGroup,
+      _grades,
+      priorCredits: showsPriorCredits ? userSettings.priorCredits : 0,
+      priorGpa: userSettings.priorGpa,
+    );
+    final showsCumulativeGpa = _canShowCumulativeGpa(selectedGroup) &&
+        !(hint != null &&
+            selectedGroup.gpa != null &&
+            Responsive.isSlimMobile(context));
+    final text = [
+      if (selectedGroup.gpa != null)
+        AppLocalizations.of(context).gradesTermGpaSummary(GradeHelper.gradePointForDisplay(selectedGroup.gpa!)),
+      if (showsCumulativeGpa)
+        AppLocalizations.of(context).gradesAllGpaSummary(GradeHelper.gradePointForDisplay(_cumulativeGpa!)),
+    ].join(' • ');
+    final hintColor = context.colorScheme.onSurface.withValues(
+      alpha: AppStyles.mutedIconAlpha,
+    );
+    final hintIconSize = Responsive.getIconSize(
+      context,
+      mobile: 14,
+      tablet: 16,
+      desktop: 18,
+    );
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(text, style: AppStyles.standardBodyTextEmphasis(context)),
+        if (hint != null) ...[
+          SizedBox(
+            width: (HoverTapTarget.extentOf(context) - hintIconSize) / 2 + 4,
+          ),
+          HoverTapTarget(
+            onTap: (anchorContext) => _showGpaHint(anchorContext, hint),
+            color: hintColor,
+            tooltip: AppLocalizations.of(context).gradesShowGpaDetailsTooltip,
+            child: Icon(
+              Icons.info_outline,
+              size: hintIconSize,
+              color: hintColor,
             ),
           ),
         ],
+      ],
+    );
+  }
+
+  bool _canShowCumulativeGpa(GradeCourseGroupModel selectedGroup) {
+    return !selectedGroup.exampleSchedule &&
+        _cumulativeGpa != null &&
+        (_grades.where((g) => g.inCumulativeGpa).length > 1 ||
+            userSettings.priorCredits > 0) &&
+        !Responsive.isNarrowMobile(context);
+  }
+
+  void _showGpaHint(BuildContext anchorContext, String hint) {
+    showHeliumMenu(
+      context: context,
+      anchorContext: anchorContext,
+      builder: (menuContext, _) => HeliumMenuContent(
+        width: HeliumMenuContent.listWidth,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            HeliumMenuTitle(title: AppLocalizations.of(context).gradesGpaMenuTitle),
+            const SizedBox(height: 8),
+            Text(hint, style: AppStyles.standardBodyText(menuContext)),
+          ],
+        ),
       ),
     );
   }
@@ -564,29 +651,38 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       courseGroup.endDate,
     );
 
-    // Determine status: on track, ahead, or behind
     final difference = completionPercent - timePercent;
-    final String status;
-    final int statusUrgency;
-    if (difference > _onTrackTolerance) {
-      status = 'Ahead';
-      statusUrgency = 1;
+    final isWarmingUp = selectedGroup.numHomework == 0 ||
+        (timePercent == 0 && completionPercent == 0);
+    final _PaceStatus status;
+    final Color statusColor;
+    if (isWarmingUp) {
+      status = _PaceStatus.warmingUp;
+      statusColor = context.colorScheme.outline;
+    } else if (completionPercent >= 100 && timePercent >= 100) {
+      status = _PaceStatus.allDone;
+      statusColor = HeliumColors.urgencyColor(context, 1);
+    } else if (difference > _onTrackTolerance) {
+      status = _PaceStatus.ahead;
+      statusColor = HeliumColors.urgencyColor(context, 1);
     } else if (difference >= -_onTrackTolerance) {
-      status = 'On Track';
-      statusUrgency = 1;
+      status = _PaceStatus.onTrack;
+      statusColor = HeliumColors.urgencyColor(context, 1);
     } else {
-      status = 'Behind';
+      status = _PaceStatus.behind;
       final expectedWorkAtRiskCutoff = timePercent * (_atRiskThreshold / 100);
-      statusUrgency = completionPercent < expectedWorkAtRiskCutoff ? 3 : 2;
+      statusColor = HeliumColors.urgencyColor(
+        context,
+        completionPercent < expectedWorkAtRiskCutoff ? 3 : 2,
+      );
     }
-    final statusColor = HeliumColors.urgencyColor(context, statusUrgency);
 
     return _buildSummaryCard(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Center(child: _buildSummaryTitle('Progress vs. Pace')),
+          Center(child: _buildSummaryTitle(AppLocalizations.of(context).gradesProgressPaceTitle)),
           const SizedBox(height: 16),
           // Work completion bar
           Row(
@@ -594,7 +690,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
               SizedBox(
                 width: 60.0,
                 child: Text(
-                  'Work',
+                  AppLocalizations.of(context).gradesPaceWorkLabel,
                   style: AppStyles.smallSecondaryText(context),
                 ),
               ),
@@ -643,7 +739,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
               SizedBox(
                 width: 60.0,
                 child: Text(
-                  'Time',
+                  AppLocalizations.of(context).gradesPaceTimeLabel,
                   style: AppStyles.smallSecondaryText(context),
                 ),
               ),
@@ -701,9 +797,13 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    status == 'Ahead'
-                        ? Icons.fast_forward
-                        : status == 'Behind'
+                    status == _PaceStatus.warmingUp
+                        ? Icons.hourglass_top_outlined
+                        : status == _PaceStatus.allDone
+                        ? Icons.celebration_outlined
+                        : status == _PaceStatus.ahead
+                        ? Icons.fast_forward_outlined
+                        : status == _PaceStatus.behind
                         ? Icons.warning_outlined
                         : Icons.check_circle_outline,
                     size: 18,
@@ -711,7 +811,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    status,
+                    status.label,
                     style: AppStyles.standardBodyTextEmphasis(context).copyWith(color: statusColor),
                   ),
                 ],
@@ -723,19 +823,18 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     );
   }
 
-  bool _hasGrade(GradeCourseModel course) => GradeHelper.parseGrade(course.overallGrade) != null;
-
-  bool _isAtRisk(GradeCourseModel course) =>
-      course.numHomeworkGraded > 0 && _hasGrade(course) && course.overallGrade < _atRiskThreshold;
-
   Widget _buildAtRiskCoursesCard(GradeCourseGroupModel selectedGroup) {
     final atRiskCourses = selectedGroup.courses
-        .where(_isAtRisk)
+        .where((course) => GradeHelper.isAtRisk(course, _atRiskThreshold))
         .toList();
     final atRiskCount = atRiskCourses.length;
     final totalGraded = selectedGroup.courses
-        .where(_hasGrade)
+        .where(GradeHelper.hasGrade)
         .fold(0, (sum, course) => sum + course.numHomeworkGraded);
+    final hasGradedWork = atRiskCount > 0 || totalGraded > 0;
+    final circleColor = atRiskCount > 0
+        ? context.colorScheme.error
+        : context.semanticColors.success;
 
     return MouseRegion(
       cursor: atRiskCount > 0
@@ -775,21 +874,20 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                _buildSummaryTitle('At-Risk Classes'),
+                _buildSummaryTitle(AppLocalizations.of(context).gradesAtRiskTitle),
                 const SizedBox(height: 12),
                 Container(
                   width: _summaryCircleSize,
                   height: _summaryCircleSize,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: atRiskCount > 0
-                        ? context.colorScheme.error.withValues(alpha: 0.15)
-                        : context.semanticColors.success.withValues(
-                        alpha: 0.15),
+                    color: hasGradedWork
+                        ? circleColor.withValues(alpha: 0.15)
+                        : context.colorScheme.surfaceContainer,
                     border: Border.all(
-                      color: atRiskCount > 0
-                          ? context.colorScheme.error
-                          : context.semanticColors.success,
+                      color: hasGradedWork
+                          ? circleColor
+                          : context.colorScheme.outline,
                       width: 3,
                     ),
                   ),
@@ -803,20 +901,20 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                           tablet: 26,
                           desktop: 40,
                         ),
-                        color: atRiskCount > 0
-                            ? context.colorScheme.error
-                            : context.semanticColors.success,
+                        color: hasGradedWork
+                            ? circleColor
+                            : context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
                 ),
-                if (atRiskCount > 0 || totalGraded > 0) ...[
+                if (hasGradedWork) ...[
                   const SizedBox(height: 12),
                   Text(
                     atRiskCount == 0
-                        ? 'All classes passing!'
-                        : 'below ${_atRiskThreshold.toInt()}%',
+                        ? AppLocalizations.of(context).gradesAllPassingMessage
+                        : AppLocalizations.of(context).gradesBelowThresholdLabel(_atRiskThreshold.toInt()),
                     style: AppStyles.smallSecondaryText(context).copyWith(
                       color: atRiskCount > 0
                           ? context.colorScheme.error
@@ -867,7 +965,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          _buildSummaryTitle('Pending Impact'),
+          _buildSummaryTitle(AppLocalizations.of(context).gradesPendingImpactTitle),
           SizedBox(height: Responsive.getResponsiveValue(context, mobile: 4, desktop: 8)),
           Container(
             width: _summaryCircleSize,
@@ -907,8 +1005,8 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
           SizedBox(height: Responsive.getResponsiveValue(context, mobile: 4, desktop: 8)),
           Text(
             Responsive.isNarrowMobile(context)
-                ? 'ungraded'
-                : 'ungraded ${ungradedCount.plural('assignment')}',
+                ? AppLocalizations.of(context).gradesUngradedShortLabel
+                : AppLocalizations.of(context).gradesUngradedAssignmentsLabel(ungradedCount),
             style: AppStyles.smallSecondaryText(context).copyWith(
               color: ungradedCount > 0
                   ? context.semanticColors.warning
@@ -955,7 +1053,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            '$displayUngraded in ${displayCourse.title}',
+                            AppLocalizations.of(context).gradesUngradedInClassLabel(displayUngraded, displayCourse.title),
                             style: AppStyles.smallSecondaryText(context).copyWith(
                               color: BadgeColors.foreground(context, displayCourse.color),
                             ),
@@ -1008,7 +1106,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            Icons.trending_up,
+                            Icons.bolt_outlined,
                             size: 12,
                             color: BadgeColors.foreground(context, displayCourse.color),
                           ),
@@ -1085,7 +1183,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                 leading: Padding(
                   padding: const EdgeInsets.only(left: 8),
                   child: Icon(
-                    Icons.school,
+                    Icons.school_outlined,
                     size: 16,
                     color: courses[i].color,
                   ),
@@ -1132,8 +1230,14 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
         value: gradeBloc,
         child: GradeCalculatorContainer(
           course: course,
+          courseGroups: _grades,
+          cumulativeGpa: _cumulativeGpa,
           userSettings: userSettings,
           defaultDesiredGradeBoost: _defaultDesiredGradeBoost,
+          termWeek: CourseGroupHelpers.termWeekOf(
+            _getCourseGroupForId(_selectedGroupId!),
+            userSettings.timeZone,
+          ),
         ),
       ),
     );
@@ -1151,15 +1255,48 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
 
     // Determine what to display based on view mode
     final isTermView = _graphViewMode.isTerm;
-    final List<charts.CartesianSeries<_ChartDataPoint, DateTime>> series = [];
+    if (_graphViewMode.isGpaAcrossTerms) {
+      return _buildGraphCard(
+        child: _buildCollapsibleGraph(
+          selectedGroup,
+          isTermView,
+          _buildGpaAcrossTermsChart(),
+        ),
+      );
+    }
+
+    final List<charts.CartesianSeries<GradeTrendPoint, DateTime>> series = [];
 
     if (isTermView) {
       if (selectedGroup.homeworkSeries.any((item) => item.graded)) {
-        series.add(_buildOverallSeries(selectedGroup.homeworkSeries));
+        series.add(
+          GradeTrendChart.buildOverallSeries(
+            context,
+            selectedGroup.homeworkSeries,
+            chartAnimationDurationMs: _chartAnimationDurationMs,
+          ),
+        );
+      }
+      if (selectedGroup.homeworkSeries.any(
+        (item) => item.graded && item.gpa != null,
+      )) {
+        series.add(
+          GradeTrendChart.buildTermGpaSeries(
+            context,
+            selectedGroup.homeworkSeries,
+            chartAnimationDurationMs: _chartAnimationDurationMs,
+          ),
+        );
       }
       for (var course in selectedGroup.courses) {
         if (course.homeworkSeries.any((item) => item.graded)) {
-          series.add(_buildCourseSeries(course));
+          series.add(
+            GradeTrendChart.buildCourseSeries(
+              context,
+              course,
+              chartAnimationDurationMs: _chartAnimationDurationMs,
+            ),
+          );
         }
       }
     } else {
@@ -1171,27 +1308,63 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       );
       if (course != null) {
         if (course.homeworkSeries.any((item) => item.graded)) {
-          series.add(_buildOverallSeries(course.homeworkSeries));
+          series.add(
+            GradeTrendChart.buildOverallSeries(
+              context,
+              course.homeworkSeries,
+              chartAnimationDurationMs: _chartAnimationDurationMs,
+            ),
+          );
         }
         for (var category in course.categories) {
           if (category.homeworkSeries.any((item) => item.graded)) {
-            series.add(_buildCategorySeries(category));
+            series.add(
+              GradeTrendChart.buildCategorySeries(
+                context,
+                category,
+                chartAnimationDurationMs: _chartAnimationDurationMs,
+              ),
+            );
           }
         }
       }
     }
 
-    // If no data to display, show empty state
-    if (series.isEmpty) {
-      return const EmptyCard(
-        icon: Icons.bar_chart,
-        title: 'Nothing to visualize yet',
-        message: "Come back here after you've entered some grades on \"Planner\"",
-        expanded: false,
-      );
-    }
+    return _buildGraphCard(
+      child: _buildCollapsibleGraph(
+        selectedGroup,
+        isTermView,
+        _buildChart(series, selectedGroup.id),
+      ),
+    );
+  }
 
-    // Full width container like other cards
+  Widget _buildCollapsibleGraph(
+    GradeCourseGroupModel selectedGroup,
+    bool isTermView,
+    Widget chart,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildGraphHeader(selectedGroup, isTermView),
+        AnimatedSize(
+          duration: MotionService().effectiveDuration(AppConstants.uiAnimationDuration),
+          curve: Curves.easeInOut,
+          child: _graphExpanded
+              ? Column(
+            children: [
+              const SizedBox(height: 16),
+              chart,
+            ],
+          )
+              : const SizedBox.shrink(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGraphCard({required Widget child}) {
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 12),
       padding: const EdgeInsets.all(16),
@@ -1202,24 +1375,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
           color: context.colorScheme.outline.withValues(alpha: 0.2),
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildGraphHeader(selectedGroup, isTermView),
-          AnimatedSize(
-            duration: MotionService().effectiveDuration(AppConstants.uiAnimationDuration),
-            curve: Curves.easeInOut,
-            child: _graphExpanded
-                ? Column(
-              children: [
-                const SizedBox(height: 16),
-                _buildChart(series, selectedGroup.id),
-              ],
-            )
-                : const SizedBox.shrink(),
-          ),
-        ],
-      ),
+      child: child,
     );
   }
 
@@ -1227,7 +1383,11 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     final coursesWithCategories = gradeGroup.courses
         .where((course) => course.categories.isNotEmpty)
         .toList();
-    final course = _getSelectedCourse();
+    final course = GradeTrendChart.getSelectedCourse(
+      grades: _grades,
+      selectedGroupId: _selectedGroupId,
+      graphViewMode: _graphViewMode,
+    );
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -1246,10 +1406,14 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
             Expanded(
               child: Row(
                 children: [
-                  if (!Responsive.isMobile(context))
-                    Text('Grade Trend', style: AppStyles.headingText(context)),
-                  if (Responsive.isMobile(context) && course == null)
-                    Text('Entire Term', style: AppStyles.headingText(context)),
+                  if (_graphViewMode.isGpaAcrossTerms)
+                    Text(AppLocalizations.of(context).gradesGpaAcrossTermsTitle, style: AppStyles.headingText(context))
+                  else ...[
+                    if (!Responsive.isMobile(context))
+                      Text(AppLocalizations.of(context).gradesGradeTrendTitle, style: AppStyles.headingText(context)),
+                    if (Responsive.isMobile(context) && course == null)
+                      Text(AppLocalizations.of(context).gradesEntireTermTitle, style: AppStyles.headingText(context)),
+                  ],
                   if (course != null) ...[
                     const SizedBox(width: 6),
                     Flexible(
@@ -1268,7 +1432,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
               PrintHidden(
                 child: Builder(
                   builder: (buttonContext) => IconButton.outlined(
-                    tooltip: 'Grade Calculator',
+                    tooltip: AppLocalizations.of(context).gradesGradeCalculatorTooltip,
                     icon: const Icon(Icons.calculate_outlined),
                     style: IconButton.styleFrom(
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1290,7 +1454,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
               child: Builder(
                 builder: (buttonContext) =>
                     IconButton.outlined(
-                      icon: const Icon(Icons.settings, semanticLabel: 'Graph settings'),
+                      icon: Icon(Icons.settings_outlined, semanticLabel: AppLocalizations.of(context).gradesGraphSettingsLabel),
                       style: IconButton.styleFrom(
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         side: BorderSide(
@@ -1304,18 +1468,8 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
             const SizedBox(width: 8),
             // Expand/collapse chevron
             PrintHidden(
-              child: IconButton(
-                style: IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: AnimatedRotation(
-                  turns: _graphExpanded ? 0.5 : 0,
-                  duration: MotionService().effectiveDuration(AppConstants.uiAnimationDuration),
-                  child: Icon(
-                    Icons.keyboard_arrow_down,
-                    semanticLabel: _graphExpanded ? 'Collapse' : 'Expand',
-                  ),
-                ),
+              child: GradeExpandButton(
+                isExpanded: _graphExpanded,
                 onPressed: () {
                   setState(() {
                     _graphExpanded = !_graphExpanded;
@@ -1330,7 +1484,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
   }
 
   Widget _buildChart(
-      List<charts.CartesianSeries<_ChartDataPoint, DateTime>> series,
+      List<charts.CartesianSeries<GradeTrendPoint, DateTime>> series,
       int groupId,) {
     final courseGroup = _getCourseGroupForId(groupId);
 
@@ -1340,10 +1494,19 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
         .toList();
 
     // Calculate dynamic Y-axis range
-    final yAxisRange = _calculateYAxisRange(visibleSeries);
+    final yAxisRange = GradeTrendChart.calculateYAxisRange(
+      visibleSeries.where((s) => s.yAxisName == null).toList(),
+    );
+    final showsTermGpaAxis = visibleSeries.any(
+      (s) => s.yAxisName == GradeTrendChart.termGpaAxisName,
+    );
 
     // Calculate X-axis range (date range)
-    final xAxisRange = _calculateXAxisRange(visibleSeries, courseGroup);
+    final xAxisRange = GradeTrendChart.calculateXAxisRange(
+      visibleSeries,
+      courseGroup,
+      autoAdjustToGradedRange: _autoAdjustToGradedRange,
+    );
 
     // Check if today is within the visible date range
     final now = DateTime.now();
@@ -1353,13 +1516,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final legendWidth = _hideLegend
-            ? 0.0
-            : Responsive.getResponsiveValue(
-                context, mobile: 135, tablet: 200, desktop: 240,
-              );
-        final chartWidth = constraints.maxWidth - legendWidth - 8;
-        final useNearestPoint = chartWidth < 430;
+        final useNearestPoint = _usesNearestPoint(constraints);
 
         return SizedBox(
           height: 400,
@@ -1368,7 +1525,10 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
         children: [
           // Chart area
           Expanded(
-            child: charts.SfCartesianChart(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                charts.SfCartesianChart(
               margin: const EdgeInsets.fromLTRB(0, 10, 8, 6),
               tooltipBehavior: charts.TooltipBehavior(
                 enable: false,
@@ -1390,10 +1550,13 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                       seriesIndex < visibleSeries.length)
                       ? (visibleSeries[seriesIndex].name ?? '')
                       : '';
-                  return _buildGradeTrendTooltip(
-                    chartPoint: data as _ChartDataPoint,
+                  return GradeTrendTooltip(
+                    chartPoint: data as GradeTrendPoint,
                     seriesName: seriesName,
                     isTermView: isTermView,
+                    grades: _grades,
+                    selectedGroupId: _selectedGroupId,
+                    graphViewMode: _graphViewMode,
                   );
                 },
               ),
@@ -1479,7 +1642,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                     color: context.semanticColors.warning.withValues(
                       alpha: 0.1,
                     ),
-                    text: 'At-Risk Zone',
+                    text: AppLocalizations.of(context).gradesAtRiskZoneLabel,
                     textStyle: AppStyles.smallSecondaryText(context).copyWith(
                       color: context.semanticColors.warning.withValues(
                         alpha: AppStyles.increasedContrastAlpha(0.8),
@@ -1489,22 +1652,28 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                   ),
                 ],
               ),
+              axes: [
+                if (showsTermGpaAxis)
+                  _buildGpaAxis(
+                    _grades.firstWhere((g) => g.id == groupId).gradeScale,
+                    isSecondary: true,
+                  ),
+              ],
               series: visibleSeries,
               plotAreaBorderWidth: 0.5,
               plotAreaBorderColor: context.colorScheme.outline.withValues(
                 alpha: 0.2,
               ),
             ),
+                if (series.isEmpty)
+                  Center(child: IgnorePointer(child: _buildNoGradesHint())),
+              ],
+            ),
           ),
           // Legend
-          if (!_hideLegend)
+          if (!_hideLegend && series.isNotEmpty)
             SizedBox(
-              width: Responsive.getResponsiveValue(
-                context,
-                mobile: 135,
-                tablet: 200,
-                desktop: 240,
-              ),
+              width: _legendWidth,
               child: _buildLegend(series),
             ),
         ],
@@ -1514,8 +1683,208 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     );
   }
 
+  Widget _buildNoGradesHint() {
+    final color = context.colorScheme.onSurface.withValues(
+      alpha: AppStyles.increasedContrastAlpha(AppStyles.mutedTextAlpha),
+    );
+    return Container(
+      padding: const EdgeInsets.all(AppConstants.containerContentInset),
+      decoration: BoxDecoration(
+        color: context.colorScheme.surface,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            AppLocalizations.of(context).gradesNoGradesTitle,
+            textAlign: TextAlign.center,
+            style: AppStyles.standardBodyText(context).copyWith(color: color),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            AppLocalizations.of(context).gradesNoGradesMessage,
+            textAlign: TextAlign.center,
+            style: AppStyles.smallSecondaryText(context).copyWith(color: color),
+          ),
+        ],
+      ),
+    );
+  }
+
+  double get _legendWidth => Responsive.getResponsiveValue(
+    context,
+    mobile: 135,
+    tablet: 200,
+    desktop: 240,
+  );
+
+  bool _usesNearestPoint(BoxConstraints constraints) {
+    final legendWidth = _hideLegend ? 0.0 : _legendWidth;
+    return constraints.maxWidth - legendWidth - 8 < 430;
+  }
+
+  Widget _buildGpaAcrossTermsChart() {
+    final points = GradeHelper.gpaAcrossTerms(
+      _grades,
+      priorCredits: userSettings.priorCredits,
+      priorGpa: userSettings.priorGpa,
+      onlyTermsWithGpa: _autoAdjustToGradedRange,
+    );
+    final series = GradeTrendChart.buildGpaAcrossTermsSeries(
+      context,
+      points,
+      chartAnimationDurationMs: _chartAnimationDurationMs,
+    );
+    final visibleSeries = series
+        .where((s) => _visibleSeries[s.name] ?? true)
+        .toList();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SizedBox(
+          height: 400,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: charts.SfCartesianChart(
+                  margin: const EdgeInsets.fromLTRB(0, 10, 8, 6),
+                  trackballBehavior: charts.TrackballBehavior(
+                    enable: true,
+                    activationMode: charts.ActivationMode.singleTap,
+                    lineType: charts.TrackballLineType.vertical,
+                    tooltipDisplayMode: _usesNearestPoint(constraints)
+                        ? charts.TrackballDisplayMode.nearestPoint
+                        : charts.TrackballDisplayMode.floatAllPoints,
+                    builder: (context, trackballDetails) =>
+                        _buildGpaTrackballTooltip(
+                          trackballDetails,
+                          visibleSeries,
+                        ),
+                    markerSettings: const charts.TrackballMarkerSettings(
+                      markerVisibility: charts.TrackballVisibilityMode.visible,
+                      width: 6,
+                      height: 6,
+                    ),
+                  ),
+                  primaryXAxis: charts.CategoryAxis(
+                    arrangeByIndex: true,
+                    labelIntersectAction: charts.AxisLabelIntersectAction.wrap,
+                    majorGridLines: charts.MajorGridLines(
+                      width: 0.35,
+                      color: context.colorScheme.outline.withValues(alpha: 0.22),
+                    ),
+                    axisLine: charts.AxisLine(
+                      width: 0.5,
+                      color: context.colorScheme.outline.withValues(alpha: 0.3),
+                    ),
+                    majorTickLines: const charts.MajorTickLines(size: 0),
+                  ),
+                  primaryYAxis: _buildGpaAxis(
+                    _grades.lastWhere((g) => g.inCumulativeGpa).gradeScale,
+                  ),
+                  series: visibleSeries,
+                  plotAreaBorderWidth: 0.5,
+                  plotAreaBorderColor: context.colorScheme.outline.withValues(
+                    alpha: 0.2,
+                  ),
+                ),
+              ),
+              if (!_hideLegend)
+                SizedBox(
+                  width: _legendWidth,
+                  child: _buildLegend(series),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  charts.NumericAxis _buildGpaAxis(
+    List<GradeScaleBandModel> gradeScale, {
+    bool isSecondary = false,
+  }) {
+    final range = GradeTrendChart.gpaAxisRange(gradeScale);
+    return charts.NumericAxis(
+      name: isSecondary ? GradeTrendChart.termGpaAxisName : null,
+      opposedPosition: isSecondary,
+      minimum: range.min,
+      maximum: range.max,
+      isInversed: !GradeHelper.isHigherGradePointBetter(gradeScale),
+      labelStyle: isSecondary
+          ? TextStyle(color: context.colorScheme.primary)
+          : null,
+      axisLabelFormatter: _formatGpaAxisLabel,
+      majorGridLines: isSecondary
+          ? const charts.MajorGridLines(width: 0)
+          : charts.MajorGridLines(
+              width: 0.35,
+              color: context.colorScheme.outline.withValues(alpha: 0.22),
+            ),
+      axisLine: charts.AxisLine(
+        width: 0.5,
+        color: context.colorScheme.outline.withValues(alpha: 0.3),
+      ),
+      majorTickLines: const charts.MajorTickLines(size: 0),
+    );
+  }
+
+  charts.ChartAxisLabel _formatGpaAxisLabel(
+    charts.AxisLabelRenderDetails details,
+  ) => charts.ChartAxisLabel(
+    HeliumNumber.format(
+      details.value.toDouble(),
+      fractionDigits: 2,
+      trimZeros: true,
+    ),
+    details.textStyle,
+  );
+
+  Widget _buildGpaTrackballTooltip(
+    charts.TrackballDetails trackballDetails,
+    List<charts.LineSeries<GpaAcrossTermsPoint, String>> visibleSeries,
+  ) {
+    final point = trackballDetails.point;
+    final seriesIndex = trackballDetails.seriesIndex;
+    final gpa = point?.y;
+    if (point == null ||
+        gpa == null ||
+        seriesIndex == null ||
+        seriesIndex < 0 ||
+        seriesIndex >= visibleSeries.length) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: context.colorScheme.surface,
+        borderRadius: BorderRadius.circular(5.0),
+        border: Border.all(
+          color: context.colorScheme.outline.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${visibleSeries[seriesIndex].name} • '
+            '${GradeHelper.gradePointForDisplay(gpa.toDouble())}',
+            style: AppStyles.standardBodyTextEmphasis(context),
+          ),
+          const SizedBox(height: 4),
+          Text('${point.x}', style: AppStyles.smallSecondaryText(context)),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTrackballTooltip(charts.TrackballDetails trackballDetails,
-      List<charts.CartesianSeries<_ChartDataPoint, DateTime>> visibleSeries,
+      List<charts.CartesianSeries<GradeTrendPoint, DateTime>> visibleSeries,
       bool isTermView,) {
     final pointIndex = trackballDetails.pointIndex;
     final seriesIndex = trackballDetails.seriesIndex;
@@ -1534,125 +1903,17 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       return const SizedBox.shrink();
     }
 
-    return _buildGradeTrendTooltip(
+    return GradeTrendTooltip(
       chartPoint: dataSource[pointIndex],
       seriesName: series.name ?? '',
       isTermView: isTermView,
+      grades: _grades,
+      selectedGroupId: _selectedGroupId,
+      graphViewMode: _graphViewMode,
     );
   }
 
-  Widget _buildGradeTrendTooltip({
-    required _ChartDataPoint chartPoint,
-    required String seriesName,
-    required bool isTermView,
-  }) {
-    final homeworkTitle = chartPoint.homeworkTitle
-        ?.trim()
-        .isNotEmpty == true
-        ? chartPoint.homeworkTitle!
-        : 'No assignment title';
-    final homeworkGradeText = GradeHelper.gradeForDisplay(
-      chartPoint.homeworkGrade,
-    );
-    final category = _categoryForId(chartPoint.categoryId);
-    final categoryTitle = category?.title;
-    final categoryColor =
-        category?.color ?? context.colorScheme.onSurface.withValues(alpha: 0.6);
-    final seriesColor = _seriesColorForName(seriesName);
-    final isOverallSeries = seriesName == _overallSeriesName;
-    final isCourseSeries = isTermView && !isOverallSeries;
-    final isNonOverallSeries = !isOverallSeries;
-    final classGradeAtPoint = HeliumNumber.formatPercent(chartPoint.grade, fractionDigits: 2);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: context.colorScheme.surface,
-        borderRadius: BorderRadius.circular(5.0),
-        border: Border.all(
-          color: context.colorScheme.outline.withValues(alpha: 0.3),
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (isOverallSeries)
-            if (isTermView)
-              Text(
-                'Overall • $classGradeAtPoint',
-                style: AppStyles.standardBodyTextEmphasis(context),
-                overflow: TextOverflow.ellipsis,
-              )
-            else
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.category_outlined, size: 14, color: categoryColor),
-                  const SizedBox(width: 4),
-                  Text(
-                    '• $classGradeAtPoint',
-                    style: AppStyles.standardBodyTextEmphasis(context),
-                  ),
-                ],
-              ),
-          if (isOverallSeries && isTermView && categoryTitle != null) ...[
-            const SizedBox(height: 4),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.category_outlined, size: 13, color: categoryColor),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    categoryTitle,
-                    style: AppStyles.smallSecondaryText(context),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ],
-          if (isCourseSeries)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.school, size: 14, color: seriesColor),
-                const SizedBox(width: 4),
-                Text(
-                  '• $classGradeAtPoint',
-                  style: AppStyles.standardBodyTextEmphasis(context),
-                ),
-              ],
-            ),
-          if (isNonOverallSeries) ...[
-            const SizedBox(height: 4),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  AppConstants.assignmentIcon,
-                  size: 13,
-                  color: context.colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    '$homeworkTitle • $homeworkGradeText',
-                    style: AppStyles.smallSecondaryText(context),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLegend(
-      List<charts.CartesianSeries<_ChartDataPoint, DateTime>> series,) {
+  Widget _buildLegend(List<charts.CartesianSeries<dynamic, dynamic>> series) {
     return ListView(
       padding: EdgeInsets.zero,
       children: series.map((s) {
@@ -1673,7 +1934,12 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                   width: 20,
                   alignment: Alignment.center,
                   child: Icon(
-                    _seriesIconForName(s.name),
+                    GradeTrendChart.seriesIconForName(
+                      s.name,
+                      grades: _grades,
+                      selectedGroupId: _selectedGroupId,
+                      graphViewMode: _graphViewMode,
+                    ),
                     size: 16,
                     color: s.color,
                   ),
@@ -1681,7 +1947,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                 SizedBox(width: Responsive.isMobile(context) ? 4 : 8),
                 Expanded(
                   child: Text(
-                    s.name ?? '',
+                    s.legendItemText ?? s.name ?? '',
                     style: AppStyles.smallSecondaryText(context),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1692,6 +1958,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
               setState(() {
                 _visibleSeries[s.name ?? ''] = value ?? true;
               });
+              _saveGraphSettingsIfEnabled();
             },
           ),
         );
@@ -1699,273 +1966,20 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     );
   }
 
-  charts.SplineSeries<_ChartDataPoint, DateTime> _buildOverallSeries(
-      List<HomeworkSeriesItemModel> homeworkSeries,) {
-    final dataSource = _parseHomeworkSeries(homeworkSeries);
-    return _buildOverallLikeSeries(dataSource);
-  }
-
-  charts.SplineSeries<_ChartDataPoint, DateTime> _buildOverallLikeSeries(
-      List<_ChartDataPoint> dataSource,) {
-    return charts.SplineSeries<_ChartDataPoint, DateTime>(
-      name: _overallSeriesName,
-      dataSource: dataSource,
-      xValueMapper: (point, _) => point.date,
-      yValueMapper: (point, _) => point.grade,
-      color: context.colorScheme.onSurface,
-      width: 3,
-      opacity: 1,
-      splineType: charts.SplineType.monotonic,
-      animationDuration: _chartAnimationDurationMs,
-      enableTooltip: true,
-      onPointTap: (pointDetails) =>
-          _handlePointTap(context, dataSource, pointDetails),
-      markerSettings: const charts.MarkerSettings(
-        isVisible: true,
-        height: 4,
-        width: 4,
-      ),
-    );
-  }
-
-  charts.SplineSeries<_ChartDataPoint, DateTime> _buildCourseSeries(
-      GradeCourseModel course,) {
-    final dataSource = _parseHomeworkSeries(course.homeworkSeries);
-    return charts.SplineSeries<_ChartDataPoint, DateTime>(
-      name: course.title,
-      dataSource: dataSource,
-      xValueMapper: (point, _) => point.date,
-      yValueMapper: (point, _) => point.grade,
-      color: course.color,
-      width: 1.75,
-      opacity: 0.88,
-      splineType: charts.SplineType.monotonic,
-      animationDuration: _chartAnimationDurationMs,
-      enableTooltip: true,
-      onPointTap: (pointDetails) =>
-          _handlePointTap(context, dataSource, pointDetails),
-      markerSettings: const charts.MarkerSettings(
-        isVisible: true,
-        height: 4,
-        width: 4,
-      ),
-    );
-  }
-
-  charts.SplineSeries<_ChartDataPoint, DateTime> _buildCategorySeries(
-      GradeCategoryModel category,) {
-    final dataSource = _parseHomeworkSeries(category.homeworkSeries);
-    return charts.SplineSeries<_ChartDataPoint, DateTime>(
-      name: category.title,
-      dataSource: dataSource,
-      xValueMapper: (point, _) => point.date,
-      yValueMapper: (point, _) => point.grade,
-      color: category.color,
-      width: 1.75,
-      opacity: 0.9,
-      splineType: charts.SplineType.monotonic,
-      animationDuration: _chartAnimationDurationMs,
-      enableTooltip: true,
-      onPointTap: (pointDetails) =>
-          _handlePointTap(context, dataSource, pointDetails),
-      markerSettings: const charts.MarkerSettings(
-        isVisible: true,
-        height: 4,
-        width: 4,
-      ),
-    );
-  }
-
-  List<_ChartDataPoint> _parseHomeworkSeries(
-      List<HomeworkSeriesItemModel> homeworkSeries,) {
-    return homeworkSeries
-        .where((item) => item.graded)
-        .map((item) => _ChartDataPoint(
-              date: item.start,
-              grade: item.cumulativeGrade ?? 0.0,
-              homeworkId: item.id,
-              homeworkTitle: item.title,
-              homeworkGrade: item.homeworkGrade,
-              categoryId: item.categoryId,
-            ))
-        .toList();
-  }
-
-  GradeCategoryModel? _categoryForId(int? categoryId) {
-    if (categoryId == null || _selectedGroupId == null || _grades.isEmpty) {
-      return null;
-    }
-
-    final selectedGroup = _grades.firstWhere(
-          (g) => g.id == _selectedGroupId,
-      orElse: () => _grades.first,
-    );
-
-    for (final course in selectedGroup.courses) {
-      for (final category in course.categories) {
-        if (category.id == categoryId) {
-          return category;
-        }
-      }
-    }
-
-    return null;
-  }
-
-  void _handlePointTap(BuildContext context,
-      List<_ChartDataPoint> dataSource,
-      charts.ChartPointDetails pointDetails,) {
-    final pointIndex = pointDetails.pointIndex;
-
-    if (pointIndex == null || pointIndex >= dataSource.length) return;
-
-    final chartDataPoint = dataSource[pointIndex];
-    final homeworkId = chartDataPoint.homeworkId;
-
-    if (homeworkId == null) {
-      return; // No homework associated with this grade point
-    }
-
-    // Open the calendar item (assignment)
-    showPlannerItemAdd(
-      context,
-      homeworkId: homeworkId,
-      isEdit: true,
-      isNew: false,
-    );
-  }
-
-  _NumericRange _calculateYAxisRange(
-      List<charts.CartesianSeries<_ChartDataPoint, DateTime>> visibleSeries,) {
-    if (visibleSeries.isEmpty) {
-      return const _NumericRange(min: 0.0, max: 100.0);
-    }
-
-    // Find the lowest and highest grade points across all visible series
-    double lowestPoint = 100;
-    double highestPoint = 0;
-
-    for (final series in visibleSeries) {
-      final dataSource = series.dataSource;
-      if (dataSource != null) {
-        for (final point in dataSource) {
-          if (point.grade < lowestPoint) lowestPoint = point.grade;
-          if (point.grade > highestPoint) highestPoint = point.grade;
-        }
-      }
-    }
-
-    // Apply formula: lowest_point - (100 - highest_point)
-    final double calculatedMin = lowestPoint - (100 - highestPoint);
-
-    // Ensure minimum doesn't go below 0 and add some padding
-    double minimum = (calculatedMin - 5).clamp(0.0, 95.0).toDouble();
-
-    // Round to nearest whole number for cleaner axis labels
-    minimum = minimum.floorToDouble();
-
-    // Maximum always stays at 100
-    return _NumericRange(min: minimum, max: 100.0);
-  }
-
-  _DateTimeRange _calculateXAxisRange(
-      List<charts.CartesianSeries<_ChartDataPoint, DateTime>> visibleSeries,
-      CourseGroupModel courseGroup,) {
-    // If auto-adjust is disabled, use the full course group date range
-    if (!_autoAdjustToGradedRange || visibleSeries.isEmpty) {
-      return _DateTimeRange(
-        min: courseGroup.startDate,
-        max: courseGroup.endDate,
-      );
-    }
-
-    // Find the earliest and latest dates across all visible series
-    DateTime? earliestDate;
-    DateTime? latestDate;
-
-    for (final series in visibleSeries) {
-      final dataSource = series.dataSource;
-      if (dataSource != null) {
-        for (final point in dataSource) {
-          if (earliestDate == null || point.date.isBefore(earliestDate)) {
-            earliestDate = point.date;
-          }
-          if (latestDate == null || point.date.isAfter(latestDate)) {
-            latestDate = point.date;
-          }
-        }
-      }
-    }
-
-    if (earliestDate != null && latestDate != null) {
-      return _DateTimeRange(min: earliestDate, max: latestDate);
-    }
-
-    return _DateTimeRange(min: courseGroup.startDate, max: courseGroup.endDate);
-  }
-
   CourseGroupModel _getCourseGroupForId(int groupId) {
     return _courseGroups.firstWhere((g) => g.id == groupId);
   }
 
-  GradeCourseModel? _getSelectedCourse() {
-    if (_graphViewMode.isTerm || _selectedGroupId == null) return null;
-
-    final selectedGroup = _grades.firstWhere(
-          (g) => g.id == _selectedGroupId,
-      orElse: () => _grades.first,
+  void _logGraphViewChange(GradeTrendViewMode viewMode) {
+    unawaited(
+      AnalyticsService().logEvent(
+        name: AnalyticsEvent.gradeTrendViewChange,
+        parameters: {
+          'category': AnalyticsCategory.featureInteraction.value,
+          'view': viewMode.courseId == null ? viewMode.radioValue : 'class',
+        },
+      ),
     );
-
-    final selectedCourseId = _graphViewMode.courseId;
-    if (selectedCourseId == null) return null;
-    return selectedGroup.courses.firstWhereOrNull(
-          (c) => c.id == selectedCourseId,
-    );
-  }
-
-  IconData _seriesIconForName(String? name) {
-    if (name == null || name.isEmpty) return Icons.circle;
-
-    final selectedGroup = _grades.firstWhere(
-          (g) => g.id == _selectedGroupId,
-      orElse: () => _grades.first,
-    );
-
-    final isCourse = selectedGroup.courses.any(
-          (course) => course.title == name,
-    );
-    if (isCourse) return Icons.school;
-
-    final selectedCourse = _getSelectedCourse();
-    final isCategory =
-        selectedCourse?.categories.any((category) => category.title == name) ??
-            false;
-    if (isCategory) return Icons.category_outlined;
-
-    return Icons.circle;
-  }
-
-  Color _seriesColorForName(String? name) {
-    if (name == null || name.isEmpty) return context.colorScheme.onSurface;
-    if (name == _overallSeriesName) return context.colorScheme.onSurface;
-
-    final selectedGroup = _grades.firstWhere(
-          (g) => g.id == _selectedGroupId,
-      orElse: () => _grades.first,
-    );
-
-    final matchedCourse = selectedGroup.courses.firstWhereOrNull(
-          (course) => course.title == name,
-    );
-    if (matchedCourse != null) return matchedCourse.color;
-
-    final selectedCourse = _getSelectedCourse();
-    final matchedCategory = selectedCourse?.categories.firstWhereOrNull(
-          (category) => category.title == name,
-    );
-    if (matchedCategory != null) return matchedCategory.color;
-
-    return context.colorScheme.onSurface;
   }
 
   void _showGraphSettings(BuildContext buttonContext) {
@@ -1984,19 +1998,35 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
               groupValue: _graphViewMode.radioValue,
               onChanged: (value) {
                 if (value == null) return;
-                setState(() => _graphViewMode =
-                    _GraphViewMode.fromRadioValue(value));
+                final viewMode = GradeTrendViewMode.fromRadioValue(value);
+                if (value != _graphViewMode.radioValue) {
+                  _logGraphViewChange(viewMode);
+                }
+                setState(() => _graphViewMode = viewMode);
+                _saveGraphSettingsIfEnabled();
                 Navigator.pop(menuContext);
               },
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (_offersGpaAcrossTerms)
+                    RadioListTile<String>(
+                      title: Text(
+                        AppLocalizations.of(context).gradesGpaAcrossTermsTitle,
+                        style: AppStyles.formText(context),
+                      ),
+                      value:
+                          const GradeTrendViewMode.gpaAcrossTerms().radioValue,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      dense: true,
+                      contentPadding: const EdgeInsets.only(left: 4),
+                    ),
                   RadioListTile<String>(
                     title: Text(
-                      'Entire Term',
+                      AppLocalizations.of(context).gradesEntireTermTitle,
                       style: AppStyles.formText(context),
                     ),
-                    value: const _GraphViewMode.term().radioValue,
+                    value: const GradeTrendViewMode.term().radioValue,
                     controlAffinity: ListTileControlAffinity.leading,
                     dense: true,
                     contentPadding: const EdgeInsets.only(left: 4),
@@ -2006,7 +2036,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                     (course) => RadioListTile<String>(
                       title: Row(
                         children: [
-                          Icon(Icons.school, size: 16,
+                          Icon(Icons.school_outlined, size: 16,
                               color: course.color),
                           const SizedBox(width: 8),
                           Expanded(
@@ -2019,7 +2049,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                         ],
                       ),
                       value:
-                          _GraphViewMode.course(course.id).radioValue,
+                          GradeTrendViewMode.course(course.id).radioValue,
                       controlAffinity: ListTileControlAffinity.leading,
                       dense: true,
                       contentPadding: const EdgeInsets.only(left: 4),
@@ -2032,7 +2062,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
             HeliumCheckboxListTile(
               controlAffinity: ListTileControlAffinity.leading,
               title: Text(
-                'Auto-adjust to graded range',
+                AppLocalizations.of(context).gradesAutoAdjustOption,
                 style: AppStyles.formText(context),
               ),
               value: _autoAdjustToGradedRange == true,
@@ -2046,13 +2076,44 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
             HeliumCheckboxListTile(
               controlAffinity: ListTileControlAffinity.leading,
               title: Text(
-                'Hide legend',
+                AppLocalizations.of(context).gradesHideLegendOption,
                 style: AppStyles.formText(context),
               ),
               value: _hideLegend == true,
               onChanged: (value) {
                 _setHideLegend(value ?? false);
                 setMenuState(() {});
+              },
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+            const Divider(height: 16),
+            ListTile(
+              leading: SizedBox.square(
+                dimension: 40,
+                child: Icon(
+                  Icons.tune,
+                  color: context.colorScheme.onSurface.withValues(
+                    alpha: AppStyles.mutedIconAlpha,
+                  ),
+                ),
+              ),
+              title: Text(
+                AppLocalizations.of(context).gradesGradePreferencesOption,
+                style: AppStyles.formText(context),
+              ),
+              trailing: Icon(
+                Icons.chevron_right,
+                color: context.colorScheme.onSurface.withValues(
+                  alpha: AppStyles.mutedIconAlpha,
+                ),
+              ),
+              onTap: () {
+                Navigator.pop(menuContext);
+                context.push(
+                  '${BranchPathScope.of(context)}${AppRoute.settingScreen}/preferences'
+                  '?${DeepLinkParam.section}=grades',
+                );
               },
               dense: true,
               contentPadding: EdgeInsets.zero,
@@ -2066,193 +2127,6 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       context: context,
       anchorContext: buttonContext,
       builder: buildContent,
-    );
-  }
-
-  Widget _buildCourseCard(int index,
-      GradeCourseModel course, {
-        bool forceExpanded = false,
-      }) {
-    final isExpanded = forceExpanded || _expandedCourseIds.contains(course.id);
-
-    return Card(
-      key: _courseCardKeys.putIfAbsent(course.id, () => GlobalKey()),
-      child: Padding(
-        padding: const EdgeInsets.all(AppConstants.containerContentInset),
-        child: Column(
-          children: [
-            _buildCourseSummaryArea(index, isExpanded, course),
-
-            AnimatedSize(
-              duration: MotionService().effectiveDuration(AppConstants.uiAnimationDuration),
-              curve: Curves.easeInOut,
-              child: isExpanded && course.categories.isNotEmpty
-                  ? _buildCourseArea(course)
-                  : const SizedBox.shrink(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCourseSummaryArea(int index,
-      bool isExpanded,
-      GradeCourseModel course,) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          Feedback.forTap(context);
-          _toggleExpandedCourse(course.id);
-        },
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: CourseTitleLabel(
-                            title: course.title,
-                            color: course.color,
-                          ),
-                        ),
-                      ),
-                      if (_isAtRisk(course)) ...[
-                        const SizedBox(width: 8),
-                        const _AtRiskBadge(),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      GradeLabel(
-                        grade: GradeHelper.gradeForDisplay(course.overallGrade),
-                        userSettings: userSettings,
-                        compact: Responsive.isMobile(context),
-                      ),
-                      if (course.trend != null) ...[
-                        const SizedBox(width: 4),
-                        Icon(
-                          course.trend! > 0
-                              ? Icons.trending_up
-                              : course.trend! < 0
-                              ? Icons.trending_down
-                              : Icons.trending_flat,
-                          size: Responsive.getIconSize(
-                            context,
-                            mobile: 14,
-                            tablet: 16,
-                            desktop: 18,
-                          ),
-                          color: course.trend! > 0
-                              ? context.semanticColors.success
-                              : course.trend! < 0
-                              ? context.colorScheme.error
-                              : context.colorScheme.onSurface.withValues(
-                            alpha: 0.5,
-                          ),
-                        ),
-                      ],
-                      if (course.categories.any((c) => c.weight > 0)) ...[
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.circle,
-                          size: Responsive.getIconSize(
-                            context,
-                            mobile: 6,
-                            tablet: 7,
-                            desktop: 8,
-                          ),
-                          color: context.colorScheme.onSurface.withValues(
-                            alpha: 0.3,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.balance,
-                          size: Responsive.getIconSize(
-                            context,
-                            mobile: 14,
-                            tablet: 16,
-                            desktop: 18,
-                          ),
-                          color: context.colorScheme.onSurface.withValues(
-                            alpha: 0.6,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(width: 8),
-                      Icon(
-                        Icons.circle,
-                        size: Responsive.getIconSize(
-                          context,
-                          mobile: 6,
-                          tablet: 7,
-                          desktop: 8,
-                        ),
-                        color: context.colorScheme.onSurface.withValues(
-                          alpha: 0.3,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '${course.numHomeworkGraded} graded',
-                        style: AppStyles.standardBodyText(context).copyWith(
-                          color: context.colorScheme.onSurface.withValues(
-                            alpha: 0.6,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            PrintHidden(
-              child: _buildExpandButton(context, course, isExpanded),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Shifted right by the tap target's padding so the arrow itself lines up
-  /// with the card's content edge, like the title on the left.
-  Widget _buildExpandButton(
-    BuildContext context,
-    GradeCourseModel course,
-    bool isExpanded,
-  ) {
-    final iconSize = Responsive.getIconSize(
-      context,
-      mobile: 20,
-      tablet: 22,
-      desktop: 24,
-    );
-    return Transform.translate(
-      offset: Offset((kMinInteractiveDimension - iconSize) / 2, 0),
-      child: IconButton(
-        icon: AnimatedRotation(
-          turns: isExpanded ? 0.5 : 0,
-          duration: MotionService().effectiveDuration(AppConstants.uiAnimationDuration),
-          child: Icon(
-            Icons.keyboard_arrow_down,
-            color: context.colorScheme.primary,
-            size: iconSize,
-            semanticLabel: isExpanded ? 'Collapse' : 'Expand',
-          ),
-        ),
-        onPressed: () => _toggleExpandedCourse(course.id),
-      ),
     );
   }
 
@@ -2286,9 +2160,11 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     final graphSettings = {
       'autoAdjustToGradedRange': _autoAdjustToGradedRange,
       'hideLegend': _hideLegend,
+      'viewMode': _graphViewMode.radioValue,
+      'visibleSeries': _visibleSeries,
     };
     PrefService().setString(
-      _savedGradeGraphSettingsKey,
+      FilterStatePrefKey.gradesGraph.key,
       jsonEncode(graphSettings),
     );
   }
@@ -2296,14 +2172,17 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
   void _restoreGraphSettingsIfEnabled(UserSettingsModel settings) {
     if (!settings.rememberFilterState) return;
 
-    final savedState = PrefService().getString(_savedGradeGraphSettingsKey);
+    final savedState = PrefService().getString(FilterStatePrefKey.gradesGraph.key);
     if (savedState == null || savedState.isEmpty) return;
 
     try {
       final graphSettings = jsonDecode(savedState) as Map<String, dynamic>;
       final savedAutoAdjust = graphSettings['autoAdjustToGradedRange'] as bool?;
       final savedHideLegend = graphSettings['hideLegend'] as bool?;
-      if (savedAutoAdjust == null && savedHideLegend == null) return;
+      final savedViewMode = graphSettings['viewMode'] as String?;
+      final savedVisibleSeries =
+          (graphSettings['visibleSeries'] as Map<String, dynamic>?)
+              ?.cast<String, bool>();
 
       setState(() {
         if (savedAutoAdjust != null) {
@@ -2311,6 +2190,13 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
         }
         if (savedHideLegend != null) {
           _hideLegend = savedHideLegend;
+        }
+        if (savedViewMode != null) {
+          _graphViewMode = GradeTrendViewMode.fromRadioValue(savedViewMode);
+          if (_grades.isNotEmpty) _showEntireTermIfGraphViewUnavailable();
+        }
+        if (savedVisibleSeries != null) {
+          _visibleSeries.addAll(savedVisibleSeries);
         }
       });
     } catch (_) {
@@ -2322,7 +2208,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     if (_selectedGroupId == null || !settingsLoaded) return;
 
     ScreenDropdownFilterHelpers.save(
-      ScreensDropdownFilterPrefKey.gradesGroupId,
+      ScreensDropdownFilterPrefKey.courseGroupId,
       _selectedGroupId!,
       userSettings,
     );
@@ -2335,7 +2221,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
 
   void _restoreSelectedGroup(UserSettingsModel settings) {
     final savedGroupId = ScreenDropdownFilterHelpers.restore(
-      ScreensDropdownFilterPrefKey.gradesGroupId,
+      ScreensDropdownFilterPrefKey.courseGroupId,
       settings,
     );
     if (savedGroupId == null) return;
@@ -2347,307 +2233,4 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     });
   }
 
-  Widget _buildCourseArea(GradeCourseModel course) {
-    final hasWeightedGrading = course.categories.any((cat) => cat.weight > 0);
-
-    return Container(
-      margin: const EdgeInsets.only(top: 14),
-      padding: const EdgeInsets.only(top: 16),
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(color: course.color.withValues(alpha: 0.2)),
-        ),
-      ),
-      child: _buildCategoryTable(course, hasWeightedGrading),
-    );
-  }
-
-  Map<int, int> _largestRemainder(List<GradeCategoryModel> categories,
-      double total,) {
-    final gradedCats = categories
-        .where((c) => c.gradeByWeight != null && c.gradeByWeight! > 0)
-        .toList();
-    final rawValues = gradedCats
-        .map((c) => c.gradeByWeight! / total * 100)
-        .toList();
-    final floors = rawValues.map((v) => v.floor()).toList();
-    final remainder = 100 - floors.reduce((a, b) => a + b);
-    final indices = List.generate(gradedCats.length, (i) => i)
-      ..sort(
-            (a, b) =>
-            (rawValues[b] - floors[b]).compareTo(rawValues[a] - floors[a]),
-      );
-    for (int i = 0; i < remainder; i++) {
-      floors[indices[i]]++;
-    }
-    return {
-      for (int i = 0; i < gradedCats.length; i++) gradedCats[i].id: floors[i],
-    };
-  }
-
-  Widget _buildCategoryTable(GradeCourseModel course, bool hasWeightedGrading) {
-    final sortedCategories = [...course.categories];
-    Sort.byTitle(sortedCategories);
-    final totalBreakdown = course.categories.fold<double>(
-      0,
-          (sum, cat) =>
-      sum +
-          (cat.gradeByWeight != null && cat.gradeByWeight! > 0
-              ? cat.gradeByWeight!
-              : 0),
-    );
-    final roundedPercentages = totalBreakdown > 0
-        ? _largestRemainder(course.categories, totalBreakdown)
-        : <int, int>{};
-
-    return Column(
-      children: [
-        // Header Row
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            color: course.color.withValues(alpha: 0.05),
-            borderRadius: BorderRadius.circular(10.0),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: Text(
-                  'Category',
-                  style: AppStyles.standardBodyText(context),
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (hasWeightedGrading)
-                SizedBox(
-                  width: Responsive.getResponsiveValue(
-                    context,
-                    mobile: _contributionColMobile,
-                    tablet: _contributionColTablet,
-                    desktop: _contributionColDesktop,
-                  ),
-                  child: Text(
-                    'Contribution',
-                    textAlign: TextAlign.center,
-                    style: AppStyles.standardBodyText(context),
-                  ),
-                ),
-              if (!hasWeightedGrading || !Responsive.isMobile(context))
-                SizedBox(
-                  width: Responsive.isTablet(context)
-                      ? _gradedColTablet
-                      : _gradedColDesktop,
-                  child: Text(
-                    'Graded',
-                    textAlign: TextAlign.center,
-                    style: AppStyles.standardBodyText(context),
-                  ),
-                ),
-              SizedBox(
-                width: Responsive.isMobile(context)
-                    ? _averageColMobile
-                    : _averageColDesktop,
-                child: Text(
-                  'Average',
-                  textAlign: TextAlign.right,
-                  style: AppStyles.standardBodyText(context),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 9),
-
-        ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: sortedCategories.length,
-          itemBuilder: (context, catIndex) {
-            final category = sortedCategories[catIndex];
-            return _buildCategoryRow(
-              category,
-              hasWeightedGrading,
-              totalBreakdown,
-              roundedPercentages,
-            );
-          },
-          separatorBuilder: (context, catIndex) {
-            return const Divider(height: 1);
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCategoryRow(GradeCategoryModel category,
-      bool hasWeightedGrading,
-      double totalBreakdown,
-      Map<int, int> roundedPercentages,) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: Row(
-              children: [
-                Flexible(
-                  child: SizedBox(
-                    height: Responsive.isMobile(context) ? 26 : null,
-                    child: CategoryTitleLabel(
-                      title: category.title,
-                      color: category.color,
-                      compact: Responsive.isMobile(context),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (hasWeightedGrading)
-            SizedBox(
-              width: Responsive.getResponsiveValue(
-                context,
-                mobile: _contributionColMobile,
-                tablet: _contributionColTablet,
-                desktop: _contributionColDesktop,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child:
-                (category.gradeByWeight != null &&
-                    category.gradeByWeight! > 0 &&
-                    totalBreakdown > 0)
-                    ? _buildBreakdownBar(
-                  category,
-                  totalBreakdown,
-                  roundedPercentages[category.id]!,
-                )
-                    : const SizedBox.shrink(),
-              ),
-            ),
-          if (!hasWeightedGrading || !Responsive.isMobile(context))
-            SizedBox(
-              width: Responsive.isTablet(context)
-                  ? _gradedColTablet
-                  : _gradedColDesktop,
-              child: SelectableText(
-                '${category.numHomeworkGraded} of ${category.numHomework}',
-                textAlign: TextAlign.center,
-                style: AppStyles.standardBodyText(context).copyWith(
-                  color: context.colorScheme.onSurface.withValues(alpha: 0.7),
-                ),
-              ),
-            ),
-          SizedBox(
-            width: Responsive.isMobile(context)
-                ? _averageColMobile
-                : _averageColDesktop,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: GradeLabel(
-                grade: GradeHelper.gradeForDisplay(category.overallGrade),
-                userSettings: userSettings,
-                compact: Responsive.isMobile(context),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBreakdownBar(GradeCategoryModel category,
-      double totalBreakdown,
-      int roundedPercent,) {
-    final normalizedFraction = category.gradeByWeight! / totalBreakdown;
-    final percentText = '$roundedPercent%';
-    final textColor = normalizedFraction > 0.5
-        ? HeliumColors.contrastingTextColor(category.color)
-        : context.colorScheme.onSurface;
-
-    return Stack(
-      children: [
-        Container(
-          height: _contributionBarHeight,
-          decoration: BoxDecoration(
-            color: context.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12.0),
-          ),
-        ),
-        FractionallySizedBox(
-          widthFactor: normalizedFraction,
-          child: Container(
-            height: _contributionBarHeight,
-            decoration: BoxDecoration(
-              color: category.color,
-              borderRadius: BorderRadius.circular(12.0),
-            ),
-          ),
-        ),
-        Container(
-          height: _contributionBarHeight,
-          alignment: Alignment.center,
-          child: Text(
-            percentText,
-            style: AppStyles.smallSecondaryTextEmphasis(context).copyWith(color: textColor),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _GraphViewMode {
-  final int? courseId;
-
-  const _GraphViewMode.term() : courseId = null;
-
-  const _GraphViewMode.course(this.courseId);
-
-  bool get isTerm => courseId == null;
-
-  String get radioValue => isTerm ? 'term' : courseId.toString();
-
-  static _GraphViewMode fromRadioValue(String value) {
-    if (value == 'term') {
-      return const _GraphViewMode.term();
-    }
-    return _GraphViewMode.course(int.parse(value));
-  }
-}
-
-class _NumericRange {
-  final double min;
-  final double max;
-
-  const _NumericRange({required this.min, required this.max});
-}
-
-class _DateTimeRange {
-  final DateTime min;
-  final DateTime max;
-
-  const _DateTimeRange({required this.min, required this.max});
-}
-
-class _ChartDataPoint {
-  final DateTime date;
-  final double grade;
-  final int? homeworkId;
-  final String? homeworkTitle;
-  final dynamic homeworkGrade;
-  final int? categoryId;
-
-  _ChartDataPoint({
-    required this.date,
-    required this.grade,
-    this.homeworkId,
-    this.homeworkTitle,
-    this.homeworkGrade,
-    this.categoryId,
-  });
 }

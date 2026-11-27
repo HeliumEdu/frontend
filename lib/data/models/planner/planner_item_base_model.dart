@@ -12,12 +12,13 @@ abstract class PlannerItemBaseModel extends BaseTitledModel {
   final DateTime start;
   final DateTime end;
   final int priority;
-  final Uri? url;
   final Color? color;
   final String? location;
   final PlannerItemType plannerItemType;
   final List<IdOrEntity<AttachmentModel>> attachments;
   final List<IdOrEntity<ReminderModel>> reminders;
+  final String? recurrenceRule;
+  final List<DateTime> exceptionDates;
 
   PlannerItemBaseModel({
     required super.id,
@@ -27,12 +28,22 @@ abstract class PlannerItemBaseModel extends BaseTitledModel {
     required this.start,
     required this.end,
     required this.priority,
-    this.url,
     this.color,
     this.location,
     required this.plannerItemType,
     required this.attachments,
     required this.reminders,
     super.version,
+    this.recurrenceRule,
+    this.exceptionDates = const [],
   });
+
+  static List<DateTime> parseExceptionDatesJson(dynamic value) {
+    if (value is! List) {
+      return const [];
+    }
+    return value.whereType<String>().map(DateTime.parse).toList();
+  }
+
+  PlannerItemBaseModel copyWith({DateTime? start, DateTime? end});
 }

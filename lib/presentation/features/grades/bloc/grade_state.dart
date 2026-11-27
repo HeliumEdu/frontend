@@ -13,14 +13,21 @@ class GradeInitial extends GradeState {}
 class GradesLoading extends GradeState {}
 
 class GradesError extends GradeState {
-  GradesError({required super.message});
+  final bool background;
+
+  GradesError({required super.message, this.background = false});
 }
 
 class GradeScreenDataFetched extends GradeState {
   final List<CourseGroupModel> courseGroups;
   final List<GradeCourseGroupModel> grades;
+  final double? cumulativeGpa;
 
-  GradeScreenDataFetched({required this.courseGroups, required this.grades});
+  GradeScreenDataFetched({
+    required this.courseGroups,
+    required this.grades,
+    this.cumulativeGpa,
+  });
 }
 
 class NeededGradeCalculating extends GradeState {}
@@ -28,13 +35,15 @@ class NeededGradeCalculating extends GradeState {}
 class NeededGradeCalculated extends GradeState {
   final int courseId;
   final int targetId;
-  final double desiredGrade;
+  final double? desiredGrade;
+  final double? desiredGpa;
   final NeededGradeModel result;
 
   NeededGradeCalculated({
     required this.courseId,
     required this.targetId,
-    required this.desiredGrade,
+    this.desiredGrade,
+    this.desiredGpa,
     required this.result,
   });
 }
@@ -42,12 +51,14 @@ class NeededGradeCalculated extends GradeState {
 class NeededGradeError extends GradeState {
   final int courseId;
   final int targetId;
-  final double desiredGrade;
+  final double? desiredGrade;
+  final double? desiredGpa;
 
   NeededGradeError({
     required this.courseId,
     required this.targetId,
-    required this.desiredGrade,
+    this.desiredGrade,
+    this.desiredGpa,
     required super.message,
   });
 }

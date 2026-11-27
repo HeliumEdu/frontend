@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/core/time_zone_database_service.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/notification_count/notification_count_bloc.dart';
@@ -92,6 +94,7 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
 
   bool _reloadRequested = false;
   bool _screenDataRequested = false;
+  Timer? _deferredRefresh;
   bool isSubmitting = false;
 
   bool get isAuthenticatedScreen => true;
@@ -156,6 +159,7 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
 
     if (isAuthenticatedScreen) {
       dioClient.cacheService.addInactivityResumeListener(_onInactivityResume);
+      dioClient.cacheService.addInPlaceRefreshListener(_refreshInPlace);
       loadSettings();
       if (context.read<InfoBloc>().state is InfoLoadFailed) {
         context.read<InfoBloc>().add(LoadInfoEvent());
@@ -199,6 +203,8 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
   @mustCallSuper
   void dispose() {
     dioClient.cacheService.removeInactivityResumeListener(_onInactivityResume);
+    dioClient.cacheService.removeInPlaceRefreshListener(_refreshInPlace);
+    _deferredRefresh?.cancel();
     super.dispose();
   }
 
@@ -248,7 +254,7 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
             _userSettings = settings;
             if (settings == null || !timeZoneDatabaseReady) {
               settingsLoaded = false;
-              settingsError = HeliumException.unexpectedError;
+              settingsError = HeliumException.unexpectedErrorMessage;
             } else {
               settingsLoaded = true;
               settingsError = null;
@@ -272,7 +278,7 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
               if (!_sessionEnded) {
                 settingsError = error is HeliumException
                     ? error.displayMessage
-                    : HeliumException.unexpectedError;
+                    : HeliumException.unexpectedErrorMessage;
               }
               if (_reloadRequested) {
                 _reloadRequested = false;
@@ -287,7 +293,12 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
   /// Runs on mount, and with [forceRefresh] after a long absence, while the
   /// screen stays mounted.
   @protected
-  void loadScreenData({required bool forceRefresh}) {}
+  void loadScreenData({required bool forceRefresh, bool keepPlace = false}) {}
+
+  /// Whether an in-place refresh should wait, for an interaction it would
+  /// disrupt.
+  @protected
+  bool get defersInPlaceRefresh => PrintableArea.capturing.value;
 
   @override
   Widget build(BuildContext context) {
@@ -323,16 +334,13 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
     return [];
   }
 
-  Widget buildScaffold(BuildContext context) {
-    final bool hasNavigationShell = NavigationShellProvider.of(context);
-    final bool isDialogMode = DialogModeProvider.isDialogMode(context);
-
-    final Widget unauthenticatedColumn = Column(
+  Widget _buildUnauthenticatedColumn(BuildContext context) {
+    return Column(
       children: [
         if (settingsError != null)
           ErrorCard(
             message: settingsError!,
-            source: 'settings',
+            source: ApiUrl.authUserUrl,
             onReload: _reloadSettings,
           )
         else if (isLoading)
@@ -341,6 +349,11 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
           ..._buildContent(context),
       ],
     );
+  }
+
+  Widget buildScaffold(BuildContext context) {
+    final bool hasNavigationShell = NavigationShellProvider.of(context);
+    final bool isDialogMode = DialogModeProvider.isDialogMode(context);
 
     final Widget content = Padding(
       padding: scaffoldInsets,
@@ -357,7 +370,7 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
                         message:
                             settingsError ??
                             infoFailure?.message ??
-                            HeliumException.unexpectedError,
+                            HeliumException.unexpectedErrorMessage,
                         source: _blockingErrorSource(
                           settingsFailed: settingsError != null,
                           infoFailed: infoFailure != null,
@@ -372,7 +385,7 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
                 );
               },
             )
-          : unauthenticatedColumn,
+          : _buildUnauthenticatedColumn(context),
     );
 
     if (isDialogMode) {
@@ -383,8 +396,8 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
         child: SafeArea(
           top: isFullScreen,
           bottom: false,
-          left: false,
-          right: false,
+          left: isFullScreen,
+          right: isFullScreen,
           child: Column(
             children: [
               buildPageHeader(),
@@ -481,7 +494,7 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
             tablet: 22,
             desktop: 24,
           ),
-          semanticLabel: 'Add',
+          semanticLabel: AppLocalizations.of(context).pageAddLabel,
         ),
       ),
     );
@@ -512,8 +525,8 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
     required bool settingsFailed,
     required bool infoFailed,
   }) {
-    if (settingsFailed && infoFailed) return 'settings+/info/';
-    return settingsFailed ? 'settings' : '/info/';
+    if (settingsFailed && infoFailed) return '${ApiUrl.authUserUrl}+${ApiUrl.infoUrl}';
+    return settingsFailed ? ApiUrl.authUserUrl : ApiUrl.infoUrl;
   }
 
   void _reloadSettings() {
@@ -523,6 +536,16 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
       _reloadRequested = true;
     });
     loadSettings();
+  }
+
+  void _refreshInPlace() {
+    _deferredRefresh?.cancel();
+    if (!mounted) return;
+    if (defersInPlaceRefresh) {
+      _deferredRefresh = Timer(const Duration(seconds: 1), _refreshInPlace);
+      return;
+    }
+    loadScreenData(forceRefresh: true, keepPlace: true);
   }
 
   Future<void> _onInactivityResume() async {
@@ -546,6 +569,8 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
       Expanded(
         child: PrintableArea(
           title: printTitle,
+          source:
+              '/${router.routerDelegate.currentConfiguration.uri.pathSegments.first}',
           flexColumn: enablePrintFlexColumn,
           header: screenError != null
               ? (_) => const SizedBox.shrink()

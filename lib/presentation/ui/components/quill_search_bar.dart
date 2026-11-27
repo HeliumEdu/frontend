@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
+import 'package:heliumapp/utils/tab_moves_focus_formatter.dart';
 
 /// A custom search bar for QuillEditor that maintains focus properly.
 ///
@@ -28,7 +31,6 @@ class QuillSearchBar extends StatefulWidget {
 class _QuillSearchBarState extends State<QuillSearchBar> {
   final TextEditingController _textController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
-  final FocusNode _keyboardListenerFocusNode = FocusNode();
 
   String _searchText = '';
   List<int> _offsets = [];
@@ -50,7 +52,6 @@ class _QuillSearchBarState extends State<QuillSearchBar> {
   void dispose() {
     _textController.dispose();
     _searchFocusNode.dispose();
-    _keyboardListenerFocusNode.dispose();
     _searchTimer?.cancel();
     super.dispose();
   }
@@ -151,6 +152,16 @@ class _QuillSearchBarState extends State<QuillSearchBar> {
     _moveToPosition();
   }
 
+  KeyEventResult _closeOnEscape(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    _clearSelection();
+    widget.onClose();
+    return KeyEventResult.handled;
+  }
+
   String get _matchText {
     if (_searchText.isEmpty) return '';
     if (_offsets.isEmpty) return '0/0';
@@ -159,15 +170,10 @@ class _QuillSearchBarState extends State<QuillSearchBar> {
 
   @override
   Widget build(BuildContext context) {
-    return KeyboardListener(
-      focusNode: _keyboardListenerFocusNode,
-      onKeyEvent: (event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape) {
-          _clearSelection();
-          widget.onClose();
-        }
-      },
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _closeOnEscape,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
@@ -189,7 +195,7 @@ class _QuillSearchBarState extends State<QuillSearchBar> {
                 Icons.close,
                 size: 20,
                 color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedIconAlpha),
-                semanticLabel: 'Close search',
+                semanticLabel: AppLocalizations.of(context).quillSearchCloseLabel,
               ),
               onPressed: () {
                 _clearSelection();
@@ -204,24 +210,28 @@ class _QuillSearchBarState extends State<QuillSearchBar> {
                   border: Border.all(
                     color: context.colorScheme.outline.withValues(alpha: 0.2),
                   ),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppStyles.formFieldBorderRadius),
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppStyles.formFieldBorderRadius),
                   child: TextField(
                     controller: _textController,
                     focusNode: _searchFocusNode,
                     autofocus: true,
+                    inputFormatters: [
+                      if (PlatformBehavior.typesTabAsText)
+                        const TabMovesFocusFormatter(),
+                    ],
                     style: AppStyles.formText(context),
                     decoration: InputDecoration(
-                      hintText: 'Search ...',
+                      hintText: AppLocalizations.of(context).commonSearchHint,
                       hintStyle: AppStyles.formHint(context),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
+                        horizontal: AppStyles.formFieldContentPadding,
                         vertical: 10,
                       ),
                       suffixText: _matchText,
@@ -247,7 +257,7 @@ class _QuillSearchBarState extends State<QuillSearchBar> {
                     ? context.colorScheme.primary
                     : context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedIconAlpha),
               ),
-              tooltip: 'Previous',
+              tooltip: AppLocalizations.of(context).quillSearchPreviousTooltip,
               onPressed: _offsets.isNotEmpty ? _moveToPrevious : null,
             ),
             IconButton(
@@ -262,7 +272,7 @@ class _QuillSearchBarState extends State<QuillSearchBar> {
                     ? context.colorScheme.primary
                     : context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedIconAlpha),
               ),
-              tooltip: 'Next',
+              tooltip: AppLocalizations.of(context).quillSearchNextTooltip,
               onPressed: _offsets.isNotEmpty ? _moveToNext : null,
             ),
             const SizedBox(width: 4),
@@ -278,7 +288,7 @@ class _QuillSearchBarState extends State<QuillSearchBar> {
                     ? context.colorScheme.primary
                     : context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedIconAlpha),
               ),
-              tooltip: 'Match case',
+              tooltip: AppLocalizations.of(context).quillSearchMatchCaseTooltip,
               onPressed: () {
                 setState(() {
                   _caseSensitive = !_caseSensitive;
@@ -300,7 +310,7 @@ class _QuillSearchBarState extends State<QuillSearchBar> {
                     ? context.colorScheme.primary
                     : context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedIconAlpha),
               ),
-              tooltip: 'Match whole word',
+              tooltip: AppLocalizations.of(context).quillSearchWholeWordTooltip,
               onPressed: () {
                 setState(() {
                   _wholeWord = !_wholeWord;

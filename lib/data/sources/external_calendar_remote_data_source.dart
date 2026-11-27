@@ -53,7 +53,7 @@ class ExternalCalendarRemoteDataSourceImpl
       _log.info('Fetching ExternalCalendars ...');
 
       final response = await dioClient.dio.get(
-        ApiUrl.feedExternalCalendarsListUrl,
+        ApiUrl.externalCalendarsListUrl,
         options: forceRefresh ? dioClient.cacheService.forceRefreshOptions() : null,
       );
 
@@ -81,7 +81,7 @@ class ExternalCalendarRemoteDataSourceImpl
         _log.info('... fetched ${calendars.length} ExternalCalendar(s)');
         return calendars;
       } else {
-        throw ServerException(message: 'Failed to fetch external calendars.');
+        throw ServerException(message: HeliumException.unexpectedErrorMessage);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -89,7 +89,7 @@ class ExternalCalendarRemoteDataSourceImpl
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -115,7 +115,7 @@ class ExternalCalendarRemoteDataSourceImpl
 
 
       final response = await dioClient.dio.get(
-        ApiUrl.feedExternalCalendarsEventsListUrl,
+        ApiUrl.externalCalendarsEventsListUrl,
         queryParameters: queryParameters.isEmpty ? null : queryParameters,
         options: forceRefresh ? dioClient.cacheService.forceRefreshOptions() : null,
       );
@@ -130,13 +130,13 @@ class ExternalCalendarRemoteDataSourceImpl
           return events;
         } else {
           throw ServerException(
-            message: 'Invalid response format.',
+            message: HeliumException.unexpectedErrorMessage,
             code: '200',
           );
         }
       } else {
         throw ServerException(
-          message: 'Failed to fetch external calendar events.',
+          message: HeliumException.unexpectedErrorMessage,
         );
       }
     } on DioException catch (e, s) {
@@ -145,7 +145,7 @@ class ExternalCalendarRemoteDataSourceImpl
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -157,7 +157,7 @@ class ExternalCalendarRemoteDataSourceImpl
       _log.info('Creating ExternalCalendar ...');
 
       final response = await dioClient.dio.post(
-        ApiUrl.feedExternalCalendarsListUrl,
+        ApiUrl.externalCalendarsListUrl,
         data: payload.toJson(),
       );
 
@@ -168,7 +168,7 @@ class ExternalCalendarRemoteDataSourceImpl
         unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.externalCalendarAdd, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
         return calendar;
       } else {
-        throw ServerException(message: 'Failed to add external calendar.');
+        throw ServerException(message: HeliumException.unexpectedErrorMessage);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -176,7 +176,7 @@ class ExternalCalendarRemoteDataSourceImpl
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -190,7 +190,7 @@ class ExternalCalendarRemoteDataSourceImpl
       _log.info('Updating ExternalCalendar $calendarId ...');
 
       final response = await dioClient.dio.patch(
-        ApiUrl.feedExternalCalendarDetailUrl(calendarId),
+        ApiUrl.externalCalendarDetailUrl(calendarId),
         data: payload.toJson(),
         options: ifMatchOptions(version),
       );
@@ -200,7 +200,7 @@ class ExternalCalendarRemoteDataSourceImpl
         await dioClient.cacheService.invalidateAll();
         return ExternalCalendarModel.fromJson(response.data);
       } else {
-        throw ServerException(message: 'Failed to update external calendar.');
+        throw ServerException(message: HeliumException.unexpectedErrorMessage);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -208,7 +208,7 @@ class ExternalCalendarRemoteDataSourceImpl
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -218,7 +218,7 @@ class ExternalCalendarRemoteDataSourceImpl
       _log.info('Deleting ExternalCalendar $calendarId ...');
 
       final response = await dioClient.dio.delete(
-        ApiUrl.feedExternalCalendarDetailUrl(calendarId),
+        ApiUrl.externalCalendarDetailUrl(calendarId),
       );
 
       if (response.statusCode == 204) {
@@ -226,7 +226,7 @@ class ExternalCalendarRemoteDataSourceImpl
         await dioClient.cacheService.invalidateAll();
         return;
       } else {
-        throw ServerException(message: 'Failed to delete external calendar.');
+        throw ServerException(message: HeliumException.unexpectedErrorMessage);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -234,7 +234,7 @@ class ExternalCalendarRemoteDataSourceImpl
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 }

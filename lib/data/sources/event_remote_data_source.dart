@@ -26,15 +26,20 @@ abstract class EventRemoteDataSource extends BaseDataSource {
 
   Future<EventModel> createEvent({required EventRequestModel request});
 
-  Future<EventModel> cloneEvent({required int eventId});
+  Future<EventModel> cloneEvent({required int eventId, DateTime? occurrenceStart});
 
+  /// With [occurrenceStart], [request]'s times are that occurrence's new times
+  /// and the whole series moves; with [onlyThisOccurrence] too, that occurrence
+  /// becomes its own event instead, and is returned.
   Future<EventModel> updateEvent({
     required int eventId,
     required EventRequestModel request,
     String? version,
+    DateTime? occurrenceStart,
+    bool onlyThisOccurrence = false,
   });
 
-  Future<void> deleteEvent({required int eventId});
+  Future<void> deleteEvent({required int eventId, DateTime? occurrenceStart});
 
   Future<void> deleteAllEvents();
 }
@@ -79,12 +84,12 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
           return events;
         } else {
           throw ServerException(
-            message: 'Invalid response format.',
+            message: HeliumException.unexpectedErrorMessage,
             code: '200',
           );
         }
       } else {
-        throw unexpectedStatus(response, 'Failed to fetch events.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -92,7 +97,7 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -114,7 +119,7 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
         _log.info('... Event $id fetched');
         return EventModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to fetch event.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -122,7 +127,7 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -139,10 +144,10 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
         final event = EventModel.fromJson(response.data);
         _log.info('... Event ${event.id} created');
         await dioClient.cacheService.invalidateAll();
-        unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.eventCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
+        unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.eventCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value, 'source': 'new'}));
         return event;
       } else {
-        throw unexpectedStatus(response, 'Failed to create event.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -150,26 +155,30 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
   @override
-  Future<EventModel> cloneEvent({required int eventId}) async {
+  Future<EventModel> cloneEvent({
+    required int eventId,
+    DateTime? occurrenceStart,
+  }) async {
     try {
       _log.info('Cloning Event $eventId ...');
       final response = await dioClient.dio.post(
         ApiUrl.plannerEventsCloneUrl(eventId),
+        queryParameters: occurrenceQuery(occurrenceStart, onlyThisOccurrence: false),
       );
 
       if (response.statusCode == 201) {
         final event = EventModel.fromJson(response.data);
         _log.info('... Event $eventId cloned to ${event.id}');
         await dioClient.cacheService.invalidateAll();
-        unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.eventCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
+        unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.eventCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value, 'source': 'clone'}));
         return event;
       } else {
-        throw unexpectedStatus(response, 'Failed to clone event.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -177,7 +186,7 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -186,12 +195,15 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
     required int eventId,
     required EventRequestModel request,
     String? version,
+    DateTime? occurrenceStart,
+    bool onlyThisOccurrence = false,
   }) async {
     try {
       _log.info('Updating Event $eventId ...');
       final response = await dioClient.dio.patch(
         ApiUrl.plannerEventsDetailsUrl(eventId),
         data: request.toJson(),
+        queryParameters: occurrenceQuery(occurrenceStart, onlyThisOccurrence: onlyThisOccurrence),
         options: ifMatchOptions(version),
       );
 
@@ -200,7 +212,7 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
         await dioClient.cacheService.invalidateAll();
         return EventModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to update event.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -208,23 +220,24 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
   @override
-  Future<void> deleteEvent({required int eventId}) async {
+  Future<void> deleteEvent({required int eventId, DateTime? occurrenceStart}) async {
     try {
       _log.info('Deleting Event $eventId ...');
       final response = await dioClient.dio.delete(
         ApiUrl.plannerEventsDetailsUrl(eventId),
+        queryParameters: occurrenceQuery(occurrenceStart, onlyThisOccurrence: true),
       );
 
       if (response.statusCode == 204) {
         _log.info('... Event $eventId deleted');
         await dioClient.cacheService.invalidateAll();
       } else {
-        throw unexpectedStatus(response, 'Failed to delete event.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -232,7 +245,7 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -248,7 +261,7 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
         _log.info('... all Events deleted');
         await dioClient.cacheService.invalidateAll();
       } else {
-        throw unexpectedStatus(response, 'Failed to delete all events.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -256,7 +269,7 @@ class EventRemoteDataSourceImpl extends EventRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 }

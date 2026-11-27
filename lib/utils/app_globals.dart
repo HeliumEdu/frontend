@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:heliumapp/config/app_theme.dart' show seedColor;
 import 'package:heliumapp/data/models/drop_down_item.dart';
-import 'package:heliumapp/utils/dropdown_extensions.dart';
+import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
 
 class AppConstants {
@@ -27,10 +27,11 @@ class AppConstants {
 
   static const assignmentIcon = Icons.assignment_outlined;
   static const eventIcon = Icons.event_outlined;
-  static const courseScheduleIcon = Icons.school;
-  static const externalCalendarIcon = Icons.hub;
+  static const courseScheduleIcon = Icons.school_outlined;
+  static const externalCalendarIcon = Icons.hub_outlined;
 
   static const uiAnimationDuration = Duration(milliseconds: 300);
+  static const completionToggleDebounce = Duration(milliseconds: 400);
   static const bottomSheetMaxHeightFactor = 0.5;
 
   static const authContainerSize = 120.0;
@@ -78,6 +79,23 @@ class RegionalFormatConstants {
 
   static const weekStartsOnSunday = 0;
 
+  static const usLetterPaperRegions = {
+    'BZ',
+    'CA',
+    'CL',
+    'CO',
+    'CR',
+    'GT',
+    'MX',
+    'NI',
+    'PA',
+    'PH',
+    'PR',
+    'SV',
+    'US',
+    'VE',
+  };
+
   static const dateFormats = [dateFormatMonthDayYear, dateFormatDayMonthYear];
   static const timeFormats = [timeFormatTwelveHour, timeFormatTwentyFourHour];
   static const numberFormats = [numberFormatPoint, numberFormatComma];
@@ -121,19 +139,6 @@ class CalendarConstants {
     'Friday',
     'Saturday',
   ];
-  static final List<DropDownItem<String>> dayNamesItems = dayNames
-      .toDropDownItems();
-
-  static const List<String> dayNamesAbbrev = [
-    'Sun',
-    'Mon',
-    'Tue',
-    'Wed',
-    'Thu',
-    'Fri',
-    'Sat',
-  ];
-
   static const List<String> defaultViews = [
     'Month',
     'Week',
@@ -142,10 +147,16 @@ class CalendarConstants {
     'Agenda',
     '3-Day',
   ];
-  static final List<DropDownItem<String>> defaultViewItems = PlannerView.values
+
+  static List<DropDownItem<String>> get dayNamesItems => [
+    for (final (index, dayName) in dayNames.indexed)
+      DropDownItem(id: index, value: dayName, label: HeliumDateTime.weekdayNames[index]),
+  ];
+
+  static List<DropDownItem<String>> get defaultViewItems => PlannerView.values
       .map((view) {
         final apiIndex = PlannerHelper.mapHeliumViewToApiView(view);
-        return DropDownItem(id: apiIndex, value: defaultViews[apiIndex]);
+        return DropDownItem(id: apiIndex, value: defaultViews[apiIndex], label: view.label);
       })
       .toList();
 }

@@ -1,6 +1,8 @@
-import 'package:flutter/cupertino.dart';
-import 'package:heliumapp/core/helium_exception.dart';
+import 'package:flutter/material.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
+import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/notification/notification_model.dart';
+import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
@@ -9,6 +11,7 @@ import 'package:heliumapp/data/models/planner/course_schedule_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
 import 'package:heliumapp/data/models/planner/reminder_model.dart';
+import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
@@ -22,7 +25,23 @@ final _log = Logger('utils');
 
 enum PlannerItemType { event, homework, external, courseSchedule }
 
-enum PlannerView { month, week, threeDay, day, agenda, todos }
+enum PlannerView {
+  month,
+  week,
+  threeDay,
+  day,
+  agenda,
+  todos;
+
+  String get label => switch (this) {
+    month => LocaleNotifier().localizations.plannerViewMonth,
+    week => LocaleNotifier().localizations.plannerViewWeek,
+    threeDay => LocaleNotifier().localizations.plannerViewThreeDay,
+    day => LocaleNotifier().localizations.plannerViewDay,
+    agenda => LocaleNotifier().localizations.plannerViewAgenda,
+    todos => LocaleNotifier().localizations.plannerViewTodos,
+  };
+}
 
 enum PlannerFilterType {
   assignments('Assignments'),
@@ -32,6 +51,13 @@ enum PlannerFilterType {
 
   const PlannerFilterType(this.value);
   final String value;
+
+  String get label => switch (this) {
+    assignments => LocaleNotifier().localizations.plannerFilterTypeAssignments,
+    events => LocaleNotifier().localizations.plannerFilterTypeEvents,
+    classSchedules => LocaleNotifier().localizations.plannerFilterTypeClassSchedules,
+    externalCalendars => LocaleNotifier().localizations.plannerFilterTypeExternalCalendars,
+  };
 }
 
 enum PlannerFilterStatus {
@@ -43,6 +69,14 @@ enum PlannerFilterStatus {
 
   const PlannerFilterStatus(this.value);
   final String value;
+
+  String get label => switch (this) {
+    complete => LocaleNotifier().localizations.plannerFilterStatusComplete,
+    incomplete => LocaleNotifier().localizations.plannerFilterStatusIncomplete,
+    graded => LocaleNotifier().localizations.plannerFilterStatusGraded,
+    ungraded => LocaleNotifier().localizations.plannerFilterStatusUngraded,
+    overdue => LocaleNotifier().localizations.plannerFilterStatusOverdue,
+  };
 }
 
 class PlannerHelper {
@@ -105,8 +139,30 @@ class PlannerHelper {
   }
 
   /// Layout width of the completion checkbox on a planner calendar item.
-  /// Kept in sync with the [SizedBox] in `_buildCheckboxWidget`.
+  /// Kept in sync with the [SizedBox] in `PlannerItemCalendarTile._buildCheckboxWidget`.
   static const double checkboxWidth = 17;
+
+  /// Whether the calendar's [visibleDates] (naive, as SfCalendar reports them)
+  /// include [day].
+  static bool isShowingDay(List<DateTime> visibleDates, DateTime day) =>
+      visibleDates.any((date) => DateUtils.isSameDay(date, day));
+
+  /// Each day from [firstDay] through [lastDay] that has items, in date order.
+  static List<({DateTime date, List<PlannerItemBaseModel> items})> agendaDaysOf(
+    DateTime firstDay,
+    DateTime lastDay,
+    List<PlannerItemBaseModel> Function(DateTime day) itemsForDay,
+  ) {
+    return [
+      for (
+        var date = DateTime(firstDay.year, firstDay.month, firstDay.day);
+        !date.isAfter(lastDay);
+        date = DateTime(date.year, date.month, date.day + 1)
+      )
+        if (itemsForDay(date) case final items when items.isNotEmpty)
+          (date: date, items: items),
+    ];
+  }
 
   static void _logMissingEntity(
     int reminderId,
@@ -211,7 +267,7 @@ class PlannerHelper {
       case 4:
         return PlannerView.agenda;
       default:
-        throw HeliumException(message: '$view is not a valid API view.');
+        return PlannerView.month;
     }
   }
 
@@ -421,11 +477,223 @@ class PlannerHelper {
     );
   }
 
+  /// Whether [item] is a repeating assignment or event. A class schedule's
+  /// rule describes its meetings, not a repeat the student set.
+  static bool isRepeatingItem(PlannerItemBaseModel item) =>
+      (item is HomeworkModel || item is EventModel) && item.recurrenceRule != null;
+
+  /// Whether dates from [start] to [end] fall entirely outside the window the
+  /// Todos view shows, spanned by the visible groups in [courseGroups].
+  static bool isOutsideTodosWindow(
+    DateTime start,
+    DateTime end,
+    List<CourseGroupModel> courseGroups,
+  ) {
+    final window = courseGroupDateWindow(courseGroups);
+    return window != null && isOutsideWindow(start, end, window);
+  }
+
+  /// Whether dates from [start] to [end] fall entirely outside [window].
+  static bool isOutsideWindow(
+    DateTime start,
+    DateTime end,
+    ({DateTime from, DateTime to}) window,
+  ) =>
+      end.isBefore(window.from) || start.isAfter(window.to);
+
   /// Rounds [minute] to the nearest 30-minute boundary (0 or 30).
   /// Used when snapping drag-and-drop and resize times on the calendar.
   /// A result of 60 is valid; DateTime/TZDateTime constructors overflow it
   /// to minute 0 of the next hour.
   static int roundMinute(int minute) => ((minute + 15) ~/ 30) * 30;
+
+  static (DateTime, DateTime) droppedTimeRange({
+    required PlannerItemBaseModel plannerItem,
+    required DateTime currentStart,
+    required DateTime currentEnd,
+    required AppointmentDragEndDetails dropDetails,
+    required UserSettingsModel userSettings,
+    required PlannerView currentView,
+  }) {
+    final timeZone = userSettings.timeZone;
+    final startDateTime = tz.TZDateTime.from(currentStart, timeZone);
+    final endDateTime = tz.TZDateTime.from(currentEnd, timeZone);
+    final Duration duration = endDateTime.difference(startDateTime);
+
+    final roundedMinute = PlannerHelper.roundMinute(
+      dropDetails.droppingTime!.minute,
+    );
+
+    final DateTime start = tz.TZDateTime(
+      userSettings.timeZone,
+      dropDetails.droppingTime!.year,
+      dropDetails.droppingTime!.month,
+      dropDetails.droppingTime!.day,
+      currentView == PlannerView.month
+          ? startDateTime.hour
+          : dropDetails.droppingTime!.hour,
+      currentView == PlannerView.month
+          ? startDateTime.minute
+          : roundedMinute,
+    );
+    final DateTime end = plannerItem.allDay
+        ? HeliumDateTime.allDayEndAfterMove(start, startDateTime, endDateTime)
+        : start.add(duration);
+
+    return (start, end);
+  }
+
+  static (DateTime, DateTime) resizedTimeRange({
+    required PlannerItemBaseModel plannerItem,
+    required AppointmentResizeEndDetails resizeDetails,
+    required UserSettingsModel userSettings,
+  }) {
+    DateTime start = tz.TZDateTime(
+      userSettings.timeZone,
+      resizeDetails.startTime!.year,
+      resizeDetails.startTime!.month,
+      resizeDetails.startTime!.day,
+      resizeDetails.startTime!.hour,
+      PlannerHelper.roundMinute(resizeDetails.startTime!.minute),
+    );
+
+    DateTime end = tz.TZDateTime(
+      userSettings.timeZone,
+      resizeDetails.endTime!.year,
+      resizeDetails.endTime!.month,
+      resizeDetails.endTime!.day,
+      resizeDetails.endTime!.hour,
+      PlannerHelper.roundMinute(resizeDetails.endTime!.minute),
+    );
+    if (plannerItem.allDay) {
+      (start, end) = HeliumDateTime.dayRangeIn(
+        resizeDetails.startTime!,
+        resizeDetails.endTime!,
+        userSettings.timeZone,
+      );
+    }
+
+    return (start, end);
+  }
+
+  static String occurrenceWhenLabel({
+    required PlannerItemBaseModel occurrence,
+    required DateTime occurrenceDate,
+    required UserSettingsModel userSettings,
+  }) {
+    final localStart = HeliumDateTime.toLocal(
+      occurrence.start,
+      userSettings.timeZone,
+    );
+    if (!DateUtils.isSameDay(localStart, occurrenceDate)) {
+      return HeliumDateTime.formatDateForTodos(occurrenceDate);
+    }
+    return occurrence.allDay
+        ? HeliumDateTime.formatDateForTodos(localStart)
+        : HeliumDateTime.formatDateAndTimeForTodos(localStart);
+  }
+
+  /// Whether an assignment counts as overdue at [now]: not [completed], and due ([start]) before then. The Planner's
+  /// Overdue filter and the widgets' Overdue section all use this rule.
+  static bool isOverdue({required bool completed, required DateTime start, required DateTime now}) =>
+      !completed && start.isBefore(now);
+
+  /// The assignments an agenda shows at [now]: due from [daysBack] days before today through the end of the day
+  /// [daysAhead] days after today, repeating ones expanded into occurrences in [timeZone]. Completed assignments
+  /// are left out once they are due. Each day's items are in the Planner's own order. [olderOverdueCount] counts
+  /// the incomplete one-time assignments due before that window.
+  static ({List<HomeworkModel> items, int olderOverdueCount}) agendaItems({
+    required List<HomeworkModel> homeworks,
+    required tz.Location timeZone,
+    required DateTime now,
+    required int daysBack,
+    required int daysAhead,
+  }) {
+    final today = HeliumDateTime.midnightIn(now, timeZone);
+    final from = HeliumDateTime.addDays(today, -daysBack);
+    final to = HeliumDateTime.addDays(today, daysAhead + 1);
+    final items = <HomeworkModel>[];
+    var olderOverdueCount = 0;
+
+    for (final homework in homeworks) {
+      if (homework.recurrenceRule == null) {
+        if (homework.completed && homework.start.isBefore(now)) continue;
+        if (homework.start.isBefore(from)) {
+          olderOverdueCount++;
+        } else if (homework.start.isBefore(to)) {
+          items.add(homework);
+        }
+        continue;
+      }
+      for (final start in _agendaOccurrenceStarts(homework, timeZone, from, to)) {
+        if (homework.completed && start.isBefore(now)) continue;
+        final (_, end) = HeliumDateTime.occurrenceBounds(homework.start, homework.end, start,
+            allDay: homework.allDay, timeZone: timeZone);
+        items.add(homework.copyWith(start: start, end: end));
+      }
+    }
+
+    return (items: _inPlannerDayOrder(items, timeZone), olderOverdueCount: olderOverdueCount);
+  }
+
+  static List<HomeworkModel> _inPlannerDayOrder(List<HomeworkModel> items, tz.Location timeZone) {
+    final itemsByDay = <tz.TZDateTime, List<HomeworkModel>>{};
+    for (final item in items) {
+      itemsByDay.putIfAbsent(HeliumDateTime.midnightIn(item.start, timeZone), () => []).add(item);
+    }
+    final ordered = <HomeworkModel>[];
+    for (final day in itemsByDay.keys.toList()..sort()) {
+      final dayItems = itemsByDay[day]!;
+      Sort.byStartThenTitleForDay(dayItems, day);
+      ordered.addAll(dayItems);
+    }
+    return ordered;
+  }
+
+  static Iterable<tz.TZDateTime> _agendaOccurrenceStarts(
+    PlannerItemBaseModel item,
+    tz.Location timeZone,
+    DateTime from,
+    DateTime to,
+  ) sync* {
+    for (final occurrence in occurrencesIn(item.recurrenceRule!, item.start, timeZone, from: from, to: to)) {
+      final start = HeliumDateTime.wallClockIn(occurrence, timeZone);
+      if (!start.isBefore(from) && start.isBefore(to) && !isExceptionOn(item, start, timeZone)) yield start;
+    }
+  }
+
+  /// The color the Planner draws [item] in: events in the events color; assignments in their [category]'s color
+  /// when the user colors by category, otherwise their [course]'s.
+  static Color itemColor(
+    PlannerItemBaseModel item,
+    UserSettingsModel settings, {
+    CourseModel? course,
+    CategoryModel? category,
+  }) {
+    if (item is EventModel) return settings.eventsColor;
+    if (item is HomeworkModel) {
+      if (settings.colorByCategory && category != null) return category.color;
+      return course?.color ?? FallbackConstants.fallbackColor;
+    }
+    return item.color ?? FallbackConstants.fallbackColor;
+  }
+
+  /// `exceptionDates` mixes forms: course-schedule exceptions are naive local
+  /// midnight, API EXDATEs are UTC instants, and an all-day series' date-only
+  /// EXDATE can be UTC midnight naming a calendar date.
+  static bool hasDateOnlyExceptions(PlannerItemBaseModel item) =>
+      item.allDay && item is! CourseScheduleEventModel;
+
+  static bool isExceptionOn(PlannerItemBaseModel item, tz.TZDateTime occurrence, tz.Location timeZone) {
+    return item.exceptionDates.any((e) {
+      final local = hasDateOnlyExceptions(item)
+          ? HeliumDateTime.allDayExceptionIn(e, timeZone)
+          : HeliumDateTime.wallClockIn(e, timeZone);
+      return local.year == occurrence.year &&
+          local.month == occurrence.month &&
+          local.day == occurrence.day;
+    });
+  }
 
   /// The end of the meeting starting exactly at [meetingStart] across all
   /// schedules' recurrence groups, or null.

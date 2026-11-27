@@ -122,6 +122,16 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<void> syncOAuthProviders(String firebaseIdToken) async {
+    return remoteDataSource.syncOAuthProviders(firebaseIdToken);
+  }
+
+  @override
+  Future<void> removeOAuthProvider(String provider) async {
+    return remoteDataSource.removeOAuthProvider(provider);
+  }
+
+  @override
   Future<NoContentResponseModel> forgotPassword(
     ForgotPasswordRequestModel request,
   ) async {
@@ -146,7 +156,15 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
-  Future<String> decideAuthorization(String query, {required bool allow}) async {
-    return remoteDataSource.decideAuthorization(query, allow: allow);
+  Future<String> decideAuthorization(
+    String query, {
+    required bool allow,
+    List<String>? scopes,
+  }) async {
+    return remoteDataSource.decideAuthorization(
+      query,
+      allow: allow,
+      scopes: scopes,
+    );
   }
 }

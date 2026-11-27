@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:heliumapp/utils/color_helpers.dart';
+import 'package:heliumapp/utils/conversion_helpers.dart';
 import 'package:timezone/standalone.dart' as tz;
 
 /// An account's progress through first-time setup, mirroring the platform's
@@ -25,7 +26,8 @@ enum SetupState {
 }
 
 class UserSettingsModel {
-  tz.Location timeZone;
+  final tz.Location timeZone;
+  final String language;
   final int defaultView;
   final int colorSchemeTheme;
   final int weekStartsOn;
@@ -46,6 +48,8 @@ class UserSettingsModel {
   final bool collapseBusyDays;
   final int atRiskThreshold;
   final int onTrackTolerance;
+  final double priorCredits;
+  final double priorGpa;
   final bool showWeekNumbers;
   final int dateFormat;
   final int timeFormat;
@@ -55,6 +59,7 @@ class UserSettingsModel {
 
   UserSettingsModel({
     required this.timeZone,
+    required this.language,
     required this.defaultView,
     required this.colorSchemeTheme,
     required this.weekStartsOn,
@@ -75,6 +80,8 @@ class UserSettingsModel {
     required this.collapseBusyDays,
     required this.atRiskThreshold,
     required this.onTrackTolerance,
+    required this.priorCredits,
+    required this.priorGpa,
     required this.showWeekNumbers,
     required this.dateFormat,
     required this.timeFormat,
@@ -92,6 +99,7 @@ class UserSettingsModel {
     // there (if necessary)
     return UserSettingsModel(
       timeZone: tz.getLocation(json['time_zone']),
+      language: json['language'],
       defaultView: json['default_view'],
       colorSchemeTheme: json['color_scheme_theme'],
       weekStartsOn: json['week_starts_on'],
@@ -112,6 +120,8 @@ class UserSettingsModel {
       collapseBusyDays: json['calendar_event_limit'],
       atRiskThreshold: json['at_risk_threshold'],
       onTrackTolerance: json['on_track_tolerance'],
+      priorCredits: toDouble(json['prior_credits'])!,
+      priorGpa: toDouble(json['prior_gpa'])!,
       showWeekNumbers: json['show_week_numbers'],
       dateFormat: json['date_format'],
       timeFormat: json['time_format'],

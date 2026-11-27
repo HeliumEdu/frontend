@@ -2,9 +2,11 @@ A smarter way to organize your academic life.
 
 - Smart calendars
 - Live grade tracker & calculator
+- Letter grades & GPA
 - Rich notebook
 - At-a-glance schedules
 - Todos view
+- Home screen widgets
 - Detailed assignment planner
 - Attachments & Reminders
 

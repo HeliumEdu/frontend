@@ -4,6 +4,7 @@ import 'dart:io'
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
 import 'package:heliumapp/core/google_account_store.dart';
 import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/core/last_oauth_provider_store.dart';
@@ -11,13 +12,21 @@ import 'package:logging/logging.dart';
 
 final _log = Logger('core.oauth_sign_in');
 
+typedef _PendingLink = ({OAuthProvider provider, AuthCredential credential, String email});
+
 enum OAuthProvider {
-  google,
-  apple,
-  microsoft,
+  google('Google'),
+  apple('Apple'),
+  microsoft('Microsoft');
+
+  final String label;
+
+  const OAuthProvider(this.label);
 }
 
 class OAuthSignInService {
+  static const linkRequiredCode = 'oauth_link_required';
+
   static final OAuthSignInService _instance = OAuthSignInService._internal();
 
   factory OAuthSignInService() => _instance;
@@ -29,6 +38,9 @@ class OAuthSignInService {
   final GoogleAccountStore _googleAccountStore = GoogleAccountStore();
   final LastOAuthProviderStore _lastOAuthProviderStore = LastOAuthProviderStore();
   bool _initialized = false;
+  _PendingLink? _pendingLink;
+  String? _linkedProvider;
+  OAuthProvider? _failedLinkProvider;
 
   Future<void> _ensureInitialized() async {
     if (_initialized) return;
@@ -74,11 +86,10 @@ class OAuthSignInService {
     OAuthProvider provider, {
     Future<bool?> Function(RememberedGoogleAccount)? onChooseGoogleAccount,
   }) async {
-    final providerName = switch (provider) {
-      OAuthProvider.google => 'Google',
-      OAuthProvider.apple => 'Apple',
-      OAuthProvider.microsoft => 'Microsoft',
-    };
+    final providerName = provider.label;
+
+    _linkedProvider = null;
+    _failedLinkProvider = null;
 
     try {
       _log.info(
@@ -99,14 +110,16 @@ class OAuthSignInService {
         return null;
       }
 
-      final String? firebaseIdToken = await userCredential.user?.getIdToken();
+      final String? firebaseIdToken = await userCredential.user!.getIdToken();
 
       if (firebaseIdToken == null) {
         _log.severe('Firebase did not provide an ID token');
         throw HeliumException(
-          message: 'Sign in with $providerName failed.',
+          message: LocaleNotifier().localizations.authProviderSignInFailedMessage(providerName),
         );
       }
+
+      await _linkPendingCredential(userCredential.user!);
 
       _log.info('Firebase ID token obtained successfully from $providerName Sign-In');
 
@@ -127,19 +140,29 @@ class OAuthSignInService {
       }
       if (e.code == 'account-exists-with-different-credential') {
         _log.info('$providerName Sign-In blocked: email already linked to another provider');
+        final credential = e.credential;
+        final email = e.email;
+        if (credential == null || email == null) {
+          throw HeliumException(
+            message: LocaleNotifier().localizations.authEmailUsesOtherMethodMessage,
+          );
+        }
+        _pendingLink = (provider: provider, credential: credential, email: email);
         throw HeliumException(
-          message: 'Sorry, this email is registered with a different sign in method.',
+          message:
+              LocaleNotifier().localizations.authEmailUsesOtherMethodLinkMessage(providerName),
+          code: linkRequiredCode,
         );
       }
       _log.warning('Firebase Auth exception: ${e.code}');
       throw HeliumException(
-        message: 'Sign in with $providerName failed.',
+        message: LocaleNotifier().localizations.authProviderSignInFailedMessage(providerName),
       );
     } on FirebaseException catch (e) {
       // Reached only when Firebase failed to initialize during app boot
       _log.warning('Firebase exception: ${e.code}');
       throw HeliumException(
-        message: 'Sign in with $providerName is temporarily unavailable.',
+        message: LocaleNotifier().localizations.authProviderUnavailableMessage(providerName),
       );
     } on GoogleSignInException catch (e) {
       _log.warning('GoogleSignInException caught - code: ${e.code}');
@@ -150,7 +173,7 @@ class OAuthSignInService {
       }
       _log.warning('Google Sign-In exception: ${e.code}');
       throw HeliumException(
-        message: 'Sign in with $providerName failed.',
+        message: LocaleNotifier().localizations.authProviderSignInFailedMessage(providerName),
       );
     } catch (e, s) {
       _log.severe(
@@ -163,7 +186,7 @@ class OAuthSignInService {
         rethrow;
       }
 
-      throw HeliumException(message: 'Sign in with $providerName failed.');
+      throw HeliumException(message: LocaleNotifier().localizations.authProviderSignInFailedMessage(providerName));
     }
   }
 
@@ -256,7 +279,7 @@ class OAuthSignInService {
     if (googleAuth.idToken == null) {
       _log.severe('Google Sign-In did not provide an ID token');
       throw HeliumException(
-        message: 'Sign in with Google failed.',
+        message: LocaleNotifier().localizations.authProviderSignInFailedMessage(OAuthProvider.google.label),
       );
     }
 
@@ -284,15 +307,37 @@ class OAuthSignInService {
     return userCredential;
   }
 
+  Future<void> _linkPendingCredential(User user) async {
+    final pendingLink = _pendingLink;
+    _pendingLink = null;
+    if (pendingLink == null || user.email?.toLowerCase() != pendingLink.email.toLowerCase()) return;
+
+    try {
+      await user.linkWithCredential(pendingLink.credential);
+      _linkedProvider = pendingLink.provider.label;
+      _log.info('Linked ${pendingLink.provider.label} to the signed-in account');
+    } on FirebaseAuthException catch (e) {
+      _failedLinkProvider = pendingLink.provider;
+      _log.warning('Linking ${pendingLink.provider.label} failed - code: ${e.code}');
+    }
+  }
+
   Future<UserCredential?> _signInWithFirebaseAuthProvider(
     OAuthProvider provider,
   ) async {
-    final providerName = switch (provider) {
-      OAuthProvider.google => 'Google',
-      OAuthProvider.apple => 'Apple',
-      OAuthProvider.microsoft => 'Microsoft',
-    };
+    final providerName = provider.label;
+    final dynamic authProvider = _authProviderFor(provider);
 
+    if (kIsWeb) {
+      _log.info('Using Firebase Auth popup for $providerName on web');
+      return await _firebaseAuth.signInWithPopup(authProvider);
+    } else {
+      _log.info('Using Firebase Auth for $providerName on mobile');
+      return await _firebaseAuth.signInWithProvider(authProvider);
+    }
+  }
+
+  dynamic _authProviderFor(OAuthProvider provider) {
     final dynamic authProvider = switch (provider) {
       OAuthProvider.google => GoogleAuthProvider(),
       OAuthProvider.apple => AppleAuthProvider(),
@@ -311,16 +356,43 @@ class OAuthSignInService {
       authProvider.addScope('profile');
     }
 
-    if (kIsWeb) {
-      _log.info('Using Firebase Auth popup for $providerName on web');
-      return await _firebaseAuth.signInWithPopup(authProvider);
-    } else {
-      _log.info('Using Firebase Auth for $providerName on mobile');
-      return await _firebaseAuth.signInWithProvider(authProvider);
+    return authProvider;
+  }
+
+  /// Links [provider] to the signed-in Firebase user through its interactive
+  /// sign-in, returning a fresh Firebase ID token, or null if the user
+  /// cancelled or the link failed.
+  Future<String?> linkProvider(OAuthProvider provider) async {
+    final user = _firebaseAuth.currentUser!;
+
+    try {
+      final dynamic authProvider = _authProviderFor(provider);
+      final userCredential = kIsWeb
+          ? await user.linkWithPopup(authProvider)
+          : await user.linkWithProvider(authProvider);
+      _log.info('Linked ${provider.label} to the signed-in account');
+
+      return await userCredential.user!.getIdToken(true);
+    } on FirebaseAuthException catch (e) {
+      _log.warning('Linking ${provider.label} failed - code: ${e.code}');
+      return null;
     }
   }
 
+  String? takeLinkedProvider() {
+    final linkedProvider = _linkedProvider;
+    _linkedProvider = null;
+    return linkedProvider;
+  }
+
+  OAuthProvider? takeFailedLinkProvider() {
+    final failedLinkProvider = _failedLinkProvider;
+    _failedLinkProvider = null;
+    return failedLinkProvider;
+  }
+
   Future<void> signOut() async {
+    _pendingLink = null;
     try {
       // Signing out of Helium shouldn't sign out of Google on iOS - clearing
       // it is what forced a full, email-triggering reauth on every login.

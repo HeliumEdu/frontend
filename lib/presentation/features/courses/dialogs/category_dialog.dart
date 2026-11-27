@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/data/models/base_model.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/request/category_request_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/category_bloc.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/category_event.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/category_state.dart';
@@ -42,17 +43,19 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget>
   final CategoryFormController _formController = CategoryFormController();
 
   @override
-  String get dialogTitle => 'Category';
+  String get dialogTitle => AppLocalizations.of(context).categoryDialogTitle;
 
   @override
   BasicFormController get formController => _formController;
+
+  bool get _isUncategorized => widget.category?.isUncategorized ?? false;
 
   @override
   void initState() {
     super.initState();
 
     if (widget.isEdit) {
-      _populateInitialStateData(widget.category!);
+      _populateScreenData(widget.category!);
       isLoading = true;
       context.read<CategoryBloc>().add(
         FetchCategoriesEvent(
@@ -70,8 +73,8 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget>
     }
   }
 
-  void _populateInitialStateData(CategoryModel category) {
-    _formController.titleController.text = category.title;
+  void _populateScreenData(CategoryModel category) {
+    _formController.titleController.text = category.displayTitle;
     _formController.weightController.text = category.weight == 0
         ? ''
         : HeliumNumber.format(category.weight, trimZeros: true);
@@ -81,7 +84,7 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget>
 
   @override
   void applyLatest(CategoryModel latest) {
-    _populateInitialStateData(latest);
+    _populateScreenData(latest);
     _formController.isChanged = false;
     _formController.isUserDirty = false;
   }
@@ -109,8 +112,8 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget>
             final category = state.categories
                 .firstWhereOrNull((c) => c.id == widget.category!.id);
             setState(() {
-              if (category == null) errorMessage = 'Category not found.';
-              _populateInitialStateData(category ?? widget.category!);
+              if (category == null) errorMessage = AppLocalizations.of(context).categoryNotFoundMessage;
+              _populateScreenData(category ?? widget.category!);
               isLoading = false;
             });
           } else if (state is CategoryConflict) {
@@ -135,9 +138,10 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         LabelAndTextFormField(
-          label: 'Title',
+          label: AppLocalizations.of(context).categoryTitleLabel,
           autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
           controller: _formController.titleController,
+          readOnly: _isUncategorized,
           validator: BasicFormController.validateRequiredField,
           onChanged: (_) => _formController.markChanged(),
           onFieldSubmitted: (value) => handleSubmit(),
@@ -146,20 +150,22 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget>
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            SizedBox(
-              width: 120,
-              child: SpinnerField(
-                label: 'Weight (%)',
-                controller: _formController.weightController,
-                minValue: 0,
-                maxValue: 100,
-                allowDecimal: true,
-                onChanged: (_) => _formController.markChanged(),
+            if (!_isUncategorized) ...[
+              SizedBox(
+                width: 120,
+                child: SpinnerField(
+                  label: AppLocalizations.of(context).categoryWeightLabel,
+                  controller: _formController.weightController,
+                  minValue: 0,
+                  maxValue: 100,
+                  allowDecimal: true,
+                  onChanged: (_) => _formController.markChanged(),
+                ),
               ),
-            ),
-            SizedBox(width: Responsive.isNarrowMobile(context) ? 24 : 50),
+              SizedBox(width: Responsive.isNarrowMobile(context) ? 24 : 50),
+            ],
             ColorSelector(
-              label: 'Color',
+              label: AppLocalizations.of(context).commonColorLabel,
               selectedColor: _formController.selectedColor,
               onColorSelected: (color) {
                 _formController.markChanged();
@@ -189,7 +195,7 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget>
       }
 
       final request = CategoryRequestModel(
-        title: _formController.titleController.text.trim(),
+        title: _isUncategorized ? CategoryModel.uncategorizedTitle : _formController.titleController.text.trim(),
         weight: weightValue,
         color: HeliumColors.colorToHex(_formController.selectedColor),
       );

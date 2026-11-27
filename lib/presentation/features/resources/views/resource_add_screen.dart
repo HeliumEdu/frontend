@@ -7,6 +7,7 @@ import 'package:heliumapp/config/app_theme.dart';
 import 'package:logging/logging.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/dirty_dialog_registry.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_bloc.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_event.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_state.dart';
@@ -188,9 +189,16 @@ class _ResourceAddScreenState
 
   void _syncStepFromUrl() {
     if (!mounted) return;
-    final path = router.routerDelegate.currentConfiguration.uri.path;
+    final location = router.routerDelegate.currentConfiguration.uri;
+    final path = location.path;
     final prefix = _registeredPrefix;
-    if (prefix == null || !DirtyDialogRegistry.isWithin(path, prefix)) return;
+    if (prefix == null) return;
+    if (!DirtyDialogRegistry.isWithin(path, prefix)) {
+      if (DeepLinkParam.namesSavedEntity(location, 'resources')) {
+        reopenAt(location.toString());
+      }
+      return;
+    }
     DirtyDialogRegistry.updateFullPath(prefix: prefix, fullPath: path);
     final segments = path.split('/').where((s) => s.isNotEmpty).toList();
     final resourcesIdx = segments.indexOf('resources');
@@ -239,7 +247,11 @@ class _ResourceAddScreenState
   }
 
   @override
-  String get screenTitle => widget.isEdit ? 'Edit Resource' : 'Add Resource';
+  String get screenTitle => hasSavedEntity
+      ? AppLocalizations.of(context).resourceEditTitle
+      : AppLocalizations.of(context).resourceAddTitle;
+
+  bool get hasSavedEntity => _currentResourceId != null;
 
   @override
   IconData? get icon => Icons.book;
@@ -253,7 +265,8 @@ class _ResourceAddScreenState
         enabled: !isSubmitting,
         onPressed: () => _detailsKey.currentState?.onDelete(),
         icon: Icons.delete_outline,
-        semanticLabel: 'Delete',
+        showTooltip: false,
+        label: AppLocalizations.of(context).commonDeleteLabel,
         color: context.colorScheme.error,
       ),
     ];
@@ -396,7 +409,7 @@ class _ResourceAddScreenState
               final willClose = _willCloseAfterSave();
               showSnackBar(
                 context,
-                'Resource created.',
+                AppLocalizations.of(context).resourceCreatedMessage,
                 useRootMessenger: willClose,
               );
               _useCreatedResource(state.resource);
@@ -404,7 +417,7 @@ class _ResourceAddScreenState
               _navigateAfterSave();
             }
           } else if (state is ResourceDeleted) {
-            showSnackBar(context, 'Resource deleted.', useRootMessenger: true);
+            showSnackBar(context, AppLocalizations.of(context).resourceDeletedMessage, useRootMessenger: true);
             closeWithoutPrompt();
           } else if (state is ResourceUpdated &&
               state.origin == EventOrigin.subScreen) {
@@ -474,7 +487,7 @@ class _ResourceAddScreenState
   late final List<MultiStepDefinition> _steps = [
     MultiStepDefinition(
       icon: Icons.list,
-      tooltip: 'Details',
+      tooltip: AppLocalizations.of(context).resourceDetailsStep,
       stepScreenType: ScreenType.entityPage,
       builder: (context) => ResourceDetails(
         key: _detailsKey,
@@ -487,7 +500,7 @@ class _ResourceAddScreenState
     ),
     MultiStepDefinition(
       icon: Icons.attachment,
-      tooltip: 'Attachments',
+      tooltip: AppLocalizations.of(context).attachmentsTitle,
       stepScreenType: ScreenType.subPage,
       builder: (context) => ResourceAttachments(
         contentKey: _attachmentsKey,

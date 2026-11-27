@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/base_model.dart';
 import 'package:heliumapp/data/models/planner/reminder_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/reminder_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/reminder_event.dart';
@@ -14,7 +15,6 @@ import 'package:heliumapp/presentation/features/planner/constants/reminder_const
 import 'package:heliumapp/presentation/ui/components/drop_down.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
-import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/conversion_helpers.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
@@ -40,7 +40,7 @@ class _ReminderWidgetState extends BaseDialogState<_ReminderProvidedWidget> {
   final ReminderFormController _formController = ReminderFormController();
 
   @override
-  String get dialogTitle => 'Reminder';
+  String get dialogTitle => AppLocalizations.of(context).reminderDialogTitle;
 
   @override
   BasicFormController get formController => _formController;
@@ -104,7 +104,7 @@ class _ReminderWidgetState extends BaseDialogState<_ReminderProvidedWidget> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         LabelAndTextFormField(
-          label: 'Message',
+          label: AppLocalizations.of(context).reminderMessageLabel,
           autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
           maxLines: Responsive.isCompactDialogHeight(context) ? 1 : 3,
           spellCheck: true,
@@ -127,34 +127,24 @@ class _ReminderWidgetState extends BaseDialogState<_ReminderProvidedWidget> {
           },
         ),
         const SizedBox(height: 12),
-        Text('Remind before', style: AppStyles.formLabel(context)),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            SizedBox(
-              width: 120,
-              child: SpinnerField(
-                controller: _formController.offsetController,
-                maxValue: 100,
-                onChanged: (_) => _formController.markChanged(),
-              ),
+        SpinnerField(
+          label: AppLocalizations.of(context).reminderRemindBeforeLabel,
+          controller: _formController.offsetController,
+          maxValue: 100,
+          maxSpinnerWidth: 120,
+          onChanged: (_) => _formController.markChanged(),
+          trailing: DropDown(
+            initialValue: ReminderConstants.offsetTypeItems.firstWhere(
+              (ot) => ot.id == _formController.reminderOffsetType,
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: DropDown(
-                initialValue: ReminderConstants.offsetTypeItems.firstWhere(
-                  (ot) => ot.id == _formController.reminderOffsetType,
-                ),
-                items: ReminderConstants.offsetTypeItems,
-                onChanged: (value) {
-                  _formController.markChanged();
-                  setState(() {
-                    _formController.reminderOffsetType = value!.id;
-                  });
-                },
-              ),
-            ),
-          ],
+            items: ReminderConstants.offsetTypeItems,
+            onChanged: (value) {
+              _formController.markChanged();
+              setState(() {
+                _formController.reminderOffsetType = value!.id;
+              });
+            },
+          ),
         ),
       ],
     );

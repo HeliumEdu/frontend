@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:heliumapp/config/analytics_event.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/fcm_service.dart';
 import 'package:heliumapp/core/helium_exception.dart';
+import 'package:heliumapp/core/oauth_sign_in_service.dart';
 import 'package:heliumapp/data/models/auth/api_token_model.dart';
 import 'package:heliumapp/data/models/auth/login_request_model.dart';
 import 'package:heliumapp/data/models/auth/oauth_authorization_model.dart';
@@ -24,6 +26,7 @@ import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/no_content_response_model.dart';
 import 'package:heliumapp/data/sources/base_data_source.dart';
+import 'package:heliumapp/utils/locale_helpers.dart';
 import 'package:logging/logging.dart';
 
 final _log = Logger('data.sources');
@@ -54,6 +57,10 @@ abstract class AuthRemoteDataSource extends BaseDataSource {
   Future<ApiTokenModel> createApiToken();
 
   Future<void> revokeApiToken();
+
+  Future<void> syncOAuthProviders(String firebaseIdToken);
+
+  Future<void> removeOAuthProvider(String provider);
 
   Future<UserModel> getUser();
 
@@ -87,7 +94,11 @@ abstract class AuthRemoteDataSource extends BaseDataSource {
 
   /// Approves or denies the OAuth authorization request in [query], returning
   /// the client's redirect URI to send the user to.
-  Future<String> decideAuthorization(String query, {required bool allow});
+  Future<String> decideAuthorization(
+    String query, {
+    required bool allow,
+    List<String>? scopes,
+  });
 }
 
 class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
@@ -109,7 +120,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
           email: response.data['email'],
         );
       } else {
-        throw unexpectedStatus(response, 'Registration failed.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -117,7 +128,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -159,7 +170,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
 
         return tokenResponse;
       } else {
-        throw unexpectedStatus(response, 'Email verification failed.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -167,7 +178,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -185,7 +196,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
         _log.info('Verification email resend succeeded');
         return NoContentResponseModel(message: 'Verification email sent');
       } else {
-        throw unexpectedStatus(response, 'Failed to resend verification email.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -193,7 +204,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -235,7 +246,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
 
         return loginResponse;
       } else {
-        throw unexpectedStatus(response, 'Login failed.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -243,23 +254,23 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
   @override
   Future<TokenResponseModel> loginWithGoogle(String firebaseIdToken) async {
-    return _loginWithOAuth(firebaseIdToken, 'google');
+    return _loginWithOAuth(firebaseIdToken, OAuthProvider.google.name);
   }
 
   @override
   Future<TokenResponseModel> loginWithApple(String firebaseIdToken) async {
-    return _loginWithOAuth(firebaseIdToken, 'apple');
+    return _loginWithOAuth(firebaseIdToken, OAuthProvider.apple.name);
   }
 
   @override
   Future<TokenResponseModel> loginWithMicrosoft(String firebaseIdToken) async {
-    return _loginWithOAuth(firebaseIdToken, 'microsoft');
+    return _loginWithOAuth(firebaseIdToken, OAuthProvider.microsoft.name);
   }
 
   Future<TokenResponseModel> _loginWithOAuth(
@@ -267,9 +278,15 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
     String provider,
   ) async {
     try {
+      final locale = await HeliumLocale.detect();
       final response = await dioClient.dio.post(
         ApiUrl.authTokenOAuthUrl,
-        data: {'id_token': firebaseIdToken, 'provider': provider},
+        data: {
+          'id_token': firebaseIdToken,
+          'provider': provider,
+          'time_zone': locale.timeZone,
+          'language': locale.language,
+        },
       );
 
       if (response.statusCode == 200) {
@@ -299,7 +316,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
 
         return loginResponse;
       } else {
-        throw unexpectedStatus(response, 'OAuth login failed.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -307,7 +324,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred during $provider login', e, s);
-      throw HeliumException(message: 'Sign in failed.');
+      throw HeliumException(message: LocaleNotifier().localizations.authSignInFailedMessage);
     }
   }
 
@@ -337,7 +354,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
 
         return refreshResponse;
       } else {
-        throw unexpectedStatus(response, 'Token refresh failed.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -345,7 +362,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -379,7 +396,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       _log.severe('An unexpected error occurred during sign-out', e, s);
       // Even if something fails, always clear storage
       await dioClient.clearStorage();
-      throw HeliumException(message: 'Failed to sign out.');
+      throw HeliumException(message: LocaleNotifier().localizations.authSignOutFailedMessage);
     }
   }
 
@@ -391,7 +408,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       if (response.statusCode == 200) {
         return UserModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to fetch profile.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -399,7 +416,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -412,7 +429,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
         unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.feedsEnable, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
         return PrivateFeedModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to enable feeds.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -420,7 +437,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -430,7 +447,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       final response = await dioClient.dio.put(ApiUrl.feedPrivateDisableUrl);
 
       if (response.statusCode != 204) {
-        throw unexpectedStatus(response, 'Failed to enable feeds.');
+        throw unexpectedStatus(response);
       }
       unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.feedsDisable, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
     } on DioException catch (e, s) {
@@ -439,7 +456,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -452,7 +469,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
         unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.apiTokenCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
         return ApiTokenModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to create API token.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -460,7 +477,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -470,7 +487,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       final response = await dioClient.dio.delete(ApiUrl.authApiTokenUrl);
 
       if (response.statusCode != 204) {
-        throw unexpectedStatus(response, 'Failed to revoke API token.');
+        throw unexpectedStatus(response);
       }
       unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.apiTokenRevoke, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
     } on DioException catch (e, s) {
@@ -479,7 +496,52 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
+    }
+  }
+
+  @override
+  Future<void> syncOAuthProviders(String firebaseIdToken) async {
+    try {
+      final response = await dioClient.dio.post(
+        ApiUrl.authUserOAuthProvidersSyncUrl,
+        data: {'id_token': firebaseIdToken},
+      );
+
+      if (response.statusCode != 204) {
+        throw unexpectedStatus(response);
+      }
+      _log.info('OAuth providers synced');
+    } on DioException catch (e, s) {
+      throw handleDioError(e, s);
+    } on HeliumException {
+      rethrow;
+    } catch (e, s) {
+      _log.severe('An unexpected error occurred', e, s);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
+    }
+  }
+
+  @override
+  Future<void> removeOAuthProvider(String provider) async {
+    try {
+      _log.info('Removing OAuth provider $provider ...');
+
+      final response = await dioClient.dio.delete(
+        ApiUrl.authUserOAuthProviderDetailUrl(provider),
+      );
+
+      if (response.statusCode != 204) {
+        throw unexpectedStatus(response);
+      }
+      _log.info('... OAuth provider $provider removed');
+    } on DioException catch (e, s) {
+      throw handleDioError(e, s);
+    } on HeliumException {
+      rethrow;
+    } catch (e, s) {
+      _log.severe('An unexpected error occurred', e, s);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -498,7 +560,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
 
         return NoContentResponseModel(message: 'Account deleted');
       } else {
-        throw unexpectedStatus(response, 'Failed to delete account.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -506,7 +568,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -531,7 +593,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
 
         return UserModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to change password.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -539,7 +601,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -554,7 +616,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       if (response.statusCode == 200) {
         return UserModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to change email.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -562,7 +624,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -583,7 +645,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
 
         return responseModel;
       } else {
-        throw unexpectedStatus(response, 'Failed to update user settings.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -591,7 +653,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -608,7 +670,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       if (response.statusCode == 202) {
         return NoContentResponseModel(message: 'Password reset email sent');
       } else {
-        throw unexpectedStatus(response, 'Failed to send reset email.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -616,7 +678,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -651,7 +713,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
 
         return tokenResponse;
       } else {
-        throw unexpectedStatus(response, 'Failed to reset password.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -659,7 +721,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -671,7 +733,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       );
 
       if (response.statusCode != 204 && response.statusCode != 200) {
-        throw unexpectedStatus(response, 'Failed to delete example schedule.');
+        throw unexpectedStatus(response);
       }
 
       await _recordExampleScheduleCleared();
@@ -682,7 +744,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -697,7 +759,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       if (response.statusCode == 200) {
         return OAuthAuthorizationModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to load the connection request.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -705,23 +767,27 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
   @override
-  Future<String> decideAuthorization(String query, {required bool allow}) async {
+  Future<String> decideAuthorization(
+    String query, {
+    required bool allow,
+    List<String>? scopes,
+  }) async {
     try {
       final response = await dioClient.dio.post(
         '${ApiUrl.authOAuthAuthorizeUrl}?$query',
-        data: {'allow': allow},
+        data: {'allow': allow, 'scopes': ?scopes},
       );
 
       if (response.statusCode == 200) {
         unawaited(AnalyticsService().logEvent(name: allow ? AnalyticsEvent.connectAllow : AnalyticsEvent.connectDeny, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
         return response.data['redirect_uri'] as String;
       } else {
-        throw unexpectedStatus(response, 'Failed to complete the connection request.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -729,7 +795,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -750,7 +816,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       if (response.statusCode == 200) {
         _log.info('Token blacklisted successfully');
       } else {
-        throw unexpectedStatus(response, 'Failed to blacklist token.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -758,7 +824,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 }

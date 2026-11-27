@@ -1,10 +1,15 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/core/helium_exception.dart';
+import 'package:heliumapp/data/models/planner/course_group_model.dart';
+import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/course_schedule_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_bloc.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_event.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_state.dart';
+import 'package:heliumapp/presentation/features/courses/constants/schedule_constants.dart';
 import 'package:heliumapp/presentation/features/courses/dialogs/course_exceptions_dialog.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
 import 'package:heliumapp/presentation/features/courses/widgets/schedule_card.dart';
@@ -78,11 +83,9 @@ class _CourseScheduleContentState extends State<_CourseScheduleContent> {
   List<CourseScheduleModel> _schedules = [];
 
   List<DateTime> _courseExceptions = [];
-  bool _courseDataLoaded = false;
   List<DateTime> _courseGroupExceptions = [];
   DateTime? _courseStartDate;
   DateTime? _courseEndDate;
-  String? _courseTitle;
   Color? _courseColor;
 
   @override
@@ -91,14 +94,6 @@ class _CourseScheduleContentState extends State<_CourseScheduleContent> {
 
     if (widget.isEdit) {
       _fetchScreenData();
-      context.read<CourseBloc>().add(
-        FetchCourseScreenDataEvent(
-          origin: EventOrigin.subScreen,
-          courseGroupId: widget.courseGroupId,
-          courseId: widget.courseId,
-          forceRefresh: true,
-        ),
-      );
     } else {
       _isLoading = false;
     }
@@ -108,41 +103,38 @@ class _CourseScheduleContentState extends State<_CourseScheduleContent> {
   Widget build(BuildContext context) {
     return BlocListener<CourseBloc, CourseState>(
       listener: (context, state) {
-        if (state is CourseSchedulesFetched) {
-          setState(() {
-            _schedules = state.schedules;
-            _isLoading = false;
-          });
+        if (state is CourseScheduleScreenDataFetched) {
+          _populateScreenData(state);
+        } else if (state is CourseSchedulesFetched) {
+          setState(() => _schedules = state.schedules);
         } else if (state is CourseScheduleCreated) {
-          SnackBarHelper.show(context, 'Schedule saved.');
+          SnackBarHelper.show(context, AppLocalizations.of(context).scheduleSavedMessage);
           setState(() => _schedules = [..._schedules, state.schedule]);
         } else if (state
             case CourseScheduleUpdated(:final schedule) ||
+                CourseScheduleExceptionsUpdated(:final schedule) ||
                 CourseScheduleConflict(latest: final schedule)) {
           setState(() {
             final index = _schedules.indexWhere((s) => s.id == schedule.id);
             if (index >= 0) _schedules[index] = schedule;
           });
         } else if (state is CourseScheduleDeleted) {
-          SnackBarHelper.show(context, 'Schedule deleted.');
+          SnackBarHelper.show(context, AppLocalizations.of(context).scheduleDeletedMessage);
           setState(() => _schedules.removeWhere((s) => s.id == state.id));
         } else if (state is CourseExceptionsUpdated &&
             state.course.id == widget.courseId) {
           setState(() => _courseExceptions = state.course.exceptions);
-        } else if (state is CourseScreenDataFetched) {
-          setState(() {
-            _courseExceptions = state.course?.exceptions ?? [];
-            _courseDataLoaded = true;
-            _courseGroupExceptions = state.courseGroup.exceptions;
-            _courseStartDate = state.course?.startDate;
-            _courseEndDate = state.course?.endDate;
-            _courseTitle = state.course?.title;
-            _courseColor = state.course?.color;
-          });
+        } else if (state is CourseScreenDataFetched &&
+            state.course != null &&
+            state.matches(
+              courseGroupId: widget.courseGroupId,
+              courseId: widget.courseId,
+            )) {
+          setState(() => _applyCourseData(state.courseGroup, state.course!));
         } else if (_isFetchFailure(state)) {
           setState(() {
             _error = (state as CoursesError).message ??
-                HeliumException.unexpectedError;
+                HeliumException.unexpectedErrorMessage;
             _isLoading = false;
           });
         }
@@ -157,13 +149,29 @@ class _CourseScheduleContentState extends State<_CourseScheduleContent> {
       _error = null;
     });
     context.read<CourseBloc>().add(
-      FetchCourseSchedulesEvent(
+      FetchCourseScheduleScreenDataEvent(
         origin: EventOrigin.subScreen,
         courseGroupId: widget.courseGroupId,
         courseId: widget.courseId,
         forceRefresh: true,
       ),
     );
+  }
+
+  void _populateScreenData(CourseScheduleScreenDataFetched state) {
+    setState(() {
+      _schedules = state.schedules;
+      _applyCourseData(state.courseGroup, state.course);
+      _isLoading = false;
+    });
+  }
+
+  void _applyCourseData(CourseGroupModel courseGroup, CourseModel course) {
+    _courseExceptions = course.exceptions;
+    _courseGroupExceptions = courseGroup.exceptions;
+    _courseStartDate = course.startDate;
+    _courseEndDate = course.endDate;
+    _courseColor = course.color;
   }
 
   /// A list-load failure, as opposed to a create/delete failure (which must not
@@ -174,35 +182,6 @@ class _CourseScheduleContentState extends State<_CourseScheduleContent> {
       _isLoading;
 
   Widget _buildContent(BuildContext context) {
-    return Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('Schedules', style: AppStyles.featureText(context)),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.isEdit) ...[
-                  _buildCancellationsButton(context),
-                  const SizedBox(width: 12),
-                ],
-                HeliumIconButton(
-                  onPressed: _onAdd,
-                  icon: Icons.add,
-                  semanticLabel: 'Add schedule',
-                ),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Expanded(child: _buildList(context)),
-      ],
-    );
-  }
-
-  Widget _buildList(BuildContext context) {
     if (_isLoading) {
       return const Center(child: LoadingIndicator(expanded: false));
     }
@@ -216,11 +195,42 @@ class _CourseScheduleContentState extends State<_CourseScheduleContent> {
       );
     }
 
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(AppLocalizations.of(context).courseSchedulesTitle, style: AppStyles.featureText(context)),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.isEdit) ...[
+                  _buildCancellationsButton(context),
+                  const SizedBox(width: 12),
+                ],
+                HeliumIconButton(
+                  onPressed: _onAdd,
+                  icon: Icons.add,
+                  showTooltip: false,
+                  label: AppLocalizations.of(context).scheduleAddLabel,
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Expanded(child: _buildList(context)),
+      ],
+    );
+  }
+
+  Widget _buildList(BuildContext context) {
     if (_schedules.isEmpty) {
-      return const EmptyCard(
+      return EmptyCard(
+        title: AppLocalizations.of(context).emptyCardTitle,
         expanded: false,
         icon: Icons.date_range_outlined,
-        message: 'Click "+" to add a schedule',
+        message: AppLocalizations.of(context).scheduleEmptyMessage,
       );
     }
 
@@ -286,26 +296,111 @@ class _CourseScheduleContentState extends State<_CourseScheduleContent> {
     final actionHeight =
         Responsive.getIconSize(context, mobile: 20, tablet: 22, desktop: 24) + 12;
     return HeliumElevatedButton(
-      buttonText: 'Cancellations',
+      buttonText: AppLocalizations.of(context).courseCancellationsTitle,
       backgroundColor: context.colorScheme.onSurfaceVariant,
       fullWidth: false,
       minHeight: actionHeight,
       visualDensity: VisualDensity.standard,
-      enabled: _courseDataLoaded,
       onPressed: _showCancellations,
     );
   }
 
   Future<void> _showCancellations() {
+    final schedules = Sort.courseSchedulesForDisplay(_schedules)
+        .where((schedule) => schedule.groupsByTime().isNotEmpty)
+        .toList();
+    final showsScopes = schedules.length > 1 ||
+        schedules.any((schedule) => schedule.exceptions.isNotEmpty);
+    final courseStart = _courseStartDate;
+    final courseEnd = _courseEndDate;
     return showCourseExceptionsDialog(
       context: context,
-      courseGroupId: widget.courseGroupId,
-      courseId: widget.courseId,
-      courseTitle: _courseTitle ?? '',
       courseExceptions: _courseExceptions,
+      onConfirm: _saveCancellations,
+      scheduleLabels: showsScopes
+          ? {for (final schedule in schedules) schedule.id: _scopeLabel(schedule)}
+          : const {},
+      scheduleExceptions: {
+        for (final schedule in schedules) schedule.id: schedule.exceptions,
+      },
+      scheduleDateRanges: courseStart == null || courseEnd == null
+          ? const {}
+          : {
+              for (final schedule in schedules)
+                schedule.id: _dateRange(schedule, courseStart, courseEnd),
+            },
       courseGroupExceptions: _courseGroupExceptions,
       firstDate: _courseStartDate,
       lastDate: _courseEndDate,
     );
+  }
+
+  String _scopeLabel(CourseScheduleModel schedule) {
+    final rotation = ScheduleTemplate.labelFor(schedule);
+    final meetings = rotation == null
+        ? schedule.meetingsLabel()
+        : '$rotation: ${schedule.meetingsLabel()}';
+    final dateRange = schedule.overrideDateRangeLabel();
+    return dateRange == null ? meetings : '$meetings • $dateRange';
+  }
+
+  DateTimeRange _dateRange(
+    CourseScheduleModel schedule,
+    DateTime courseStart,
+    DateTime courseEnd,
+  ) {
+    final start = schedule.startDate;
+    final end = schedule.endDate;
+    return DateTimeRange(
+      start: start != null && start.isAfter(courseStart) ? start : courseStart,
+      end: end != null && end.isBefore(courseEnd) ? end : courseEnd,
+    );
+  }
+
+  Future<String?> _saveCancellations(
+    List<DateTime> exceptions,
+    Map<int, List<DateTime>> scheduleExceptions,
+  ) async {
+    final bloc = context.read<CourseBloc>();
+    if (!listEquals(exceptions, _courseExceptions)) {
+      final outcome = bloc.stream.firstWhere(
+        (state) =>
+            (state is CourseExceptionsUpdated &&
+                state.course.id == widget.courseId) ||
+            (state is CoursesError && state.origin == EventOrigin.dialog),
+      );
+      bloc.add(
+        UpdateCourseExceptionsEvent(
+          origin: EventOrigin.dialog,
+          courseGroupId: widget.courseGroupId,
+          courseId: widget.courseId,
+          exceptions: exceptions,
+        ),
+      );
+      if (await outcome case CoursesError(:final message)) return message;
+    }
+
+    for (final schedule in _schedules) {
+      final edited = scheduleExceptions[schedule.id];
+      if (edited == null || listEquals(edited, schedule.exceptions)) continue;
+
+      final outcome = bloc.stream.firstWhere(
+        (state) =>
+            (state is CourseScheduleExceptionsUpdated &&
+                state.schedule.id == schedule.id) ||
+            (state is CoursesError && state.origin == EventOrigin.dialog),
+      );
+      bloc.add(
+        UpdateCourseScheduleExceptionsEvent(
+          origin: EventOrigin.dialog,
+          courseGroupId: widget.courseGroupId,
+          courseId: widget.courseId,
+          scheduleId: schedule.id,
+          exceptions: edited,
+        ),
+      );
+      if (await outcome case CoursesError(:final message)) return message;
+    }
+    return null;
   }
 }

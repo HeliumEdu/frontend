@@ -17,13 +17,18 @@ import 'package:heliumapp/data/models/planner/request/course_schedule_request_mo
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/external_calendar_event_model.dart';
 import 'package:heliumapp/data/models/planner/external_calendar_model.dart';
+import 'package:heliumapp/data/models/planner/grade_category_model.dart';
 import 'package:heliumapp/data/models/planner/grade_course_group_model.dart';
+import 'package:heliumapp/data/models/planner/grade_course_model.dart';
+import 'package:heliumapp/data/models/planner/grade_scale_band_model.dart';
 import 'package:heliumapp/data/models/planner/homework_series_item_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
 import 'package:heliumapp/data/models/planner/reminder_model.dart';
 import 'package:heliumapp/data/models/planner/resource_group_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
+import 'package:heliumapp/presentation/features/grades/dialogs/grade_calculator_gpa.dart';
 import 'package:heliumapp/utils/conversion_helpers.dart';
+import 'package:heliumapp/utils/grade_scale_constants.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/standalone.dart' as tz;
 
@@ -80,6 +85,8 @@ class MockModels {
     bool collapseBusyDays = true,
     int atRiskThreshold = 70,
     int onTrackTolerance = 10,
+    double priorCredits = 0,
+    double priorGpa = 0,
     bool showWeekNumbers = false,
     int dateFormat = 0,
     int timeFormat = 0,
@@ -109,10 +116,13 @@ class MockModels {
       collapseBusyDays: collapseBusyDays,
       atRiskThreshold: atRiskThreshold,
       onTrackTolerance: onTrackTolerance,
+      priorCredits: priorCredits,
+      priorGpa: priorGpa,
       showWeekNumbers: showWeekNumbers,
       dateFormat: dateFormat,
       timeFormat: timeFormat,
       numberFormat: numberFormat,
+      language: 'en',
       promptForReview: promptForReview,
       privateSlug: privateSlug,
       dragAndDropOnMobile: true,
@@ -156,6 +166,8 @@ class MockModels {
     DateTime? endDate,
     bool shownOnCalendar = true,
     double? overallGrade,
+    List<GradeScaleBandModel> gradeScale = const [],
+    int? gradeScaleTemplate,
   }) {
     return CourseGroupModel(
       id: id,
@@ -165,6 +177,9 @@ class MockModels {
       shownOnCalendar: shownOnCalendar,
       exceptions: const [],
       overallGrade: overallGrade,
+      gradeScale: gradeScale,
+      gradeScaleTemplate: gradeScaleTemplate,
+      exampleSchedule: false,
     );
   }
 
@@ -188,6 +203,7 @@ class MockModels {
     TimeOfDay? satEndTime,
     int course = 1,
     int courseGroup = 1,
+    List<DateTime> exceptions = const [],
   }) {
     return CourseScheduleModel(
       id: id,
@@ -208,6 +224,7 @@ class MockModels {
       satStartTime: satStartTime ?? const TimeOfDay(hour: 0, minute: 0),
       satEndTime: satEndTime ?? const TimeOfDay(hour: 0, minute: 0),
       course: course,
+      exceptions: exceptions,
     );
   }
 
@@ -254,6 +271,7 @@ class MockModels {
     double? currentGrade = 85.5,
     List<CourseScheduleModel>? schedules,
     List<int> notes = const [],
+    int? gradeScaleTemplate,
   }) {
     return CourseModel(
       id: id,
@@ -272,6 +290,7 @@ class MockModels {
       schedules: schedules ?? [createCourseSchedule(course: id)],
       exceptions: const [],
       notes: notes,
+      gradeScaleTemplate: gradeScaleTemplate,
     );
   }
 
@@ -335,17 +354,75 @@ class MockModels {
     int numHomework = 20,
     int numHomeworkCompleted = 15,
     int numHomeworkGraded = 12,
+    double? gpa,
+    List<GradeScaleBandModel> gradeScale = const [],
+    bool inCumulativeGpa = false,
+    bool exampleSchedule = false,
+    List<GradeCourseModel> courses = const [],
   }) {
     return GradeCourseGroupModel(
       id: id,
       title: title,
       overallGrade: overallGrade,
+      gpa: gpa,
+      gradeScale: gradeScale,
+      inCumulativeGpa: inCumulativeGpa,
+      exampleSchedule: exampleSchedule,
       trend: null,
       homeworkSeries: homeworkSeries ?? [],
-      courses: [],
+      courses: courses,
       numHomework: numHomework,
       numHomeworkCompleted: numHomeworkCompleted,
       numHomeworkGraded: numHomeworkGraded,
+    );
+  }
+
+  /// Creates a mock [GradeCourseModel] with default or custom values.
+  /// Creates a [GradeCalculatorGpa] for a 3-credit class at 2.7 on the 4.0 +/-
+  /// scale, in a term with one other 3-credit class at 3.0 (term GPA 2.85).
+  static GradeCalculatorGpa createGradeCalculatorGpa() {
+    final scale = GradeScaleTemplate.scales[2]!;
+    final course = createGradeCourse(credits: 3, gradePoint: 2.7, gradeScale: scale);
+    final other = createGradeCourse(id: 5, credits: 3, gradePoint: 3.0, gradeScale: scale);
+    return GradeCalculatorGpa(
+      course: course,
+      termCourses: [course, other],
+      termGpa: 2.85,
+      priorCredits: 0,
+      priorGpa: 0,
+    );
+  }
+
+  static GradeCourseModel createGradeCourse({
+    int id = 1,
+    String title = 'Fundamentals of Programming',
+    double overallGrade = 80,
+    double credits = 3,
+    double? gradePoint,
+    List<GradeScaleBandModel> gradeScale = const [],
+    List<GradeCategoryModel> categories = const [],
+    List<HomeworkSeriesItemModel> homeworkSeries = const [],
+    double pointsEarned = 0,
+    double pointsPossible = 0,
+    int numHomeworkGraded = 0,
+    double? trend,
+  }) {
+    return GradeCourseModel(
+      id: id,
+      title: title,
+      overallGrade: overallGrade,
+      credits: credits,
+      gradePoint: gradePoint,
+      gradeScale: gradeScale,
+      color: Colors.blue,
+      numHomework: homeworkSeries.length,
+      numHomeworkCompleted: 0,
+      numHomeworkGraded: numHomeworkGraded,
+      trend: trend,
+      pointsEarned: pointsEarned,
+      pointsPossible: pointsPossible,
+      categories: categories,
+      homeworkSeries: homeworkSeries,
     );
   }
 
@@ -543,9 +620,9 @@ class MockModels {
     DateTime? start,
     DateTime? end,
     int priority = 50,
-    String? url,
     String comments = '',
-    Color color = const Color(0xFF4CAF50),
+    String? recurrenceRule,
+    List<DateTime> exceptionDates = const [],
   }) {
     return EventModel(
       id: id,
@@ -555,11 +632,11 @@ class MockModels {
       start: start ?? DateTime.parse('2025-01-15T10:00:00Z'),
       end: end ?? DateTime.parse('2025-01-15T11:00:00Z'),
       priority: priority,
-      url: toUri(url),
       attachments: [],
       reminders: [],
       notes: [],
-      color: color,
+      recurrenceRule: recurrenceRule,
+      exceptionDates: exceptionDates,
     );
   }
 
@@ -589,6 +666,8 @@ class MockModels {
     int categoryId = 1,
     int courseGroup = 1,
     List<int> resourceIds = const [],
+    String? recurrenceRule,
+    List<DateTime> exceptionDates = const [],
   }) {
     return HomeworkModel(
       id: id,
@@ -609,6 +688,8 @@ class MockModels {
       resources: [
         for (final id in resourceIds) IdOrEntity<ResourceModel>(id: id),
       ],
+      recurrenceRule: recurrenceRule,
+      exceptionDates: exceptionDates,
     );
   }
 

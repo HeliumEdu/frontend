@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/planner_item_action_dialog.dart';
 import 'package:heliumapp/utils/app_globals.dart';
+import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/url_helpers.dart';
 
 /// Options presented when a user taps a course schedule event on the planner
 class CourseScheduleEventActions {
-  /// Called when the user taps "Skip this class". Receives the occurrence date.
+  /// Called when the user skips every meeting the class has that day. Receives
+  /// the occurrence date.
   final Future<void> Function(DateTime date)? onSkip;
+
+  final Future<void> Function(DateTime date)? onSkipMeeting;
 
   /// If non-null, an "Open class website" option is shown
   final String? websiteUrl;
@@ -17,6 +22,7 @@ class CourseScheduleEventActions {
 
   const CourseScheduleEventActions({
     this.onSkip,
+    this.onSkipMeeting,
     this.websiteUrl,
     required this.onEditSchedule,
   });
@@ -28,31 +34,44 @@ void showCourseScheduleEventDialog({
   required String courseTitle,
   required Color courseColor,
   required DateTime occurrenceDate,
+  required String whenLabel,
   required CourseScheduleEventActions actions,
 }) {
+  final meetsMoreThanOnce = actions.onSkipMeeting != null;
   showPlannerItemActionDialog(
     context: context,
     icon: AppConstants.courseScheduleIcon,
     title: courseTitle,
     color: courseColor,
-    occurrenceDate: occurrenceDate,
+    whenLabel: whenLabel,
     actions: [
-      if (actions.onSkip != null)
+      if (meetsMoreThanOnce)
         PlannerItemAction(
           icon: Icons.block_outlined,
-          label: 'Skip this class',
+          label: AppLocalizations.of(context).courseScheduleSkipMeetingAction,
+          iconColor: context.colorScheme.error,
+          onTap: () => actions.onSkipMeeting!(occurrenceDate),
+        ),
+      if (actions.onSkip != null)
+        PlannerItemAction(
+          icon: meetsMoreThanOnce
+              ? Icons.event_busy_outlined
+              : Icons.block_outlined,
+          label: meetsMoreThanOnce
+              ? AppLocalizations.of(context).courseScheduleSkipDayAction(HeliumDateTime.formatDate(occurrenceDate, showYear: false))
+              : AppLocalizations.of(context).courseScheduleSkipClassAction,
           iconColor: context.colorScheme.error,
           onTap: () => actions.onSkip!(occurrenceDate),
         ),
       PlannerItemAction(
         icon: Icons.edit_outlined,
-        label: 'Edit class schedule',
+        label: AppLocalizations.of(context).courseScheduleEditAction,
         onTap: actions.onEditSchedule,
       ),
       if (actions.websiteUrl != null && actions.websiteUrl!.isNotEmpty)
         PlannerItemAction(
           icon: Icons.launch_outlined,
-          label: 'Open class website',
+          label: AppLocalizations.of(context).courseScheduleOpenWebsiteAction,
           iconColor: context.semanticColors.success,
           onTap: () => UrlHelpers.launchWebUrl(actions.websiteUrl!),
         ),

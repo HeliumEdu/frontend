@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:heliumapp/core/motion_service.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/ui/components/helium_quill_editor.dart';
 import 'package:heliumapp/presentation/ui/components/helium_quill_toolbar.dart';
 import 'package:heliumapp/presentation/ui/components/quill_search_bar.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 
 enum NotesEditorLayout {
@@ -135,11 +137,18 @@ class NotesEditor extends StatefulWidget {
 
   /// Builds theme-aware default styles for Quill editors.
   ///
-  /// Flutter Quill's default strikethrough/underline styles don't set
-  /// decorationColor, causing black decorations in dark mode.
+  /// Flutter Quill's default strikethrough/underline/link styles don't set
+  /// decorationColor, causing black decorations in dark mode. A link's
+  /// underline matches its text.
   static DefaultStyles buildDefaultStyles(BuildContext context) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
+    final linkColor = Theme.of(context).colorScheme.secondary;
     return DefaultStyles(
+      link: TextStyle(
+        color: linkColor,
+        decoration: TextDecoration.underline,
+        decorationColor: linkColor,
+      ),
       strikeThrough: TextStyle(
         decoration: TextDecoration.lineThrough,
         decorationColor: onSurface,
@@ -159,11 +168,23 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
   final _editorKey = GlobalKey();
   bool _pendingScrollOnKeyboard = false;
   bool _showSearch = false;
+  double? _embeddedHeight;
 
   bool get _isEmbedded => widget.layout == NotesEditorLayout.embedded;
 
   void _toggleSearch() {
-    setState(() => _showSearch = !_showSearch);
+    if (_showSearch) {
+      _closeSearch();
+    } else {
+      setState(() => _showSearch = true);
+    }
+  }
+
+  void _closeSearch() {
+    setState(() => _showSearch = false);
+    if (!PlatformBehavior.usesTouchInteractions) {
+      widget.focusNode?.requestFocus();
+    }
   }
 
   @override
@@ -171,6 +192,7 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.focusNode?.addListener(_onFocusChange);
+    widget.controller.addListener(_onContentChange);
   }
 
   @override
@@ -180,12 +202,17 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
       oldWidget.focusNode?.removeListener(_onFocusChange);
       widget.focusNode?.addListener(_onFocusChange);
     }
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onContentChange);
+      widget.controller.addListener(_onContentChange);
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.focusNode?.removeListener(_onFocusChange);
+    widget.controller.removeListener(_onContentChange);
     super.dispose();
   }
 
@@ -223,6 +250,7 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
 
   void _onFocusChange() {
     if (_isEmbedded && (widget.focusNode?.hasFocus ?? false)) {
+      _embeddedHeight = _editorKey.currentContext!.size!.height;
       final viewInsets = WidgetsBinding
           .instance.platformDispatcher.views.first.viewInsets.bottom;
 
@@ -234,6 +262,24 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
         _pendingScrollOnKeyboard = true;
       }
     }
+  }
+
+  void _onContentChange() {
+    if (!_isEmbedded || !(widget.focusNode?.hasFocus ?? false)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _editorKey.currentContext!;
+      final height = ctx.size!.height;
+      final grew = height > _embeddedHeight!;
+      _embeddedHeight = height;
+      if (!grew) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        duration: MotionService().effectiveDuration(const Duration(milliseconds: 200)),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   @override
@@ -252,7 +298,7 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
         Row(
           children: [
             ExcludeSemantics(
-              child: Text('Notes', style: AppStyles.formLabel(context)),
+              child: Text(AppLocalizations.of(context).notesEditorLabel, style: AppStyles.formLabel(context)),
             ),
             const Spacer(),
             if (widget.onOpenInNotebook != null)
@@ -264,7 +310,7 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
                   color: context.colorScheme.primary,
                 ),
                 label: Text(
-                  'Open in Notebook',
+                  AppLocalizations.of(context).notesOpenInNotebookButton,
                   style: AppStyles.smallSecondaryText(context).copyWith(color: context.colorScheme.primary),
                 ),
               ),
@@ -303,7 +349,7 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
                   ),
                   child: HeliumQuillEditor(
                     controller: widget.controller,
-                    semanticsLabel: 'Notes',
+                    semanticsLabel: AppLocalizations.of(context).notesEditorLabel,
                     focusNode: widget.focusNode,
                     config: QuillEditorConfig(
                       padding: const EdgeInsets.all(12.0),
@@ -326,9 +372,9 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
     );
   }
 
-  /// Edge to edge on phones, with the safe-area inset as end padding so text
-  /// scrolls under the home indicator; elsewhere a box that runs to the bottom
-  /// of the window.
+  /// Edge to edge on phones; elsewhere a box that runs to the bottom of the
+  /// window, open over a home indicator. Either way the safe-area inset is end
+  /// padding, so text scrolls under the indicator.
   Widget _buildPage(BuildContext context, bool isCompact) {
     final outline = context.colorScheme.outline.withValues(alpha: 0.2);
     final radius = isCompact
@@ -337,9 +383,7 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
             topLeft: Radius.circular(8),
             topRight: Radius.circular(8),
           );
-    final bottomInset = isCompact
-        ? HeliumFullScreenScrollView.insetOf(context)
-        : 0.0;
+    final bottomInset = HeliumFullScreenScrollView.insetOf(context);
     final canSearch = !Responsive.isPhoneLandscape(context);
     final buttons = isCompact
         ? NotesEditor._pageCompactButtons
@@ -351,6 +395,12 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
           color: context.colorScheme.surface,
           border: isCompact
               ? Border(top: BorderSide(color: outline))
+              : bottomInset > 0
+              ? Border(
+                  top: BorderSide(color: outline),
+                  left: BorderSide(color: outline),
+                  right: BorderSide(color: outline),
+                )
               : Border.all(color: outline),
           borderRadius: isCompact ? null : radius,
         ),
@@ -384,7 +434,7 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
               Expanded(
                 child: HeliumQuillEditor(
                   controller: widget.controller,
-                  semanticsLabel: 'Note',
+                  semanticsLabel: AppLocalizations.of(context).noteSemanticsLabel,
                   focusNode: widget.focusNode,
                   config: QuillEditorConfig(
                     padding: isCompact
@@ -394,8 +444,11 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
                             AppConstants.unboxedContentInset,
                             12 + bottomInset,
                           )
-                        : const EdgeInsets.all(
+                        : EdgeInsets.fromLTRB(
                             AppConstants.containerContentInset,
+                            AppConstants.containerContentInset,
+                            AppConstants.containerContentInset,
+                            AppConstants.containerContentInset + bottomInset,
                           ),
                     autoFocus: false,
                     expands: true,
@@ -419,7 +472,7 @@ class _NotesEditorState extends State<NotesEditor> with WidgetsBindingObserver {
                   padding: EdgeInsets.only(bottom: bottomInset),
                   child: QuillSearchBar(
                     controller: widget.controller,
-                    onClose: () => setState(() => _showSearch = false),
+                    onClose: _closeSearch,
                   ),
                 ),
             ],

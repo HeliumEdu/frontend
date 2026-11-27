@@ -4,6 +4,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:collection/collection.dart';
+import 'package:heliumapp/config/analytics_event.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
+import 'package:heliumapp/core/analytics_service.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/category_state.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/category_bloc.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
@@ -39,11 +43,13 @@ import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_d
 import 'package:heliumapp/presentation/features/resources/bloc/resource_bloc.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_state.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
+import 'package:heliumapp/presentation/ui/components/helium_search_field.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/shadow_container.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/course_group_helpers.dart';
 import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
@@ -70,8 +76,6 @@ class _NotebookProvidedScreen extends StatefulWidget {
 }
 
 class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> {
-  static const _savedNotebookFilterStateKey = 'saved_notebook_filter_state';
-  static const _savedRowsPerPageKey = 'saved_rows_per_page';
 
   @override
   bool get enablePrint => true;
@@ -95,6 +99,8 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
   List<NoteModel> _notes = [];
   String? _searchQuery;
   bool _searchNoteContent = false;
+  bool _searchLogged = false;
+  final Set<String> _loggedFilterKinds = {};
   Timer? _contentSearchTimer;
   String? _loadingContentSearchQuery;
   String? _loadedContentSearchQuery;
@@ -109,13 +115,13 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
   Map<int, CategoryModel> _categoriesById = {};
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
-  int _rowsPerPage = 10;
+  late int _rowsPerPage = Responsive.defaultRowsPerPage(context);
   bool _notesReady = false;
   bool _isRecoveringNewNote = false;
 
   @override
-  void loadScreenData({required bool forceRefresh}) {
-    _fetchNotes();
+  void loadScreenData({required bool forceRefresh, bool keepPlace = false}) {
+    _fetchNotes(background: keepPlace);
     unawaited(_recoverNewNoteDraft(forceRefresh: forceRefresh));
   }
 
@@ -144,10 +150,12 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
     return [
       BlocListener<NoteBloc, NoteState>(
         listener: (context, state) {
-          if (state is NotesError && state.origin == EventOrigin.screen) {
+          if (state is NotesError &&
+              state.origin == EventOrigin.screen &&
+              !state.background) {
             setState(() {
               isLoading = false;
-              screenError = state.message ?? HeliumException.unexpectedError;
+              screenError = state.message ?? HeliumException.unexpectedErrorMessage;
             });
           } else if (state is NotesError &&
               state.origin == EventOrigin.subScreen &&
@@ -155,7 +163,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
             setState(() {
               _loadingContentSearchQuery = null;
             });
-            if (!_contentSearchErrorShown) {
+            if (!state.background && !_contentSearchErrorShown) {
               _contentSearchErrorShown = true;
               showSnackBar(context, state.message!, type: SnackType.error);
             }
@@ -206,7 +214,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
               _notes = _notes.where((n) => n.id != state.noteId).toList();
               _contentSearchMatchIds?.remove(state.noteId);
             });
-            showSnackBar(context, 'Note deleted.');
+            showSnackBar(context, AppLocalizations.of(context).noteDeletedMessage);
           }
         },
       ),
@@ -424,88 +432,26 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
             child: Row(
               children: [
                 Expanded(
-                  child: SizedBox(
-                    height: 40,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: context.colorScheme.surface,
-                        border: Border.all(
-                          color: context.colorScheme.outline.withValues(alpha: 0.2),
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: TextFieldTapRegion(
-                          onTapOutside: Responsive.isMobile(context)
-                              ? (_) => _searchFocusNode.unfocus()
-                              : null,
-                          child: TextField(
-                            focusNode: _searchFocusNode,
-                            controller: _searchController,
-                            style: AppStyles.formText(context),
-                            textAlignVertical: TextAlignVertical.center,
-                            decoration: InputDecoration(
-                              hintText: 'Search ...',
-                              hintStyle: AppStyles.formHint(context),
-                              prefixIcon: _buildSearchPrefixIcon(context),
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              isDense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              suffixIconConstraints: const BoxConstraints(
-                                minWidth: _searchFieldButtonSize,
-                                minHeight: _searchFieldButtonSize,
-                              ),
-                              suffixIcon: ValueListenableBuilder<TextEditingValue>(
-                                valueListenable: _searchController,
-                                builder: (context, value, _) {
-                                  return Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (value.text.isNotEmpty)
-                                        _buildSearchFieldButton(
-                                          context,
-                                          key: const ValueKey('search_clear'),
-                                          icon: Icons.close,
-                                          tooltip: 'Clear',
-                                          borderRadius: const BorderRadius.horizontal(
-                                            left: Radius.circular(8),
-                                          ),
-                                          onPressed: () {
-                                            _searchController.clear();
-                                            _onSearchQueryChanged(null);
-                                          },
-                                        ),
-                                      _buildSearchFieldButton(
-                                        context,
-                                        key: const ValueKey('search_content'),
-                                        icon: Icons.manage_search,
-                                        tooltip: _searchNoteContent
-                                            ? 'Stop searching note content'
-                                            : 'Also search note content',
-                                        borderRadius: const BorderRadius.horizontal(
-                                          right: Radius.circular(8),
-                                        ),
-                                        onPressed: _toggleContentSearch,
-                                        isActive: _searchNoteContent,
-                                      ),
-                                    ],
-                                  );
-                                },
-                              ),
-                            ),
-                            onChanged: (value) {
-                              _onSearchQueryChanged(value.isEmpty ? null : value);
-                            },
-                            onSubmitted: (_) =>
-                                _scheduleContentSearch(immediately: true),
-                          ),
-                        ),
+                  child: TextFieldTapRegion(
+                    onTapOutside: Responsive.isMobile(context)
+                        ? (_) => _searchFocusNode.unfocus()
+                        : null,
+                    child: HeliumSearchField(
+                      controller: _searchController,
+                      focusNode: _searchFocusNode,
+                      onChanged: (value) {
+                        _onSearchQueryChanged(value.isEmpty ? null : value);
+                      },
+                      onSubmitted: (_) =>
+                          _scheduleContentSearch(immediately: true),
+                      prefixIcon: _buildSearchPrefixIcon(context),
+                      trailing: HeliumSearchFieldButton(
+                        icon: Icons.manage_search,
+                        tooltip: _searchNoteContent
+                            ? AppLocalizations.of(context).notebookStopSearchingContentTooltip
+                            : AppLocalizations.of(context).notebookAlsoSearchContentTooltip,
+                        onPressed: _toggleContentSearch,
+                        isSelected: _searchNoteContent,
                       ),
                     ),
                   ),
@@ -519,8 +465,8 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
                         _shownOnCalendar;
                     return IconButton.outlined(
                       onPressed: () => _openFilterMenu(context),
-                      tooltip: 'Filters',
-                      icon: const Icon(Icons.filter_alt),
+                      tooltip: AppLocalizations.of(context).plannerFiltersTitle,
+                      icon: const Icon(Icons.filter_alt_outlined),
                       style: IconButton.styleFrom(
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         backgroundColor: hasFilters
@@ -550,7 +496,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
         if (screenError != null) {
           return ErrorCard(
             message: screenError!,
-            source: 'notes_screen',
+            source: 'notebook_screen',
             onReload: reloadPage,
           );
         }
@@ -569,12 +515,12 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
           notes: filteredNotes,
           isLoading: notesLoading,
           hasAnyNotes: hasAnyNotes,
-          emptyMessage: 'No notes match the applied filters or search',
+          emptyMessage: AppLocalizations.of(context).notebookNoMatchesMessage,
           emptyAction: offerContentSearch
               ? TextButton.icon(
                   onPressed: _toggleContentSearch,
                   icon: const Icon(Icons.manage_search),
-                  label: const Text('Search note content'),
+                  label: Text(AppLocalizations.of(context).notebookSearchContentButton),
                 )
               : null,
           onNoteTap: _openNote,
@@ -635,14 +581,16 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
     _refreshContentSearch();
   }
 
-  void _fetchNotes() {
+  void _fetchNotes({bool background = false}) {
     context.read<NoteBloc>().add(
       FetchNotebookScreenDataEvent(
         origin: EventOrigin.screen,
         shownOnCalendar: _shownOnCalendar,
+        forceRefresh: background,
+        background: background,
       ),
     );
-    _refreshContentSearch(immediately: true);
+    _refreshContentSearch(immediately: true, background: background);
   }
 
   Future<void> _recoverNewNoteDraft({required bool forceRefresh}) async {
@@ -662,7 +610,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
       try {
         await noteRepository.createNote(
           request: NoteRequestModel(
-            title: '[Recovered Draft] ${draft.title}'.trim(),
+            title: LocaleNotifier().localizations.notebookRecoveredDraftNamedTitle(draft.title).trim(),
             content: {'ops': draft.ops},
             homeworkId: draft.homeworkId,
             eventId: draft.eventId,
@@ -676,7 +624,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
         // both and retry once.
         await noteRepository.createNote(
           request: NoteRequestModel(
-            title: '[Recovered Draft]',
+            title: LocaleNotifier().localizations.notebookRecoveredDraftTitle,
             content: {
               'ops': [
                 if (draft.title.isNotEmpty) {'insert': '${draft.title}\n'},
@@ -689,7 +637,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
       NoteDraftStore().clear(NoteDraftStore.newNoteKey);
       if (!mounted) return;
       _fetchNotes();
-      const recoveredMessage = 'Your unsaved note was recovered.';
+      final recoveredMessage = AppLocalizations.of(context).notebookNoteRecoveredMessage;
       showSnackBar(
         context,
         recoveredMessage,
@@ -721,51 +669,9 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
       _contentSearchQuery.length >= _contentSearchMinLength &&
       SearchHelper.hasTerms(_contentSearchQuery);
 
-  static const _searchFieldButtonSize = 40.0;
-
-  /// The clear and content-search buttons sit flush against each other and
-  /// the field's edge, so only their outer corners are rounded. Each keeps
-  /// its own element so removing the clear button never morphs it into its
-  /// neighbour's shape.
-  Widget _buildSearchFieldButton(
-    BuildContext context, {
-    required Key key,
-    required IconData icon,
-    required String tooltip,
-    required BorderRadius borderRadius,
-    required VoidCallback onPressed,
-    bool isActive = false,
-  }) {
-    return IconButton(
-      key: key,
-      onPressed: onPressed,
-      isSelected: isActive,
-      padding: EdgeInsets.zero,
-      visualDensity: VisualDensity.standard,
-      constraints: const BoxConstraints.tightFor(
-        width: _searchFieldButtonSize,
-        height: _searchFieldButtonSize,
-      ),
-      style: IconButton.styleFrom(
-        backgroundColor: isActive ? context.colorScheme.primary : null,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: RoundedRectangleBorder(borderRadius: borderRadius),
-      ),
-      icon: Icon(
-        icon,
-        size: 20,
-        color: isActive
-            ? context.colorScheme.onPrimary
-            : context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedIconAlpha),
-      ),
-      tooltip: tooltip,
-    );
-  }
-
-  Widget _buildSearchPrefixIcon(BuildContext context) {
-    final color = context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedIconAlpha);
+  Widget? _buildSearchPrefixIcon(BuildContext context) {
     if (_loadingContentSearchQuery == null) {
-      return Icon(Icons.search, color: color);
+      return null;
     }
     return SizedBox(
       width: 48,
@@ -774,7 +680,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
         child: LoadingIndicator(
           size: 16,
           strokeWidth: 2,
-          color: color,
+          color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedIconAlpha),
           expanded: false,
         ),
       ),
@@ -782,6 +688,26 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
   }
 
   void _onSearchQueryChanged(String? query) {
+    if (query == null) {
+      _searchLogged = false;
+    } else if (!_searchLogged) {
+      _searchLogged = true;
+      final termWeek = CourseGroupHelpers.currentTermWeek(
+        _courseGroups,
+        userSettings.timeZone,
+      );
+      unawaited(
+        AnalyticsService().logEvent(
+          name: AnalyticsEvent.search,
+          parameters: {
+            'category': AnalyticsCategory.featureInteraction.value,
+            'screen': AppRoute.notebookScreen,
+            'content': _searchNoteContent.toString(),
+            'term_week': ?termWeek,
+          },
+        ),
+      );
+    }
     setState(() {
       _searchQuery = query;
       if (_contentSearchQuery != _loadedContentSearchQuery) {
@@ -789,6 +715,25 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
       }
     });
     _scheduleContentSearch();
+  }
+
+  void _onFilterApplied(String filter) {
+    if (!_loggedFilterKinds.add(filter)) return;
+    final termWeek = CourseGroupHelpers.currentTermWeek(
+      _courseGroups,
+      userSettings.timeZone,
+    );
+    unawaited(
+      AnalyticsService().logEvent(
+        name: AnalyticsEvent.filterApply,
+        parameters: {
+          'category': AnalyticsCategory.featureInteraction.value,
+          'screen': AppRoute.notebookScreen,
+          'filter': filter,
+          'term_week': ?termWeek,
+        },
+      ),
+    );
   }
 
   void _toggleContentSearch() {
@@ -801,12 +746,12 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
     _scheduleContentSearch(immediately: true);
   }
 
-  void _refreshContentSearch({bool immediately = false}) {
+  void _refreshContentSearch({bool immediately = false, bool background = false}) {
     _loadedContentSearchQuery = null;
-    _scheduleContentSearch(immediately: immediately);
+    _scheduleContentSearch(immediately: immediately, background: background);
   }
 
-  void _scheduleContentSearch({bool immediately = false}) {
+  void _scheduleContentSearch({bool immediately = false, bool background = false}) {
     _contentSearchTimer?.cancel();
     if (!_isContentSearchWorthRequesting) {
       _contentSearchErrorShown = false;
@@ -819,13 +764,13 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
       return;
     }
     if (immediately) {
-      _runContentSearch();
+      _runContentSearch(background: background);
       return;
     }
     _contentSearchTimer = Timer(_contentSearchDebounce, _runContentSearch);
   }
 
-  void _runContentSearch() {
+  void _runContentSearch({bool background = false}) {
     if (!mounted) return;
     final query = _contentSearchQuery;
     if (query == _loadingContentSearchQuery || query == _loadedContentSearchQuery) {
@@ -839,6 +784,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
         origin: EventOrigin.subScreen,
         search: query,
         shownOnCalendar: _shownOnCalendar,
+        background: background,
       ),
     );
   }
@@ -922,18 +868,18 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
       'searchNoteContent': _searchNoteContent,
     };
     PrefService().setString(
-      _savedNotebookFilterStateKey,
+      FilterStatePrefKey.notebookFilters.key,
       jsonEncode(filterState),
     );
-    PrefService().setInt(_savedRowsPerPageKey, _rowsPerPage);
+    PrefService().setInt(FilterStatePrefKey.rowsPerPage.key, _rowsPerPage);
   }
 
   void _restoreFilterStateIfEnabled(UserSettingsModel settings) {
     if (!settings.rememberFilterState) return;
 
-    final savedRowsPerPage = PrefService().getInt(_savedRowsPerPageKey);
+    final savedRowsPerPage = PrefService().getInt(FilterStatePrefKey.rowsPerPage.key);
 
-    final savedState = PrefService().getString(_savedNotebookFilterStateKey);
+    final savedState = PrefService().getString(FilterStatePrefKey.notebookFilters.key);
     List<dynamic>? savedEntityTypes;
     List<dynamic>? savedCourseIds;
     bool? savedExcludeHiddenGroups;
@@ -993,7 +939,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
       final filterOptions = [
         (
           value: 'standalone',
-          label: 'Standalone',
+          label: AppLocalizations.of(context).noteStandaloneLabel,
           iconWidget: Icon(
             Icons.link_off,
             size: 18,
@@ -1002,17 +948,17 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
         ),
         (
           value: 'homework',
-          label: 'Assignments',
+          label: AppLocalizations.of(context).plannerFilterTypeAssignments,
           iconWidget: PlannerTypeColors.rainbowIcon(AppConstants.assignmentIcon),
         ),
         (
           value: 'course',
-          label: 'Classes',
+          label: AppLocalizations.of(context).notebookFilterTypeClasses,
           iconWidget: PlannerTypeColors.rainbowIcon(Icons.school_outlined),
         ),
         (
           value: 'event',
-          label: 'Events',
+          label: AppLocalizations.of(context).plannerFilterTypeEvents,
           iconWidget: Icon(
             AppConstants.eventIcon,
             size: 18,
@@ -1021,7 +967,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
         ),
         (
           value: 'resource',
-          label: 'Resources',
+          label: AppLocalizations.of(context).notebookFilterTypeResources,
           iconWidget: Icon(
             Icons.book_outlined,
             size: 18,
@@ -1037,9 +983,10 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
           children: [
             Row(
               children: [
-                const Expanded(child: HeliumMenuTitle(title: 'Filters')),
+                Expanded(child: HeliumMenuTitle(title: AppLocalizations.of(context).plannerFiltersTitle)),
                 TextButton(
                   onPressed: () {
+                    _onFilterApplied('clear');
                     final wasExcluding = _shownOnCalendar;
                     _filterEntityTypes.clear();
                     _filterCourseIds.clear();
@@ -1055,11 +1002,11 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
                       }
                     });
                   },
-                  child: const Text('Clear All'),
+                  child: Text(AppLocalizations.of(context).plannerFiltersClearAllButton),
                 ),
               ],
             ),
-            const HeliumMenuSectionHeader(title: 'TYPES'),
+            HeliumMenuSectionHeader(title: AppLocalizations.of(context).plannerFiltersTypesSection),
             ...filterOptions.map((option) {
               final isChecked = _filterEntityTypes.contains(option.value);
               return HeliumCheckboxListTile(
@@ -1079,6 +1026,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
                 ),
                 value: isChecked,
                 onChanged: (value) {
+                  _onFilterApplied('type');
                   if (value == true) {
                     _filterEntityTypes.add(option.value);
                   } else {
@@ -1098,7 +1046,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
               );
             }),
             if (_areCourseNotesVisible() && displayCourses.length > 1) ...[
-              const HeliumMenuSectionHeader(title: 'CLASSES'),
+              HeliumMenuSectionHeader(title: AppLocalizations.of(context).plannerFiltersClassesSection),
               for (int i = 0; i < displayCourses.length; i++) ...[
                 if (i > 0 &&
                     displayCourses[i].courseGroup !=
@@ -1123,7 +1071,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Hide notes linked to hidden groups',
+                      AppLocalizations.of(context).notebookHideHiddenGroupsLabel,
                       style: AppStyles.formText(context),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -1133,6 +1081,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
               ),
               value: _shownOnCalendar,
               onChanged: (value) {
+                _onFilterApplied('hidden_groups');
                 _shownOnCalendar = value ?? false;
                 _saveFilterStateIfEnabled();
                 setMenuState(() {});
@@ -1188,6 +1137,7 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
       ),
       value: _filterCourseIds.contains(course.id),
       onChanged: (value) {
+        _onFilterApplied('class');
         if (value == true) {
           _filterCourseIds.add(course.id);
         } else {

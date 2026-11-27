@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/data/models/id_or_entity.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
+import 'package:heliumapp/data/models/planner/course_schedule_event_model.dart';
 import 'package:heliumapp/data/models/planner/course_schedule_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
@@ -13,6 +13,7 @@ import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/standalone.dart' as tz;
 
 import '../helpers/planner_helper.dart';
+import '../mocks/mock_models.dart';
 
 void main() {
   tz_data.initializeTimeZones();
@@ -198,15 +199,13 @@ void main() {
         expect(PlannerHelper.mapApiViewToHeliumView(5), PlannerView.threeDay);
       });
 
-      test('throws HeliumException for invalid view', () {
+      test('falls back to month for a view this app does not know', () {
         expect(
-          () => PlannerHelper.mapApiViewToHeliumView(6),
-          throwsA(isA<HeliumException>()),
+          PlannerHelper.mapApiViewToHeliumView(6),
+          PlannerView.month,
+          reason: 'a newer app may save a view this build does not have',
         );
-        expect(
-          () => PlannerHelper.mapApiViewToHeliumView(-1),
-          throwsA(isA<HeliumException>()),
-        );
+        expect(PlannerHelper.mapApiViewToHeliumView(-1), PlannerView.month);
       });
     });
 
@@ -400,6 +399,60 @@ void main() {
         expect(PlannerHelper.shouldShowCheckbox(homeworkItem, 1000), isTrue);
       });
     });
+
+    group('isRepeatingItem', () {
+      test('is true for an assignment or event with a repeat', () {
+        // GIVEN
+        const rule = 'FREQ=WEEKLY;BYDAY=TH;COUNT=4';
+
+        // WHEN
+        final homeworkRepeats = PlannerHelper.isRepeatingItem(
+          MockModels.createHomework(recurrenceRule: rule),
+        );
+        final eventRepeats = PlannerHelper.isRepeatingItem(
+          MockModels.createEvent(recurrenceRule: rule),
+        );
+
+        // THEN
+        expect(homeworkRepeats, isTrue);
+        expect(eventRepeats, isTrue);
+      });
+
+      test('is false without a repeat', () {
+        // WHEN
+        final repeats = PlannerHelper.isRepeatingItem(MockModels.createHomework());
+
+        // THEN
+        expect(repeats, isFalse);
+      });
+
+      test('is false for a class meeting, whose rule is its schedule', () {
+        // GIVEN
+        final meeting = CourseScheduleEventModel(
+          id: 1,
+          title: 'Class',
+          allDay: false,
+          showEndTime: true,
+          start: DateTime.parse('2026-11-16T15:00:00Z'),
+          end: DateTime.parse('2026-11-16T16:00:00Z'),
+          priority: 50,
+          url: null,
+          comments: '',
+          attachments: [],
+          reminders: [],
+          ownerId: '1',
+          color: const Color(0xFFFF5722),
+          recurrenceRule: 'FREQ=WEEKLY;BYDAY=MO',
+          exceptionDates: const [],
+        );
+
+        // WHEN
+        final repeats = PlannerHelper.isRepeatingItem(meeting);
+
+        // THEN
+        expect(repeats, isFalse);
+      });
+    });
   });
 
   group('selectionWithCurrentHour', () {
@@ -525,6 +578,74 @@ void main() {
     });
   });
 
+  group('agendaDaysOf', () {
+    test('lists only days with items, in date order, with their items as given', () {
+      // GIVEN
+      final lateMeeting = MockModels.createEvent(
+        id: 1,
+        start: DateTime.utc(2026, 11, 20, 20),
+        end: DateTime.utc(2026, 11, 20, 21),
+      );
+      final earlyMeeting = MockModels.createEvent(
+        id: 2,
+        start: DateTime.utc(2026, 11, 20, 14),
+        end: DateTime.utc(2026, 11, 20, 15),
+      );
+      final firstOfMonth = MockModels.createEvent(
+        id: 3,
+        start: DateTime.utc(2026, 11, 1, 14),
+        end: DateTime.utc(2026, 11, 1, 15),
+      );
+      final byDay = {
+        DateTime(2026, 11, 20): [lateMeeting, earlyMeeting],
+        DateTime(2026, 11, 1): [firstOfMonth],
+      };
+
+      // WHEN
+      final days = PlannerHelper.agendaDaysOf(
+        DateTime(2026, 11, 1),
+        DateTime(2026, 11, 30),
+        (day) => byDay[day] ?? [],
+      );
+
+      // THEN
+      expect(days.map((d) => d.date), [DateTime(2026, 11, 1), DateTime(2026, 11, 20)]);
+      expect(days.last.items, [lateMeeting, earlyMeeting],
+          reason: "the data source's day order is kept");
+    });
+
+    test('asks for every day of the range, through its last day, across a month boundary', () {
+      // GIVEN
+      final asked = <DateTime>[];
+
+      // WHEN
+      PlannerHelper.agendaDaysOf(DateTime(2026, 11, 29), DateTime(2026, 12, 5), (day) {
+        asked.add(day);
+        return [];
+      });
+
+      // THEN
+      expect(asked, [
+        for (var day = 29; day <= 35; day++) DateTime(2026, 11, day),
+      ]);
+    });
+
+    test('keeps each day whole across a daylight saving change', () {
+      // GIVEN
+      final asked = <DateTime>[];
+
+      // WHEN
+      PlannerHelper.agendaDaysOf(DateTime(2026, 10, 25), DateTime(2026, 10, 26), (day) {
+        asked.add(day);
+        return [];
+      });
+
+      // THEN
+      expect(asked, [DateTime(2026, 10, 25), DateTime(2026, 10, 26)],
+          reason: 'under TZ=Europe/Amsterdam, which falls back that night, a Duration step would land on 11 PM');
+    });
+  });
+
   group('firstIndexDueOnOrAfter', () {
     final amsterdam = tz.getLocation('Europe/Amsterdam');
     final nowInAmsterdam = tz.TZDateTime(amsterdam, 2025, 9, 4, 10, 0);
@@ -595,6 +716,30 @@ void main() {
       expect(PlannerHelper.firstIndexDueOnOrAfter(sorted, now, losAngeles), 1);
     });
   });
+
+  group('isShowingDay', () {
+    test('a week that held yesterday is showing it', () {
+      // GIVEN
+      final week = [for (var d = 15; d <= 21; d++) DateTime(2026, 11, d)];
+
+      // WHEN
+      final showing = PlannerHelper.isShowingDay(week, DateTime(2026, 11, 21));
+
+      // THEN
+      expect(showing, isTrue);
+    });
+
+    test('a week navigated away from yesterday is not showing it', () {
+      // GIVEN
+      final nextWeek = [for (var d = 22; d <= 28; d++) DateTime(2026, 11, d)];
+
+      // WHEN
+      final showing = PlannerHelper.isShowingDay(nextWeek, DateTime(2026, 11, 21));
+
+      // THEN
+      expect(showing, isFalse, reason: 'The student moved on, so midnight leaves the view alone');
+    });
+  });
 }
 
 EventModel _createEventModel({bool allDay = false}) {
@@ -606,11 +751,9 @@ EventModel _createEventModel({bool allDay = false}) {
     start: DateTime.parse('2025-01-15T10:00:00Z'),
     end: DateTime.parse('2025-01-15T11:00:00Z'),
     priority: 50,
-    url: null,
     attachments: [],
     reminders: [],
     notes: [],
-    color: const Color(0xFF4CAF50),
   );
 }
 

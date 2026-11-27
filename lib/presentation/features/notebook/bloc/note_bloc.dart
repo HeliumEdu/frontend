@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:bloc/bloc.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
 import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/data/models/id_or_entity.dart';
 import 'package:heliumapp/data/models/planner/category_model.dart';
@@ -71,11 +72,12 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
     SearchNoteContentEvent event,
     Emitter<NoteState> emit,
   ) async {
-    emit(NotesLoading(origin: event.origin));
+    if (!event.background) emit(NotesLoading(origin: event.origin));
     try {
       final notes = await noteRepository.getNotes(
         search: event.search,
         shownOnCalendar: event.shownOnCalendar,
+        forceRefresh: event.background,
       );
       emit(
         NoteContentSearched(
@@ -85,11 +87,16 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
         ),
       );
     } on HeliumException catch (e) {
-      emit(NotesError(origin: event.origin, message: e.message));
+      emit(NotesError(
+        origin: event.origin,
+        message: e.message,
+        background: event.background,
+      ));
     } catch (e) {
       emit(NotesError(
         origin: event.origin,
-        message: HeliumException.unexpectedError,
+        message: HeliumException.unexpectedErrorMessage,
+        background: event.background,
       ));
     }
   }
@@ -98,7 +105,7 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
     FetchNotebookScreenDataEvent event,
     Emitter<NoteState> emit,
   ) async {
-    emit(NotesLoading(origin: event.origin));
+    if (!event.background) emit(NotesLoading(origin: event.origin));
     try {
       final shownOnCalendar = event.shownOnCalendar ? true : null;
       final results = await Future.wait([
@@ -134,12 +141,17 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
         ),
       );
     } on HeliumException catch (e) {
-      emit(NotesError(origin: event.origin, message: e.message));
+      emit(NotesError(
+        origin: event.origin,
+        message: e.message,
+        background: event.background,
+      ));
     } catch (e) {
       emit(
         NotesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
+          background: event.background,
         ),
       );
     }
@@ -230,7 +242,7 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
     } on HeliumException catch (e) {
       emit(_screenDataFailed(event, e.message));
     } catch (e) {
-      emit(_screenDataFailed(event, HeliumException.unexpectedError));
+      emit(_screenDataFailed(event, HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -312,7 +324,7 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
     } catch (e) {
       emit(LinkableEntitiesFailed(
         origin: event.origin,
-        message: 'Failed to load items.',
+        message: LocaleNotifier().localizations.noteLinkableItemsFailedMessage,
       ));
     }
   }
@@ -334,7 +346,7 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
     } catch (e) {
       emit(NotesError(
         origin: event.origin,
-        message: HeliumException.unexpectedError,
+        message: HeliumException.unexpectedErrorMessage,
       ));
     }
   }
@@ -377,7 +389,7 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
     } catch (e) {
       emit(NotesError(
         origin: event.origin,
-        message: HeliumException.unexpectedError,
+        message: HeliumException.unexpectedErrorMessage,
       ));
     }
   }
@@ -412,7 +424,7 @@ class NoteBloc extends Bloc<NoteEvent, NoteState> {
     } catch (e) {
       emit(NotesError(
         origin: event.origin,
-        message: HeliumException.unexpectedError,
+        message: HeliumException.unexpectedErrorMessage,
       ));
     } finally {
       _deletingNoteIds.remove(event.noteId);

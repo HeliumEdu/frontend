@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/core/contrast_service.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 
 final rootScaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -56,6 +58,8 @@ class SnackBarHelper {
   }
 
   /// [seconds] is a floor, not a replacement — it can only lengthen the wait.
+  /// [copyable] is false for a snack bar confirming a copy, so tapping it
+  /// can't replace what was just copied.
   static void show(
     BuildContext context,
     String message, {
@@ -64,6 +68,7 @@ class SnackBarHelper {
     bool clearSnackBar = true,
     SnackBarAction? action,
     bool useRootMessenger = false,
+    bool copyable = true,
   }) {
     final messenger = _resolveMessenger(
       context,
@@ -82,10 +87,17 @@ class SnackBarHelper {
 
     final controller = messenger.showSnackBar(
       SnackBar(
-        content: _CopyableSnackBarContent(
-          message: message,
-          foregroundColor: type.foregroundColor(context),
-        ),
+        content: copyable
+            ? _CopyableSnackBarContent(
+                message: message,
+                foregroundColor: type.foregroundColor(context),
+              )
+            : Text(
+                message,
+                style: AppStyles.standardBodyText(
+                  context,
+                ).copyWith(color: type.foregroundColor(context)),
+              ),
         backgroundColor: type.backgroundColor(context),
         duration: Duration(seconds: effectiveSeconds),
         behavior: SnackBarBehavior.floating,
@@ -193,10 +205,10 @@ class _CopyableSnackBarContentState extends State<_CopyableSnackBarContent> {
                     Padding(
                       padding: const EdgeInsets.only(left: 12),
                       child: Icon(
-                        Icons.assignment_turned_in,
+                        Icons.assignment_turned_in_outlined,
                         size: 18,
                         color: widget.foregroundColor,
-                        semanticLabel: 'Copied to clipboard',
+                        semanticLabel: AppLocalizations.of(context).snackBarCopiedLabel,
                       ),
                     ),
                 ],
@@ -205,7 +217,9 @@ class _CopyableSnackBarContentState extends State<_CopyableSnackBarContent> {
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
-                    'Tap to copy',
+                    PlatformBehavior.usesTouchInteractions
+                        ? AppLocalizations.of(context).snackBarTapToCopyHint
+                        : AppLocalizations.of(context).snackBarClickToCopyHint,
                     style: style.copyWith(
                       fontSize: (style.fontSize ?? 14) - 2,
                       fontWeight: FontWeight.w600,

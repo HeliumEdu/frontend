@@ -1,10 +1,12 @@
 import 'package:dio/dio.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/data/models/planner/course_schedule_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_schedule_request_model.dart';
 import 'package:heliumapp/data/sources/base_data_source.dart';
+import 'package:heliumapp/utils/course_exception_helpers.dart';
 import 'package:logging/logging.dart';
 
 final _log = Logger('data.sources');
@@ -39,6 +41,13 @@ abstract class CourseScheduleRemoteDataSource extends BaseDataSource {
     CourseScheduleRequestModel request, {
     String? version,
   });
+
+  Future<CourseScheduleModel> updateCourseScheduleExceptions(
+    int groupId,
+    int courseId,
+    int scheduleId,
+    List<DateTime> exceptions,
+  );
 
   Future<List<CourseScheduleModel>> getCourseSchedulesForCourse(
     int groupId,
@@ -79,10 +88,7 @@ class CourseScheduleRemoteDataSourceImpl
         _log.info('... fetched CourseSchedules count: $count');
         return count > 0;
       } else {
-        throw unexpectedStatus(
-          response,
-          'Failed to fetch CourseSchedules count.',
-        );
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -119,12 +125,12 @@ class CourseScheduleRemoteDataSourceImpl
           return schedules;
         } else {
           throw ServerException(
-            message: 'Invalid response format.',
+            message: HeliumException.unexpectedErrorMessage,
             code: '200',
           );
         }
       } else {
-        throw unexpectedStatus(response, 'Failed to fetch schedules.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -132,7 +138,7 @@ class CourseScheduleRemoteDataSourceImpl
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError, cause: e);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage, cause: e);
     }
   }
 
@@ -151,7 +157,7 @@ class CourseScheduleRemoteDataSourceImpl
       );
 
       if (schedulesResponse.data.length == 0) {
-        throw NotFoundException(message: 'No Schedule found for Class.');
+        throw NotFoundException(message: LocaleNotifier().localizations.courseScheduleNotFoundMessage);
       }
 
       final scheduleId = schedulesResponse.data[0]['id'];
@@ -170,7 +176,7 @@ class CourseScheduleRemoteDataSourceImpl
         );
         return CourseScheduleModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to fetch schedule details.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -178,7 +184,7 @@ class CourseScheduleRemoteDataSourceImpl
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError, cause: e);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage, cause: e);
     }
   }
 
@@ -203,7 +209,7 @@ class CourseScheduleRemoteDataSourceImpl
         await dioClient.cacheService.invalidateAll();
         return schedule;
       } else {
-        throw unexpectedStatus(response, 'Failed to create class schedule.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -211,7 +217,7 @@ class CourseScheduleRemoteDataSourceImpl
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError, cause: e);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage, cause: e);
     }
   }
 
@@ -241,7 +247,7 @@ class CourseScheduleRemoteDataSourceImpl
         await dioClient.cacheService.invalidateAll();
         return CourseScheduleModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to update class schedule.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -249,7 +255,43 @@ class CourseScheduleRemoteDataSourceImpl
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError, cause: e);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage, cause: e);
+    }
+  }
+
+  @override
+  Future<CourseScheduleModel> updateCourseScheduleExceptions(
+    int groupId,
+    int courseId,
+    int scheduleId,
+    List<DateTime> exceptions,
+  ) async {
+    try {
+      _log.info('Updating exceptions for CourseSchedule $scheduleId in Course $courseId ...');
+
+      final response = await dioClient.dio.patch(
+        ApiUrl.plannerCourseGroupsCoursesSchedulesDetailsUrl(
+          groupId,
+          courseId,
+          scheduleId,
+        ),
+        data: {'exceptions': CourseExceptionHelpers.formatExceptionsCsv(exceptions)},
+      );
+
+      if (response.statusCode == 200) {
+        _log.info('... exceptions for CourseSchedule $scheduleId updated');
+        await dioClient.cacheService.invalidateAll();
+        return CourseScheduleModel.fromJson(response.data);
+      } else {
+        throw unexpectedStatus(response);
+      }
+    } on DioException catch (e, s) {
+      throw handleDioError(e, s);
+    } on HeliumException {
+      rethrow;
+    } catch (e, s) {
+      _log.severe('An unexpected error occurred', e, s);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage, cause: e);
     }
   }
 
@@ -278,7 +320,7 @@ class CourseScheduleRemoteDataSourceImpl
         );
         return schedules;
       } else {
-        throw unexpectedStatus(response, 'Failed to fetch schedules.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -286,7 +328,7 @@ class CourseScheduleRemoteDataSourceImpl
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError, cause: e);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage, cause: e);
     }
   }
 
@@ -311,7 +353,7 @@ class CourseScheduleRemoteDataSourceImpl
         _log.info('... CourseSchedule $scheduleId deleted');
         await dioClient.cacheService.invalidateAll();
       } else {
-        throw unexpectedStatus(response, 'Failed to delete class schedule.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -319,7 +361,7 @@ class CourseScheduleRemoteDataSourceImpl
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError, cause: e);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage, cause: e);
     }
   }
 }

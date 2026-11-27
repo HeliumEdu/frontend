@@ -10,9 +10,11 @@ import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/resource_group_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
 import 'package:heliumapp/data/models/planner/request/resource_request_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/linked_note_form_fields.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/core/linked_note_form.dart';
+import 'package:heliumapp/presentation/ui/components/label_delete_action.dart';
 import 'package:heliumapp/presentation/ui/feedback/conflict_dialog.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
 import 'package:heliumapp/presentation/features/resources/bloc/resource_bloc.dart';
@@ -23,6 +25,7 @@ import 'package:heliumapp/presentation/features/resources/controllers/resource_f
 import 'package:heliumapp/presentation/ui/components/select_field.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
+import 'package:heliumapp/utils/resource_constants.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/drop_down.dart';
@@ -31,7 +34,6 @@ import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.d
 import 'package:heliumapp/presentation/ui/components/notes_editor.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
-import 'package:heliumapp/presentation/features/resources/constants/resource_constants.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/quill_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
@@ -115,7 +117,7 @@ class ResourceDetailsState extends State<ResourceDetails>
       setState(() => _resource = entity);
 
   @override
-  String get itemNoun => 'resource';
+  String get conflictItem => 'resource';
 
   @override
   ({int? homeworkId, int? eventId, int? resourceId, int? courseId}) get linkedItem => (
@@ -144,7 +146,7 @@ class ResourceDetailsState extends State<ResourceDetails>
               resourceGroupId: widget.resourceGroupId,
               resourceId: widget.resourceId,
             )) {
-          _populateInitialStateData(state);
+          _populateScreenData(state);
         } else if (state is ResourceScreenDataFailed &&
             isLoading &&
             state.matches(
@@ -152,7 +154,7 @@ class ResourceDetailsState extends State<ResourceDetails>
               resourceId: widget.resourceId,
             )) {
           setState(() {
-            _error = state.message ?? HeliumException.unexpectedError;
+            _error = state.message ?? HeliumException.unexpectedErrorMessage;
             isLoading = false;
           });
         }
@@ -179,14 +181,14 @@ class ResourceDetailsState extends State<ResourceDetails>
       children: [
         Expanded(
           child: HeliumFullScreenScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            keyboardDismissBehavior: PlatformBehavior.keyboardDismissBehavior,
             child: Form(
               key: formController.formKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   LabelAndTextFormField(
-                    label: 'Title',
+                    label: AppLocalizations.of(context).resourceTitleLabel,
                     autofocus: PlatformBehavior.autofocusesOnOpen,
                     focusNode: _titleFocusNode,
                     controller: formController.titleController,
@@ -197,7 +199,7 @@ class ResourceDetailsState extends State<ResourceDetails>
                   ),
                   const SizedBox(height: 14),
                   DropDown<ResourceGroupModel>(
-                    label: 'Group',
+                    label: AppLocalizations.of(context).resourceGroupLabel,
                     initialValue: _groupItems.firstWhereOrNull(
                       (item) => item.id == formController.selectedResourceGroupId,
                     ),
@@ -211,10 +213,10 @@ class ResourceDetailsState extends State<ResourceDetails>
                             });
                           },
                     validator: (value) =>
-                        value == null ? 'This field is required' : null,
+                        value == null ? AppLocalizations.of(context).formRequiredFieldError : null,
                   ),
                   const SizedBox(height: 14),
-                  Text('Classes', style: AppStyles.formLabel(context)),
+                  Text(AppLocalizations.of(context).resourceClassesLabel, style: AppStyles.formLabel(context)),
                   const SizedBox(height: 9),
                   SelectField<CourseModel>(
                     items: _courses,
@@ -226,16 +228,19 @@ class ResourceDetailsState extends State<ResourceDetails>
                       });
                     },
                     enabled: _courses.isNotEmpty,
-                    buttonLabel: 'Select classes',
+                    buttonLabel: AppLocalizations.of(context).resourceSelectClassesButton,
                     labelBuilder: (course, onDelete) => CourseTitleLabel(
                       title: course.title,
                       color: course.color,
-                      onDelete: onDelete,
+                      deleteAction: LabelDeleteAction(
+                        onPressed: onDelete,
+                        label: AppLocalizations.of(context).commonRemoveLabel,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 14),
                   DropDown(
-                    label: 'Status',
+                    label: AppLocalizations.of(context).resourceStatusLabel,
                     initialValue: ResourceConstants.statusItems.firstWhere(
                       (mc) => mc.id == formController.selectedStatus,
                     ),
@@ -249,7 +254,7 @@ class ResourceDetailsState extends State<ResourceDetails>
                   ),
                   const SizedBox(height: 14),
                   DropDown(
-                    label: 'Condition',
+                    label: AppLocalizations.of(context).resourceConditionLabel,
                     initialValue: ResourceConstants.conditionItems.firstWhere(
                       (mc) => mc.id == formController.selectedCondition,
                     ),
@@ -263,7 +268,7 @@ class ResourceDetailsState extends State<ResourceDetails>
                   ),
                   const SizedBox(height: 14),
                   LabelAndTextFormField(
-                    label: 'Website',
+                    label: AppLocalizations.of(context).resourceWebsiteLabel,
                     controller: formController.urlController,
                     validator: BasicFormController.validateUrl,
                     fieldKey: formController.getFieldKey('url'),
@@ -276,13 +281,13 @@ class ResourceDetailsState extends State<ResourceDetails>
                         );
                       },
                       icon: Icons.launch_outlined,
-                      tooltip: "Launch resource's website",
+                      label: AppLocalizations.of(context).resourcesMenuLaunchWebsiteLabel,
                       color: context.semanticColors.success,
                     ),
                   ),
                   const SizedBox(height: 14),
                   LabelAndTextFormField(
-                    label: 'Price',
+                    label: AppLocalizations.of(context).resourcePriceLabel,
                     controller: formController.priceController,
                     onChanged: (_) => formController.markChanged(),
                   ),
@@ -315,7 +320,7 @@ class ResourceDetailsState extends State<ResourceDetails>
       parentContext: context,
       item: _resource!,
       label: _resource!.title,
-      additionalWarning: 'Its attachments and note will also be deleted.',
+      additionalWarning: AppLocalizations.of(context).resourceDeleteWarning,
       onDelete: (resource) {
         widget.onActionStarted?.call();
         context.read<ResourceBloc>().add(
@@ -382,13 +387,13 @@ class ResourceDetailsState extends State<ResourceDetails>
     } else {
       SnackBarHelper.show(
         context,
-        'Fix the highlighted fields, then try again.',
+        AppLocalizations.of(context).plannerItemFixFieldsMessage,
         type: SnackType.error,
       );
     }
   }
 
-  void _populateInitialStateData(ResourceScreenDataFetched state) {
+  void _populateScreenData(ResourceScreenDataFetched state) {
     _courses = state.courses;
     Sort.byTitle(_courses);
 

@@ -23,12 +23,14 @@ final _log = Logger('api_helper');
 /// cached refresh token for a new access token (and falls back to a fresh
 /// username/password login if the refresh itself fails). Tests should
 /// therefore never have to call [invalidateAccessToken] just because time
-/// has passed.
+/// has passed. The tokens are shared by every suite's helper, so a full run
+/// signs in once rather than once per suite, staying under the platform's
+/// per-account sign-in limit.
 class ApiHelper {
   final TestConfig _config = TestConfig();
 
-  String? _cachedAccessToken;
-  String? _cachedRefreshToken;
+  static String? _cachedAccessToken;
+  static String? _cachedRefreshToken;
 
   /// Cleans up the test user if they exist from a previous run.
   ///
@@ -387,7 +389,7 @@ class ApiHelper {
 
   /// Fetches all course schedules for the test user.
   ///
-  /// Note: the new frontend uses these only as recurrence definitions and
+  /// Note: the app uses these only as recurrence definitions and
   /// expands occurrences client-side via SfCalendar. The flat
   /// `/planner/courseschedules/` endpoint is deprecated on the platform but
   /// still serves the snapshot we need for deterministic test counts.
@@ -425,7 +427,7 @@ class ApiHelper {
     final apiHost = _config.projectApiHost;
     final response = await _authedRequest(
       (token) => http.post(
-        Uri.parse('$apiHost${ApiUrl.feedExternalCalendarsListUrl}'),
+        Uri.parse('$apiHost${ApiUrl.externalCalendarsListUrl}'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
@@ -453,7 +455,7 @@ class ApiHelper {
     final apiHost = _config.projectApiHost;
     final response = await _authedRequest(
       (token) => http.delete(
-        Uri.parse('$apiHost${ApiUrl.feedExternalCalendarDetailUrl(id)}'),
+        Uri.parse('$apiHost${ApiUrl.externalCalendarDetailUrl(id)}'),
         headers: {'Authorization': 'Bearer $token'},
       ),
     );

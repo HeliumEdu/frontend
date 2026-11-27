@@ -18,10 +18,13 @@ class UpdateSettingsRequestModel {
   final bool? collapseBusyDays;
   final int? atRiskThreshold;
   final int? onTrackTolerance;
+  final String? priorCredits;
+  final String? priorGpa;
   final bool? showWeekNumbers;
   final int? dateFormat;
   final int? timeFormat;
   final int? numberFormat;
+  final String? language;
 
   UpdateSettingsRequestModel({
     this.timeZone,
@@ -43,10 +46,13 @@ class UpdateSettingsRequestModel {
     this.collapseBusyDays,
     this.atRiskThreshold,
     this.onTrackTolerance,
+    this.priorCredits,
+    this.priorGpa,
     this.showWeekNumbers,
     this.dateFormat,
     this.timeFormat,
     this.numberFormat,
+    this.language,
   });
 
   Map<String, dynamic> toJson() {
@@ -109,6 +115,12 @@ class UpdateSettingsRequestModel {
     if (onTrackTolerance != null) {
       json['on_track_tolerance'] = onTrackTolerance;
     }
+    if (priorCredits != null) {
+      json['prior_credits'] = priorCredits;
+    }
+    if (priorGpa != null) {
+      json['prior_gpa'] = priorGpa;
+    }
     if (showWeekNumbers != null) {
       json['show_week_numbers'] = showWeekNumbers;
     }
@@ -120,6 +132,9 @@ class UpdateSettingsRequestModel {
     }
     if (numberFormat != null) {
       json['number_format'] = numberFormat;
+    }
+    if (language != null) {
+      json['language'] = language;
     }
 
     return json;

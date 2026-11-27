@@ -5,6 +5,8 @@ import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/dirty_dialog_registry.dart';
+import 'package:heliumapp/core/feedback_service.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_event.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_state.dart';
@@ -23,6 +25,7 @@ import 'package:heliumapp/presentation/ui/feedback/discard_changes_scope.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/features/notebook/views/note_add_screen.dart';
 import 'package:heliumapp/utils/attachment_helpers.dart';
+import 'package:heliumapp/utils/planner_helper.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:logging/logging.dart';
@@ -46,6 +49,7 @@ Future<void> showPlannerItemAdd(
   int? eventId,
   int? homeworkId,
   DateTime? initialDate,
+  DateTime? occurrenceStart,
   bool isFromMonthView = false,
   required bool isEdit,
   required bool isNew,
@@ -72,6 +76,7 @@ Future<void> showPlannerItemAdd(
     extra: PlannerItemDialogExtra(
       initialDate: initialDate,
       isFromMonthView: isFromMonthView,
+      occurrenceStart: occurrenceStart,
     ),
   );
 }
@@ -122,16 +127,22 @@ class PlannerItemAddScreen extends MultiStepContainer {
   final DateTime? initialDate;
   final bool isFromMonthView;
 
+  final DateTime? occurrenceStart;
+
+  final bool openedFromReminder;
+
   PlannerItemAddScreen({
     super.key,
     required super.shellPath,
     required this.isHomework,
     required super.isNew,
     required this.initialFullPath,
+    this.openedFromReminder = false,
     this.entityId,
     this.initialStepName = 'details',
     this.initialDate,
     this.isFromMonthView = false,
+    this.occurrenceStart,
   }) : super(
           isEdit: !isNew,
           initialStep: _resolveStepIndex(initialStepName),
@@ -150,6 +161,7 @@ class _PlannerItemAddScreenState
     extends MultiStepContainerState<PlannerItemAddScreen> {
   final _detailsKey = GlobalKey<PlannerItemDetailsState>();
   bool _dataLoaded = false;
+  bool _deleted = false;
   final _attachmentsKey = GlobalKey<BaseAttachmentsState>();
 
   int? _currentEntityId;
@@ -157,6 +169,7 @@ class _PlannerItemAddScreenState
   int? _targetStep;
   String? _registeredPrefix;
   HomeworkModel? _savedHomework;
+  bool _itemRepeats = false;
 
   @override
   void initState() {
@@ -190,21 +203,28 @@ class _PlannerItemAddScreenState
     super.dispose();
   }
 
-  /// Registers (or re-registers, after a new-item save mints a real ID or
-  /// the create-flow toggle swaps the entity type) this dialog with the
-  /// dirty-dialog guard so URL-driven dismissals can't silently lose
-  /// unsaved changes.
-  void _registerDirtyGuard() {
+  @override
+  void closeWithoutPrompt() {
+    super.closeWithoutPrompt();
+    if (widget.openedFromReminder && _dataLoaded && !_deleted && !isReopening) {
+      FeedbackService().scheduleReviewRequestAfterReminderClose();
+    }
+  }
+
+  /// Registers this dialog with the dirty-dialog guard so URL-driven
+  /// dismissals can't silently lose unsaved changes. [fullPath] is the URL
+  /// the dialog is moving to when it re-registers under a new entity path.
+  void _registerDirtyGuard({String? fullPath}) {
     final entityPath = _activeEntityPath;
     final prefix =
         '${widget.shellPath}/$entityPath/${_currentEntityId?.toString() ?? 'new'}';
     final routerPath =
         router.routerDelegate.currentConfiguration.uri.path;
     // Prefer the routerDelegate's settled path if it already matches our
-    // dialog (e.g. after a new-item save); otherwise fall back to the URL
-    // the pageBuilder matched on, which is authoritative for the active
-    // route even when the routerDelegate hasn't caught up yet.
-    final fullPath = DirtyDialogRegistry.isWithin(routerPath, prefix)
+    // dialog; otherwise fall back to the URL the pageBuilder matched on,
+    // which is authoritative for the active route even when the
+    // routerDelegate hasn't caught up yet.
+    fullPath ??= DirtyDialogRegistry.isWithin(routerPath, prefix)
         ? routerPath
         : widget.initialFullPath;
     DirtyDialogRegistry.register(
@@ -226,9 +246,17 @@ class _PlannerItemAddScreenState
 
   void _syncFromUrl() {
     if (!mounted) return;
-    final path = router.routerDelegate.currentConfiguration.uri.path;
+    final location = router.routerDelegate.currentConfiguration.uri;
+    final path = location.path;
     final prefix = _registeredPrefix;
-    if (prefix == null || !DirtyDialogRegistry.isWithin(path, prefix)) return;
+    if (prefix == null) return;
+    if (!DirtyDialogRegistry.isWithin(path, prefix)) {
+      if (DeepLinkParam.namesSavedEntity(location, plannerItemHomeworkPath) ||
+          DeepLinkParam.namesSavedEntity(location, plannerItemEventPath)) {
+        reopenAt(location.toString());
+      }
+      return;
+    }
     DirtyDialogRegistry.updateFullPath(prefix: prefix, fullPath: path);
     final segments = path.split('/').where((s) => s.isNotEmpty).toList();
     // Find our entity segment in the URL — look for either homework or event
@@ -256,31 +284,21 @@ class _PlannerItemAddScreenState
       extra: PlannerItemDialogExtra(
         initialDate: widget.initialDate,
         isFromMonthView: widget.isFromMonthView,
+        occurrenceStart: widget.occurrenceStart,
       ),
     );
   }
 
   /// Replaces the URL with the other entity-type variant (homework ↔ event)
   /// without changing the step or losing the dialog's extra payload.
-  /// Re-keys the dirty-guard registration so the new URL prefix owns the
-  /// active slot.
   void _swapEntityVariant(bool isEvent) {
     if (!mounted) return;
     final newEntityPath =
         isEvent ? plannerItemEventPath : plannerItemHomeworkPath;
     final id = _currentEntityId?.toString() ?? 'new';
-    final stepName = plannerItemDialogSteps[currentStep];
-    if (_registeredPrefix != null) {
-      DirtyDialogRegistry.unregister(_registeredPrefix!);
-    }
     _currentIsEvent = isEvent;
-    _registerDirtyGuard();
-    router.replace(
-      '${widget.shellPath}/$newEntityPath/$id/$stepName',
-      extra: PlannerItemDialogExtra(
-        initialDate: widget.initialDate,
-        isFromMonthView: widget.isFromMonthView,
-      ),
+    _replaceEntityRoute(
+      '${widget.shellPath}/$newEntityPath/$id/${plannerItemDialogSteps[currentStep]}',
     );
   }
 
@@ -308,10 +326,17 @@ class _PlannerItemAddScreenState
 
   @override
   String get screenTitle {
-    if (_currentIsEvent == null) return '';
-    final itemType = _currentIsEvent! ? 'Event' : 'Assignment';
-    return widget.isNew ? 'Add $itemType' : 'Edit $itemType';
+    final l10n = AppLocalizations.of(context);
+    return switch ((_currentIsEvent, hasSavedEntity)) {
+      (null, _) => '',
+      (true, false) => l10n.eventAddTitle,
+      (true, true) => l10n.eventEditTitle,
+      (false, false) => l10n.assignmentAddTitle,
+      (false, true) => l10n.assignmentEditTitle,
+    };
   }
+
+  bool get hasSavedEntity => _currentEntityId != null;
 
   @override
   IconData? get icon => _currentIsEvent == null ? null : Icons.calendar_month;
@@ -341,7 +366,8 @@ class _PlannerItemAddScreenState
         enabled: !isSubmitting,
         onPressed: () => _detailsKey.currentState?.onDelete(),
         icon: Icons.delete_outline,
-        semanticLabel: 'Delete',
+        showTooltip: false,
+        label: AppLocalizations.of(context).commonDeleteLabel,
         color: context.colorScheme.error,
       ),
       const SizedBox(width: 8),
@@ -349,7 +375,7 @@ class _PlannerItemAddScreenState
         enabled: !isSubmitting,
         onPressed: () => _detailsKey.currentState?.onClone(),
         icon: Icons.copy_outlined,
-        tooltip: 'Clone',
+        label: _itemRepeats ? AppLocalizations.of(context).plannerCloneOccurrenceLabel : AppLocalizations.of(context).plannerCloneLabel,
       ),
     ];
   }
@@ -428,6 +454,10 @@ class _PlannerItemAddScreenState
         listener: (context, state) {
           if (state is PlannerItemScreenDataFetched) {
             _dataLoaded = true;
+            if (state.plannerItem case final item?
+                when item.id == _currentEntityId) {
+              setState(() => _itemRepeats = PlannerHelper.isRepeatingItem(item));
+            }
             if (state.plannerItem case final HomeworkModel homework
                 when homework.id == _currentEntityId) {
               setState(() => _savedHomework = homework);
@@ -438,6 +468,13 @@ class _PlannerItemAddScreenState
               when state.origin == EventOrigin.subScreen ||
                   homework.id == _currentEntityId) {
             setState(() => _savedHomework = homework);
+          }
+          if (state case EventCreated(event: final PlannerItemBaseModel item) ||
+              EventUpdated(event: final PlannerItemBaseModel item) ||
+              HomeworkCreated(homework: final PlannerItemBaseModel item) ||
+              HomeworkUpdated(homework: final PlannerItemBaseModel item)
+              when item.id == _currentEntityId) {
+            setState(() => _itemRepeats = PlannerHelper.isRepeatingItem(item));
           }
 
           if (state is PlannerItemScreenDataFailed &&
@@ -492,9 +529,12 @@ class _PlannerItemAddScreenState
             // Always closes after delete, show on root
             showSnackBar(
               context,
-              '${state is EventDeleted ? 'Event' : 'Assignment'} deleted.',
+              state is EventDeleted
+                  ? AppLocalizations.of(context).plannerEventDeletedMessage
+                  : AppLocalizations.of(context).plannerAssignmentDeletedMessage,
               useRootMessenger: true,
             );
+            _deleted = true;
             closeWithoutPrompt();
           } else if ((state is HomeworkCreated ||
                   state is HomeworkUpdated ||
@@ -534,7 +574,9 @@ class _PlannerItemAddScreenState
               );
               showSnackBar(
                 context,
-                '${state.isEvent ? 'Event' : 'Assignment'} cloned.',
+                state.isEvent
+                    ? AppLocalizations.of(context).plannerEventClonedMessage
+                    : AppLocalizations.of(context).plannerAssignmentClonedMessage,
               );
               // Update state and load the cloned item
               _detailsKey.currentState?.resetSubmitting();
@@ -548,7 +590,7 @@ class _PlannerItemAddScreenState
                 eventId: state.isEvent ? state.entityId : null,
                 homeworkId: !state.isEvent ? state.entityId : null,
               );
-              _replaceUrlForEntity(
+              _useCreatedEntityRoute(
                 isEvent: state.isEvent,
                 entityId: state.entityId,
               );
@@ -577,12 +619,23 @@ class _PlannerItemAddScreenState
               _log.info(
                 'Planner item saved normally (entityId=${state.entityId}, isEvent=${state.isEvent}, isNew=${state is HomeworkCreated || state is EventCreated})',
               );
+              final outsideTodos =
+                  _detailsKey.currentState?.isOutsideTodosWindow ?? false;
               if (state is HomeworkCreated || state is EventCreated) {
-                final willClose = _willCloseAfterSave();
                 showSnackBar(
                   context,
-                  '${state.isEvent ? 'Event' : 'Assignment'} created.',
-                  useRootMessenger: willClose,
+                  state.isEvent
+                      ? AppLocalizations.of(context).plannerEventCreatedMessage
+                      : outsideTodos
+                      ? AppLocalizations.of(context).plannerAssignmentCreatedOutsideTodosMessage
+                      : AppLocalizations.of(context).plannerAssignmentCreatedMessage,
+                  useRootMessenger: _willCloseAfterSave(),
+                );
+              } else if (outsideTodos) {
+                showSnackBar(
+                  context,
+                  AppLocalizations.of(context).plannerAssignmentSavedOutsideTodosMessage,
+                  useRootMessenger: _willCloseAfterSave(),
                 );
               }
 
@@ -610,30 +663,30 @@ class _PlannerItemAddScreenState
     ];
   }
 
-  /// Moves the screen from `/<entity>/new` to the new entity's own path. The
-  /// URL prefix the dirty-dialog guard owns changes with it, so the guard is
-  /// re-registered first.
+  /// Moves the screen to a just-created (or cloned) entity's own path.
   void _useCreatedEntityRoute({required bool isEvent, required int entityId}) {
-    if (_registeredPrefix != null) {
-      DirtyDialogRegistry.unregister(_registeredPrefix!);
-    }
-    _registerDirtyGuard();
-    _replaceUrlForEntity(isEvent: isEvent, entityId: entityId);
-  }
-
-  /// Replaces the URL with the canonical entity path now that a real ID
-  /// exists. Uses `router.replace` so the create URL doesn't accumulate a
-  /// back-history entry.
-  void _replaceUrlForEntity({required bool isEvent, required int entityId}) {
     if (!mounted) return;
     final entityPath =
         isEvent ? plannerItemEventPath : plannerItemHomeworkPath;
-    final stepName = plannerItemDialogSteps[currentStep];
+    _replaceEntityRoute(
+      '${widget.shellPath}/$entityPath/$entityId/${plannerItemDialogSteps[currentStep]}',
+    );
+  }
+
+  /// Replaces the URL with [route], a new path for this dialog, without a
+  /// back-history entry. The dirty-dialog guard is re-keyed to [route] first,
+  /// so a later link elsewhere is guarded against the dialog's actual URL.
+  void _replaceEntityRoute(String route) {
+    if (_registeredPrefix != null) {
+      DirtyDialogRegistry.unregister(_registeredPrefix!);
+    }
+    _registerDirtyGuard(fullPath: route);
     router.replace(
-      '${widget.shellPath}/$entityPath/$entityId/$stepName',
+      route,
       extra: PlannerItemDialogExtra(
         initialDate: widget.initialDate,
         isFromMonthView: widget.isFromMonthView,
+        occurrenceStart: widget.occurrenceStart,
       ),
     );
   }
@@ -674,7 +727,7 @@ class _PlannerItemAddScreenState
   late final List<MultiStepDefinition> _steps = [
     MultiStepDefinition(
       icon: Icons.list,
-      tooltip: 'Details',
+      tooltip: AppLocalizations.of(context).plannerItemDetailsStep,
       stepScreenType: ScreenType.entityPage,
       builder: (context) => PlannerItemDetails(
         key: _detailsKey,
@@ -682,14 +735,14 @@ class _PlannerItemAddScreenState
         homeworkId: _currentIsEvent == false ? _currentEntityId : null,
         initialIsEvent: widget.isNew ? !widget.isHomework : null,
         initialDate: widget.initialDate,
+        occurrenceStart: _currentEntityId == widget.entityId ? widget.occurrenceStart : null,
         isFromMonthView: widget.isFromMonthView,
         isEdit: widget.isEdit || _currentEntityId != null,
         isNew: widget.isNew,
         userSettings: userSettings,
         onNavigateRequested: (route) async {
           if (isDirty && !await confirmDiscardChanges(context)) return;
-          closeWithoutPrompt();
-          WidgetsBinding.instance.addPostFrameCallback((_) => router.go(route));
+          reopenAt(route);
         },
         onIsEventChanged: (isEvent) {
           setState(() {
@@ -705,18 +758,19 @@ class _PlannerItemAddScreenState
     ),
     MultiStepDefinition(
       icon: Icons.notifications_outlined,
-      tooltip: 'Reminders',
+      tooltip: AppLocalizations.of(context).remindersTitle,
       stepScreenType: ScreenType.subPage,
       builder: (context) => PlannerItemReminders(
         isEvent: _currentIsEvent ?? false,
         entityId: _currentEntityId!,
         isEdit: widget.isEdit || _currentEntityId != null,
         userSettings: userSettings,
+        headerTitle: AppLocalizations.of(context).remindersTitle,
       ),
     ),
     MultiStepDefinition(
       icon: Icons.attachment_outlined,
-      tooltip: 'Attachments',
+      tooltip: AppLocalizations.of(context).attachmentsTitle,
       stepScreenType: ScreenType.subPage,
       builder: (context) => PlannerItemAttachments(
         contentKey: _attachmentsKey,

@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/app_route.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
+import 'package:heliumapp/core/agenda_widget_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/data/models/auth/request/update_settings_request_model.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/layout/unauthenticated_scaffold.dart';
@@ -20,12 +22,10 @@ import 'package:logging/logging.dart';
 final _log = Logger('presentation.views');
 
 class SetupAccountScreen extends StatefulWidget {
-  final bool autoDetectTimeZone;
   final String? next;
 
   const SetupAccountScreen({
     super.key,
-    this.autoDetectTimeZone = false,
     this.next,
   });
 
@@ -74,7 +74,7 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
         const SizedBox(height: 32),
 
         Text(
-          'Getting things ready ...',
+          AppLocalizations.of(context).setupAccountPreparingMessage,
           style: AppStyles.standardBodyText(
             context,
           ).copyWith(fontSize: 18.0, fontWeight: FontWeight.w500),
@@ -114,8 +114,8 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
     }
   }
 
-  /// The time zone is detected only on the OAuth path; the signup form
-  /// already captured it otherwise.
+  /// Applies the device's regional formats; the time zone and language came
+  /// with the account-creation request on both sign-up paths.
   Future<void> _updateDetectedSettings() async {
     try {
       final locale = PlatformDispatcher.instance.locale;
@@ -126,9 +126,6 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
 
       await DioClient().updateSettings(
         UpdateSettingsRequestModel(
-          timeZone: widget.autoDetectTimeZone
-              ? HeliumDateTime.resolveTimeZone((await FlutterTimezone.getLocalTimezone()).identifier)
-              : null,
           weekStartsOn: await HeliumDateTime.detectWeekStartsOn(locale),
           dateFormat: await HeliumDateTime.detectDateFormat(locale),
           timeFormat: await HeliumDateTime.detectTimeFormat(
@@ -152,7 +149,7 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
       _pollTimer?.cancel();
       _setupStopwatch.stop();
       _log.warning('Setup polling timed out after 30 seconds');
-      await DioClient().forceLogout('Please sign in again to continue.');
+      await DioClient().forceLogout(LocaleNotifier().localizations.setupAccountTimedOutMessage);
       return;
     }
 
@@ -164,6 +161,8 @@ class _SetupAccountScreenState extends BasePageScreenState<SetupAccountScreen> {
       if (settings != null && settings.setupState == SetupState.complete) {
         _log.info('... setup complete, navigating on');
         _pollTimer?.cancel();
+        await DioClient().cacheService.clearAll();
+        AgendaWidgetService().scheduleRefresh();
 
         if (mounted) {
           context.replace(widget.next ?? AppRoute.plannerScreen);

@@ -5,6 +5,7 @@ import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/request/course_request_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/linked_note_form_fields.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/core/linked_note_form.dart';
@@ -36,6 +37,9 @@ import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:logging/logging.dart';
 import 'package:heliumapp/utils/url_helpers.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
+import 'package:heliumapp/presentation/features/courses/widgets/grade_scale_field.dart';
+import 'package:heliumapp/utils/grade_helpers.dart';
+import 'package:heliumapp/utils/grade_scale_constants.dart';
 
 final _log = Logger('presentation.widgets');
 
@@ -67,6 +71,8 @@ class CourseDetailsState extends State<CourseDetails>
     with
         ConflictResolvableForm<CourseDetails>,
         LinkedNoteForm<CourseDetails, CourseModel> {
+  static const int _sameAsGroup = -2;
+
   final CourseFormController formController = CourseFormController();
   final FocusNode _notesFocusNode = FocusNode();
 
@@ -117,7 +123,7 @@ class CourseDetailsState extends State<CourseDetails>
   void showSavedEntity(CourseModel entity) => setState(() => _course = entity);
 
   @override
-  String get itemNoun => 'class';
+  String get conflictItem => 'class';
 
   @override
   ({int? homeworkId, int? eventId, int? resourceId, int? courseId}) get linkedItem => (
@@ -144,7 +150,7 @@ class CourseDetailsState extends State<CourseDetails>
               courseGroupId: widget.courseGroupId,
               courseId: widget.courseId,
             )) {
-          _populateInitialStateData(state);
+          _populateScreenData(state);
         } else if (state is CourseScreenDataFailed &&
             isLoading &&
             state.matches(
@@ -152,7 +158,7 @@ class CourseDetailsState extends State<CourseDetails>
               courseId: widget.courseId,
             )) {
           setState(() {
-            _error = state.message ?? HeliumException.unexpectedError;
+            _error = state.message ?? HeliumException.unexpectedErrorMessage;
             isLoading = false;
           });
         }
@@ -179,16 +185,16 @@ class CourseDetailsState extends State<CourseDetails>
       children: [
         Expanded(
           child: HeliumFullScreenScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            keyboardDismissBehavior: PlatformBehavior.keyboardDismissBehavior,
             child: Form(
               key: formController.formKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Details', style: AppStyles.featureText(context)),
+                  Text(AppLocalizations.of(context).courseDetailsStep, style: AppStyles.featureText(context)),
                   const SizedBox(height: 14),
                   LabelAndTextFormField(
-                    label: 'Title',
+                    label: AppLocalizations.of(context).courseTitleLabel,
                     autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
                     controller: formController.titleController,
                     validator: BasicFormController.validateRequiredField,
@@ -205,7 +211,7 @@ class CourseDetailsState extends State<CourseDetails>
                   ),
                   const SizedBox(height: 14),
                   LabelAndTextFormField(
-                    label: 'Website',
+                    label: AppLocalizations.of(context).courseWebsiteLabel,
                     controller: formController.urlController,
                     validator: BasicFormController.validateUrl,
                     fieldKey: formController.getFieldKey('url'),
@@ -218,7 +224,7 @@ class CourseDetailsState extends State<CourseDetails>
                         );
                       },
                       icon: Icons.launch_outlined,
-                      tooltip: 'Launch class website',
+                      label: AppLocalizations.of(context).plannerLaunchClassWebsiteLabel,
                       color: context.semanticColors.success,
                     ),
                   ),
@@ -228,7 +234,7 @@ class CourseDetailsState extends State<CourseDetails>
                     children: [
                       Expanded(
                         child: LabelAndTextFormField(
-                          label: 'Teacher',
+                          label: AppLocalizations.of(context).courseTeacherLabel,
                           controller: formController.teacherNameController,
                           onChanged: (_) => formController.markChanged(),
                         ),
@@ -236,7 +242,7 @@ class CourseDetailsState extends State<CourseDetails>
                       const SizedBox(width: 12),
                       Expanded(
                         child: LabelAndTextFormField(
-                          label: 'Email',
+                          label: AppLocalizations.of(context).courseTeacherEmailLabel,
                           controller: formController.teacherEmailController,
                           onChanged: (_) => formController.markChanged(),
                           validator: BasicFormController.validateEmail,
@@ -246,7 +252,7 @@ class CourseDetailsState extends State<CourseDetails>
                               UrlHelpers.launchMailUrl(formController.teacherEmailController.text);
                             },
                             icon: Icons.email_outlined,
-                            tooltip: 'Email teacher',
+                            label: AppLocalizations.of(context).plannerEmailTeacherLabel,
                             color: context.semanticColors.info,
                           ),
                         ),
@@ -262,7 +268,7 @@ class CourseDetailsState extends State<CourseDetails>
                         Expanded(
                           child: HeliumCheckboxListTile(
                             title: Text(
-                              'Online',
+                              AppLocalizations.of(context).courseOnlineLabel,
                               style: AppStyles.formLabel(context),
                             ),
                             value: formController.isOnline,
@@ -280,7 +286,7 @@ class CourseDetailsState extends State<CourseDetails>
                           const SizedBox(width: 12),
                           Expanded(
                             child: LabelAndTextFormField(
-                              label: 'Location',
+                              label: AppLocalizations.of(context).courseLocationLabel,
                               controller: formController.roomController,
                               onChanged: (_) => formController.markChanged(),
                             ),
@@ -300,7 +306,7 @@ class CourseDetailsState extends State<CourseDetails>
                             children: [
                               const SizedBox(width: 9),
                               ColorSelector(
-                                label: 'Color',
+                                label: AppLocalizations.of(context).commonColorLabel,
                                 selectedColor: formController.selectedColor,
                                 onColorSelected: (color) {
                                   if (!mounted) return;
@@ -320,7 +326,7 @@ class CourseDetailsState extends State<CourseDetails>
                             child: SizedBox(
                               width: 120,
                               child: SpinnerField(
-                                label: 'Credits',
+                                label: AppLocalizations.of(context).courseCreditsLabel,
                                 controller: formController.creditsController,
                                 maxValue: 99,
                                 step: 0.5,
@@ -333,6 +339,11 @@ class CourseDetailsState extends State<CourseDetails>
                       ],
                     ),
                   ),
+                  if (_courseGroup case final group?
+                      when group.gradeScale.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    _buildGradeScaleField(group),
+                  ],
                   const SizedBox(height: 14),
                   NotesEditor(
                     key: ObjectKey(formController.notesController),
@@ -363,7 +374,7 @@ class CourseDetailsState extends State<CourseDetails>
       item: _course!,
       label: _course!.title,
       additionalWarning:
-          'Its assignments, attachments, and note, along with other data, will also be deleted.',
+          AppLocalizations.of(context).courseDeleteWarning,
       onDelete: (course) {
         widget.onActionStarted?.call();
         context.read<CourseBloc>().add(
@@ -375,6 +386,64 @@ class CourseDetailsState extends State<CourseDetails>
         );
       },
     );
+  }
+
+  Widget _buildGradeScaleField(CourseGroupModel group) {
+    final template = formController.gradeScaleTemplate;
+    final groupLabel = GradeScaleTemplate.labelFor(
+      group.gradeScaleTemplate ?? GradeScaleTemplate.custom,
+    );
+    final presets = [
+      for (final preset in GradeHelper.compatiblePresets(group.gradeScale))
+        if (preset != group.gradeScaleTemplate || preset == template) preset,
+    ];
+    return GradeScaleField(
+      items: [
+        GradeScaleField.option(
+          id: _sameAsGroup,
+          label: AppLocalizations.of(context).courseGradeScaleSameAsGroupOption(groupLabel),
+          bands: group.gradeScale,
+        ),
+        for (final preset in presets)
+          GradeScaleField.option(
+            id: preset,
+            label: GradeScaleTemplate.labels[preset]!,
+            bands: GradeScaleTemplate.scales[preset]!,
+          ),
+      ],
+      selected: template ?? _sameAsGroup,
+      enabled: presets.isNotEmpty,
+      hint: _gradeScaleHint(group, groupLabel, presets),
+      bands: template == null
+          ? group.gradeScale
+          : GradeScaleTemplate.scales[template]!,
+      bandsTitle: template == null
+          ? groupLabel
+          : GradeScaleTemplate.labelFor(template),
+      onChanged: _onGradeScaleChanged,
+    );
+  }
+
+  String? _gradeScaleHint(
+    CourseGroupModel group,
+    String groupLabel,
+    List<int> presets,
+  ) {
+    if (presets.isEmpty) {
+      final l10n = AppLocalizations.of(context);
+      return group.gradeScaleTemplate == null
+          ? l10n.courseCustomScaleNoAlternativesHint
+          : l10n.courseScaleNoAlternativesHint(groupLabel);
+    }
+    return null;
+  }
+
+  void _onGradeScaleChanged(int selected) {
+    formController.markChanged();
+    setState(() {
+      formController.gradeScaleTemplate =
+          selected == _sameAsGroup ? null : selected;
+    });
   }
 
   /// Submit the form. Called by parent screen when header save is pressed.
@@ -393,6 +462,7 @@ class CourseDetailsState extends State<CourseDetails>
         credits: formController.creditsController.text.trim().isEmpty
             ? '0'
             : HeliumNumber.normalize(formController.creditsController.text),
+        gradeScaleTemplate: formController.gradeScaleTemplate,
         color: HeliumColors.colorToHex(formController.selectedColor),
         website: formController.urlController.text.trim(),
         isOnline: formController.isOnline,
@@ -431,7 +501,7 @@ class CourseDetailsState extends State<CourseDetails>
     } else {
       SnackBarHelper.show(
         context,
-        'Fix the highlighted fields, then try again.',
+        AppLocalizations.of(context).plannerItemFixFieldsMessage,
         type: SnackType.error,
       );
       return false;
@@ -446,7 +516,7 @@ class CourseDetailsState extends State<CourseDetails>
     }
   }
 
-  void _populateInitialStateData(CourseScreenDataFetched state) {
+  void _populateScreenData(CourseScreenDataFetched state) {
     setState(() {
       _courseGroup = state.courseGroup;
 
@@ -461,6 +531,7 @@ class CourseDetailsState extends State<CourseDetails>
         final credits = state.course!.credits;
         formController.creditsController.text =
             credits == 0 ? '' : HeliumNumber.format(credits, trimZeros: true);
+        formController.gradeScaleTemplate = state.course!.gradeScaleTemplate;
 
         formController.startDate = state.course!.startDate;
         formController.endDate = state.course!.endDate;
@@ -490,8 +561,8 @@ class CourseDetailsState extends State<CourseDetails>
   }
 
   Future<void> _selectDate(BuildContext context, bool isStartDate) async {
-    final firstDate = _courseGroup?.startDate ?? DateTime.now().subtract(const Duration(days: 365 * 10));
-    final lastDate = _courseGroup?.endDate ?? DateTime.now().add(const Duration(days: 365 * 10));
+    final firstDate = _courseGroup?.startDate ?? HeliumDateTime.earliestPickableDate();
+    final lastDate = _courseGroup?.endDate ?? HeliumDateTime.latestPickableDate();
     final rawInitial = isStartDate ? formController.startDate : formController.endDate;
     final initialDate = rawInitial == null ? firstDate
         : (rawInitial.isBefore(firstDate) ? firstDate
@@ -502,27 +573,27 @@ class CourseDetailsState extends State<CourseDetails>
       initialDate: initialDate,
       firstDate: firstDate,
       lastDate: lastDate,
-      confirmText: 'Select',
+      confirmText: AppLocalizations.of(context).commonSelectButton,
     );
 
-    if (picked != null) {
-      formController.markChanged();
-      setState(() {
-        if (isStartDate) {
-          formController.startDate = picked;
-          formController.endDate = DateRangeEnforcer.adjustEndDate(
-            picked,
-            formController.endDate!,
-          );
-        } else {
-          formController.endDate = picked;
-          formController.startDate = DateRangeEnforcer.adjustStartDate(
-            formController.startDate!,
-            picked,
-          );
-        }
-      });
-    }
+    if (picked == null || !mounted) return;
+
+    formController.markChanged();
+    setState(() {
+      if (isStartDate) {
+        formController.startDate = picked;
+        formController.endDate = DateRangeEnforcer.adjustEndDate(
+          picked,
+          formController.endDate!,
+        );
+      } else {
+        formController.endDate = picked;
+        formController.startDate = DateRangeEnforcer.adjustStartDate(
+          formController.startDate!,
+          picked,
+        );
+      }
+    });
   }
 
 }

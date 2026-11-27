@@ -73,12 +73,17 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
         ),
       );
     } on HeliumException catch (e) {
-      emit(ResourcesError(origin: event.origin, message: e.message));
+      emit(ResourcesError(
+        origin: event.origin,
+        message: e.message,
+        background: event.background,
+      ));
     } catch (e) {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
+          background: event.background,
         ),
       );
     }
@@ -142,7 +147,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourceScreenDataFailed(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
           resourceGroupId: event.resourceGroupId,
           resourceId: event.resourceId,
         ),
@@ -171,7 +176,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -205,7 +210,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -227,7 +232,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -260,7 +265,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -312,7 +317,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -335,7 +340,7 @@ class ResourceBloc extends Bloc<ResourceEvent, ResourceState> {
       emit(
         ResourcesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }

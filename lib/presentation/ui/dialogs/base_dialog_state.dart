@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/feedback/discard_changes_scope.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_container.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
+import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
 import 'package:heliumapp/presentation/ui/layout/page_header.dart';
+import 'package:heliumapp/presentation/ui/layout/reveal_on_mount.dart';
 import 'package:heliumapp/utils/app_globals.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:meta/meta.dart';
 
@@ -18,6 +22,8 @@ abstract class BaseDialogState<T extends StatefulWidget> extends State<T> {
 
   @mustBeOverridden
   BasicFormController get formController;
+
+  double get desktopWidth => 350;
 
   bool isSubmitting = false;
   bool isLoading = false;
@@ -42,13 +48,17 @@ abstract class BaseDialogState<T extends StatefulWidget> extends State<T> {
   }
 
   Widget buildDialog(BuildContext context) {
+    if (DialogModeProvider.isFullScreenMode(context)) {
+      return _buildFullScreenDialog(context);
+    }
+
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: Responsive.isMobile(context)
           ? const EdgeInsets.symmetric(horizontal: 16, vertical: 16)
           : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
       child: SizedBox(
-        width: Responsive.getDialogWidth(context),
+        width: Responsive.getDialogWidth(context, fallback: desktopWidth),
         child: Material(
           color: context.colorScheme.surface,
           borderRadius: BorderRadius.circular(_dialogBorderRadius),
@@ -60,30 +70,76 @@ abstract class BaseDialogState<T extends StatefulWidget> extends State<T> {
               Flexible(
                 child: SingleChildScrollView(
                   keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
+                      PlatformBehavior.keyboardDismissBehavior,
                   padding: AppConstants.dialogContentPadding,
-                  child: Form(
-                    key: formController.formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (isLoading)
-                          _buildLoadingArea(context)
-                        else
-                          buildMainArea(context),
-
-                        ?buildSecondaryActions(),
-
-                        if (errorMessage != null) buildErrorArea(),
-                      ],
-                    ),
-                  ),
+                  child: _buildForm(context),
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildFullScreenDialog(BuildContext context) {
+    final secondaryActions = buildSecondaryActions();
+    return Material(
+      color: context.colorScheme.surface,
+      child: SafeArea(
+        bottom: false,
+        left: false,
+        right: false,
+        child: Column(
+          children: [
+            buildDialogHeader(),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) => HeliumFullScreenScrollView(
+                  keyboardDismissBehavior:
+                      PlatformBehavior.keyboardDismissBehavior,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight - HeliumFullScreenScrollView.insetOf(context),
+                    ),
+                    child: Padding(
+                      padding: AppConstants.dialogContentPadding,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildForm(context, includeSecondaryActions: false),
+                          ?secondaryActions,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildForm(BuildContext context, {bool includeSecondaryActions = true}) {
+    return Form(
+      key: formController.formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isLoading)
+            _buildLoadingArea(context)
+          else
+            buildMainArea(context),
+
+          if (includeSecondaryActions) ?buildSecondaryActions(),
+
+          if (errorMessage != null) buildErrorArea(),
+        ],
       ),
     );
   }
@@ -126,15 +182,18 @@ abstract class BaseDialogState<T extends StatefulWidget> extends State<T> {
   }
 
   Widget buildErrorArea() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: ErrorContainer(
-        text: errorMessage!,
-        onDismiss: () {
-          setState(() {
-            errorMessage = null;
-          });
-        },
+    return RevealOnMount(
+      key: ValueKey(errorMessage),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: ErrorContainer(
+          text: errorMessage!,
+          onDismiss: () {
+            setState(() {
+              errorMessage = null;
+            });
+          },
+        ),
       ),
     );
   }

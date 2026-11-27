@@ -14,7 +14,6 @@ import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
 import 'package:heliumapp/data/models/planner/course_schedule_event_model.dart';
-import 'package:heliumapp/data/models/planner/event_base_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/external_calendar_event_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
@@ -24,7 +23,6 @@ import 'package:heliumapp/domain/repositories/course_schedule_event_repository.d
 import 'package:heliumapp/domain/repositories/event_repository.dart';
 import 'package:heliumapp/domain/repositories/external_calendar_repository.dart';
 import 'package:heliumapp/domain/repositories/homework_repository.dart';
-import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/data/models/planner/attachment_model.dart';
 import 'package:heliumapp/utils/attachment_helpers.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
@@ -68,7 +66,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   Set<String> _filterStatuses = {};
   Set<int> _selectedExternalCalendarIds = {};
   String _searchQuery = '';
-  int _todosItemsPerPage = 10;
+  int _todosItemsPerPage;
   final Map<int, bool> _completedOverrides = {};
   final Map<PlannerItemBaseModel, PlannerItemTimeOverride> _timeOverrides = {};
   bool _isMonthView = false;
@@ -103,7 +101,8 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     required this.courseScheduleRepository,
     required this.externalCalendarRepository,
     required this.userSettings,
-  }) {
+    required int todosItemsPerPage,
+  }) : _todosItemsPerPage = todosItemsPerPage {
     appointments = [];
   }
 
@@ -116,6 +115,8 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   /// filters). UI can check this when changeNotifier fires to show a loading
   /// overlay.
   bool get isRefreshing => _isRefreshing;
+
+  bool get changeNotificationsFrozen => _changeNotificationsFrozen;
 
   /// Tell the data source which calendar view is active.
   /// In month view, all-day items are reported as timed (isAllDay = false) so
@@ -234,6 +235,21 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     }
   }
 
+  /// Refetches every loaded day in the background: no overlay and no load
+  /// error, and the loaded items are replaced only once the fetch succeeds, so
+  /// a failure leaves them shown.
+  Future<void> refreshLoadedDaysQuietly() async {
+    if (_dateRangeCache.isEmpty) return;
+    final (firstDay, lastDay) = _loadedDays;
+    await handleLoadMore(
+      firstDay,
+      lastDay,
+      forceRefresh: true,
+      reportErrors: false,
+      replaceLoadedDays: true,
+    );
+  }
+
   /// Refreshes only external calendar events without clearing other cached data.
   /// Use this when external calendar settings change (enable/disable) to avoid
   /// losing homework/event data needed by the Todos table.
@@ -249,14 +265,8 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       _log.info('Refreshing external calendar events only');
 
       if (_dateRangeCache.isNotEmpty) {
-        final cachedRanges = _dateRangeCache.keys.map(_cacheRangeBounds).toList();
-
-        final unionStart = cachedRanges
-            .map((r) => r.$1)
-            .reduce((a, b) => a.isBefore(b) ? a : b);
-        final unionEnd = cachedRanges
-            .map((r) => r.$2)
-            .reduce((a, b) => a.isAfter(b) ? a : b);
+        final (firstDay, lastDay) = _loadedDays;
+        final (unionStart, unionEnd) = HeliumDateTime.dayRangeIn(firstDay, lastDay, userSettings.timeZone);
 
         final newEvents = await externalCalendarRepository
             .getExternalCalendarEvents(
@@ -344,26 +354,8 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     return items;
   }
 
-  /// `exceptionDates` mixes forms: course-schedule exceptions are naive local
-  /// midnight, event and external EXDATEs are UTC instants, and an all-day
-  /// series' date-only EXDATE can be UTC midnight naming a calendar date.
-  bool _isExceptionOn(
-    List<DateTime> exceptionDates,
-    tz.TZDateTime occurrence, {
-    bool allDay = false,
-  }) {
-    return exceptionDates.any((e) {
-      final local = allDay
-          ? HeliumDateTime.allDayExceptionIn(e, userSettings.timeZone)
-          : HeliumDateTime.wallClockIn(e, userSettings.timeZone);
-      return local.year == occurrence.year &&
-          local.month == occurrence.month &&
-          local.day == occurrence.day;
-    });
-  }
-
   /// Returns items that occur on [day] from the current filtered appointments.
-  /// Recurring schedule items are expanded into day-specific occurrences.
+  /// Recurring items are expanded into day-specific occurrences.
   List<PlannerItemBaseModel> getItemsForDay(DateTime day) {
     // [day] is naive wall clock from SfCalendar.
     final dayStart = tz.TZDateTime(
@@ -388,8 +380,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
         continue;
       }
 
-      if (appointment is CourseScheduleEventModel &&
-          (appointment.recurrenceRule?.isNotEmpty ?? false)) {
+      if (appointment.recurrenceRule != null) {
         final occurrences = PlannerHelper.occurrencesIn(
           appointment.recurrenceRule!,
           appointment.start,
@@ -408,64 +399,15 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
             continue;
           }
 
-          if (_isExceptionOn(appointment.exceptionDates, occurrenceLocal)) {
+          if (PlannerHelper.isExceptionOn(appointment, occurrenceLocal, userSettings.timeZone)) {
             continue;
           }
 
           final duration = appointment.end.difference(appointment.start);
           itemsForDay.add(
-            CourseScheduleEventModel(
-              id: appointment.id,
-              title: appointment.title,
-              allDay: appointment.allDay,
-              showEndTime: appointment.showEndTime,
+            appointment.copyWith(
               start: occurrenceLocal,
               end: occurrenceLocal.add(duration),
-              priority: appointment.priority,
-              url: appointment.url,
-              comments: appointment.comments,
-              attachments: appointment.attachments,
-              reminders: appointment.reminders,
-              color: appointment.color,
-              ownerId: appointment.ownerId,
-              recurrenceRule: appointment.recurrenceRule,
-              exceptionDates: appointment.exceptionDates,
-            ),
-          );
-        }
-        continue;
-      }
-
-      // Handle RRULEs from the backend
-      if (appointment is EventBaseModel &&
-          (appointment.recurrenceRule?.isNotEmpty ?? false)) {
-        final occurrences = PlannerHelper.occurrencesIn(
-          appointment.recurrenceRule!,
-          appointment.start,
-          userSettings.timeZone,
-          from: expandFrom,
-          to: expandTo,
-        );
-
-        for (final occurrenceStart in occurrences) {
-          final occurrenceLocal = HeliumDateTime.wallClockIn(occurrenceStart, userSettings.timeZone);
-          final isSameDay =
-              occurrenceLocal.year == dayStart.year &&
-              occurrenceLocal.month == dayStart.month &&
-              occurrenceLocal.day == dayStart.day;
-          if (!isSameDay) {
-            continue;
-          }
-
-          if (_isExceptionOn(appointment.exceptionDates, occurrenceLocal, allDay: appointment.allDay)) {
-            continue;
-          }
-
-          final duration = appointment.end.difference(appointment.start);
-          itemsForDay.add(
-            appointment.copyAtOccurrence(
-              occurrenceLocal,
-              occurrenceLocal.add(duration),
             ),
           );
         }
@@ -482,6 +424,22 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
 
     Sort.byStartThenTitleForDay(itemsForDay, dayStart);
     return itemsForDay;
+  }
+
+  PlannerItemBaseModel? occurrenceOn(PlannerItemBaseModel item, DateTime date) {
+    return getItemsForDay(date).firstWhereOrNull(
+      (candidate) => candidate == item,
+    );
+  }
+
+  /// Meetings [course] has on [date]. Reuses the recurrence expansion, which
+  /// already excludes existing exceptions.
+  int courseMeetingCountOn(CourseModel course, DateTime date) {
+    final items = getItemsForDay(date);
+    return items
+        .whereType<CourseScheduleEventModel>()
+        .where((event) => event.ownerId == '${course.id}')
+        .length;
   }
 
   @override
@@ -625,51 +583,32 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
 
   @override
   String? getRecurrenceRule(int index) {
-    final item = _getData(index);
-    final rule = switch (item) {
-      CourseScheduleEventModel() => item.recurrenceRule,
-      EventBaseModel() => item.recurrenceRule,
-      _ => null,
-    };
+    final rule = _getData(index).recurrenceRule;
     return rule == null ? null : HeliumDateTime.recurrenceRuleWithLocalUntil(rule, userSettings.timeZone);
   }
 
   @override
   List<DateTime>? getRecurrenceExceptionDates(int index) {
     final item = _getData(index);
-    if (item is CourseScheduleEventModel && item.exceptionDates.isNotEmpty) {
-      return List<DateTime>.of(item.exceptionDates);
+    if (item.exceptionDates.isEmpty) {
+      return null;
     }
-    if (item is EventBaseModel && item.exceptionDates.isNotEmpty) {
-      if (item.allDay) {
-        return item.exceptionDates
-            .map((e) => HeliumDateTime.allDayExceptionIn(e, userSettings.timeZone))
-            .toList();
-      }
-      return List<DateTime>.of(item.exceptionDates);
+    if (PlannerHelper.hasDateOnlyExceptions(item)) {
+      return item.exceptionDates
+          .map((e) => HeliumDateTime.allDayExceptionIn(e, userSettings.timeZone))
+          .toList();
     }
-    return null;
+    return List<DateTime>.of(item.exceptionDates);
   }
 
   Color getColorForItem(PlannerItemBaseModel plannerItem) {
-    if (plannerItem is EventModel) {
-      return userSettings.eventsColor;
-    } else if (plannerItem is HomeworkModel) {
-      if (userSettings.colorByCategory) {
-        final category = categoriesMap?[plannerItem.category.id];
-        if (category != null) {
-          return category.color;
-        }
-      }
-
-      // Get course color, or fallback
-      final course = courses?.firstWhereOrNull(
-        (c) => c.id == plannerItem.course.id,
-      );
-      return course?.color ?? FallbackConstants.fallbackColor;
-    } else {
-      return plannerItem.color ?? FallbackConstants.fallbackColor;
-    }
+    if (plannerItem is! HomeworkModel) return PlannerHelper.itemColor(plannerItem, userSettings);
+    return PlannerHelper.itemColor(
+      plannerItem,
+      userSettings,
+      course: courses?.firstWhereOrNull((c) => c.id == plannerItem.course.id),
+      category: categoriesMap?[plannerItem.category.id],
+    );
   }
 
   String _cacheKey(DateTime from, DateTime to) {
@@ -677,6 +616,14 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     final fromKey = HeliumDateTime.dateOnly(from);
     final toKey = HeliumDateTime.dateOnly(to);
     return '${fromKey.toIso8601String()}_${toKey.toIso8601String()}';
+  }
+
+  (DateTime, DateTime) get _loadedDays {
+    final days = _dateRangeCache.keys.expand((key) => key.split('_')).map(DateTime.parse);
+    return (
+      days.reduce((a, b) => a.isBefore(b) ? a : b),
+      days.reduce((a, b) => a.isAfter(b) ? a : b),
+    );
   }
 
   (tz.TZDateTime, tz.TZDateTime) _cacheRangeBounds(String key) {
@@ -725,8 +672,13 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     DateTime startDate,
     DateTime endDate, {
     bool forceRefresh = false,
+    bool reportErrors = true,
+    bool replaceLoadedDays = false,
   }) async {
     final key = _cacheKey(startDate, endDate);
+    final replacedKeys = replaceLoadedDays
+        ? _dateRangeCache.keys.toList()
+        : const <String>[];
 
     if (forceRefresh || !_dateRangeCache.containsKey(key)) {
       // Send whole-day bounds in the user's timezone as instants, so the
@@ -768,11 +720,13 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
         // requests another range. Return instead; the range stays uncached and
         // is retried when the view comes back to it.
         _notifyCalendarReset();
-        onLoadError?.call(
-          error is HeliumException
-              ? error.displayMessage
-              : HeliumException.unexpectedError,
-        );
+        if (reportErrors) {
+          onLoadError?.call(
+            error is HeliumException
+                ? error.displayMessage
+                : HeliumException.unexpectedErrorMessage,
+          );
+        }
         return;
       }
       final homeworks = results[0] as List<HomeworkModel>;
@@ -793,6 +747,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
         '${externalCalendarEvents.length} external events',
       );
 
+      replacedKeys.forEach(_dateRangeCache.remove);
       _dateRangeCache[key] = plannerItems;
     } else {
       _log.fine('Items for date range already cached: $startDate to $endDate');
@@ -826,22 +781,8 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   List<HomeworkModel> get allHomeworks =>
       allPlannerItems.whereType<HomeworkModel>().toList();
 
-  /// Recurring Helium [EventModel]s are hidden from the planner until HE-184
-  /// ships the recurrence picker UI. The data layer (model fields, SfCalendar
-  /// wiring, backend API) already supports them — this filter only prevents
-  /// rendering, where editing/dragging/deleting an occurrence would silently
-  /// mutate the entire series (no per-occurrence affordances yet).
-  /// External-calendar and course-schedule recurring events are unaffected.
-  List<EventModel> get allEvents {
-    final all = allPlannerItems.whereType<EventModel>().toList();
-    final hidden = all.where((e) => e.recurrenceRule != null).length;
-    if (hidden > 0) {
-      _log.warning(
-        'Hiding $hidden recurring EventModel(s) — no per-occurrence edit UI yet (HE-184)',
-      );
-    }
-    return all.where((e) => e.recurrenceRule == null).toList();
-  }
+  List<EventModel> get allEvents =>
+      allPlannerItems.whereType<EventModel>().toList();
 
   List<CourseScheduleEventModel> get allCourseScheduleEvents =>
       allPlannerItems.whereType<CourseScheduleEventModel>().toList();
@@ -849,15 +790,68 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
   List<ExternalCalendarEventModel> get allExternalCalendarEvents =>
       allPlannerItems.whereType<ExternalCalendarEventModel>().toList();
 
-  List<HomeworkModel> get filteredHomeworks {
-    var homeworks = allHomeworks;
+  /// A repeating assignment is listed once per occurrence in the loaded days.
+  List<HomeworkModel> get filteredHomeworks => _applyHomeworkFilters(_withinTodosWindow(_homeworkOccurrences));
 
-    homeworks = _applyCourseFilter(homeworks);
-    homeworks = _applyCategoryFilter(homeworks);
-    homeworks = _applyStatusFilter(homeworks);
-    homeworks = _applySearchFilter(homeworks);
+  List<HomeworkModel> _withinTodosWindow(List<HomeworkModel> homeworks) {
+    final courseGroups = courseGroupsById?.values.toList();
+    if (courseGroups == null) return homeworks;
+    final window = PlannerHelper.courseGroupDateWindow(courseGroups);
+    if (window == null) return homeworks;
 
-    return homeworks;
+    return homeworks
+        .where(
+          (homework) => !PlannerHelper.isOutsideWindow(
+            HeliumDateTime.dateOnly(HeliumDateTime.toLocal(homework.start, userSettings.timeZone)),
+            HeliumDateTime.lastDayOf(
+              HeliumDateTime.toLocal(homework.end, userSettings.timeZone),
+              allDay: homework.allDay,
+            ),
+            window,
+          ),
+        )
+        .toList();
+  }
+
+  List<HomeworkModel> get _homeworkOccurrences {
+    if (_dateRangeCache.isEmpty) return [];
+
+    final (firstDay, lastDay) = _loadedDays;
+    return [
+      for (final homework in allHomeworks)
+        if (homework.recurrenceRule == null)
+          homework
+        else
+          ..._occurrencesOf(homework, from: firstDay, to: HeliumDateTime.addDays(lastDay, 1)),
+    ];
+  }
+
+  List<HomeworkModel> _occurrencesOf(HomeworkModel homework, {required DateTime from, required DateTime to}) {
+    final occurrences = PlannerHelper.occurrencesIn(
+      homework.recurrenceRule!,
+      homework.start,
+      userSettings.timeZone,
+      from: from,
+      to: to,
+    );
+    final duration = homework.end.difference(homework.start);
+    final copies = <HomeworkModel>[];
+    for (final occurrence in occurrences) {
+      final start = HeliumDateTime.wallClockIn(occurrence, userSettings.timeZone);
+      if (!PlannerHelper.isExceptionOn(homework, start, userSettings.timeZone)) {
+        copies.add(homework.copyWith(start: start, end: start.add(duration)));
+      }
+    }
+    return copies;
+  }
+
+  List<HomeworkModel> _applyHomeworkFilters(List<HomeworkModel> homeworks) {
+    var filtered = _applyCourseFilter(homeworks);
+    filtered = _applyCategoryFilter(filtered);
+    filtered = _applyStatusFilter(filtered);
+    filtered = _applySearchFilter(filtered);
+
+    return filtered;
   }
 
   List<PlannerItemBaseModel> get _filteredPlannerItems {
@@ -866,7 +860,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
 
     if (includeAllTypes ||
         _filterTypes.contains(PlannerFilterType.assignments.value)) {
-      items.addAll(filteredHomeworks);
+      items.addAll(_applyHomeworkFilters(allHomeworks));
     }
 
     if (includeAllTypes ||
@@ -966,6 +960,21 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
     _applyFiltersAndNotify();
   }
 
+  /// Shows only [statuses], and [courseId] and [categories] when given, with every other filter cleared, without
+  /// changing the filters the user saved.
+  void showOnly(Set<String> statuses, {int? courseId, List<String> categories = const []}) {
+    _log.info(
+      'Status filter set from a link: ${statuses.join(", ")} (class: ${courseId != null}, '
+      'categories: ${categories.length})',
+    );
+    _selectedCourses = {?courseId: true};
+    _filterCategories = categories;
+    _filterTypes = [];
+    _filterStatuses = statuses;
+    _selectedExternalCalendarIds = {};
+    _applyFiltersAndNotify();
+  }
+
   void setSelectedExternalCalendarIds(Set<int> ids) {
     _log.info(
       'External calendar filter changed: ${ids.isEmpty ? "all" : ids.join(", ")}',
@@ -1005,20 +1014,20 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       'selectedExternalCalendars': _selectedExternalCalendarIds.toList(),
     };
 
-    PrefService().setString('saved_filter_state', jsonEncode(filterState));
-    PrefService().setInt('saved_rows_per_page', _todosItemsPerPage);
+    PrefService().setString(FilterStatePrefKey.plannerFilters.key, jsonEncode(filterState));
+    PrefService().setInt(FilterStatePrefKey.rowsPerPage.key, _todosItemsPerPage);
     _log.fine('Filter state saved');
   }
 
   void restoreFiltersIfEnabled() {
     if (!userSettings.rememberFilterState) return;
 
-    final savedItemsPerPage = PrefService().getInt('saved_rows_per_page');
+    final savedItemsPerPage = PrefService().getInt(FilterStatePrefKey.rowsPerPage.key);
     if (savedItemsPerPage != null) {
       _todosItemsPerPage = savedItemsPerPage;
     }
 
-    final savedState = PrefService().getString('saved_filter_state');
+    final savedState = PrefService().getString(FilterStatePrefKey.plannerFilters.key);
     if (savedState == null) return;
 
     try {
@@ -1566,7 +1575,7 @@ class PlannerItemDataSource extends CalendarDataSource<PlannerItemBaseModel> {
       }
       if (_filterStatuses.contains(PlannerFilterStatus.overdue.value)) {
         final bool isOverdue =
-            !isCompleted && homework.start.isBefore(DateTime.now());
+            PlannerHelper.isOverdue(completed: isCompleted, start: homework.start, now: DateTime.now());
         matches = matches || isOverdue;
       }
       if (_filterStatuses.contains(PlannerFilterStatus.graded.value)) {

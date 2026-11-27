@@ -9,12 +9,13 @@ import 'package:dio/dio.dart';
 import 'package:dio_smart_retry/dio_smart_retry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/pref_service.dart';
-import 'package:heliumapp/config/regional_settings_notifier.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
 import 'package:heliumapp/config/theme_notifier.dart';
+import 'package:heliumapp/core/agenda_widget_service.dart';
+import 'package:heliumapp/core/day_change_service.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/fcm_service.dart';
 import 'package:heliumapp/core/api_url.dart';
@@ -33,6 +34,7 @@ import 'package:heliumapp/data/models/auth/token_response_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:sentry_dio/sentry_dio.dart';
@@ -45,6 +47,8 @@ class DioClient {
   static const Duration connectTimeout = Duration(seconds: 10);
   static const Duration receiveTimeout = Duration(seconds: 30);
   static const Duration sendTimeout = Duration(seconds: 120);
+  static const Duration secureStorageUnlockWait = Duration(seconds: 5);
+  static const Duration secureStorageUnlockPoll = Duration(milliseconds: 250);
 
   static const String _replayedAfterRefreshKey =
       'helium_replayed_after_refresh';
@@ -78,8 +82,13 @@ class DioClient {
   }
 
   @visibleForTesting
-  bool isInvalidTokenErrorForTesting(dynamic data) =>
-      _isInvalidTokenError(data);
+  Future<bool> sessionEndedWithoutRefreshTokenForTesting(
+    RequestOptions options,
+  ) => _sessionEndedWithoutRefreshToken(options);
+
+  @visibleForTesting
+  Future<bool> rotatedSinceForTesting(String sentRefreshToken) =>
+      _rotatedSince(sentRefreshToken);
 
   @visibleForTesting
   void refreshReplayBodyForTesting(RequestOptions options) =>
@@ -145,6 +154,7 @@ class DioClient {
 
             _clientPlatform ??= _resolveClientPlatform();
             options.headers['X-Client-Platform'] = _clientPlatform;
+            options.headers['Accept-Language'] = LocaleNotifier().displayedLanguage;
 
             HeliumRetryEvaluator.deadlineFor(options);
 
@@ -156,6 +166,20 @@ class DioClient {
             if (token?.isNotEmpty ?? false) {
               options.headers['Authorization'] = 'Bearer $token';
               _log.fine('Authorization token attached to request');
+            } else if (await _prefService.isSecureStorageLocked()) {
+              if (!await _waitForSecureStorageUnlock()) {
+                return handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: DioExceptionType.connectionError,
+                    error: 'Secure storage is locked',
+                  ),
+                );
+              }
+              final unlockedToken = await _prefService.getSecure('access_token');
+              if (unlockedToken?.isNotEmpty ?? false) {
+                options.headers['Authorization'] = 'Bearer $unlockedToken';
+              }
             }
             return handler.next(options);
           } catch (e, s) {
@@ -173,6 +197,7 @@ class DioClient {
 
             // Don't refresh on login or refresh token endpoints
             if (requestPath == ApiUrl.authTokenUrl ||
+                requestPath == ApiUrl.authTokenOAuthUrl ||
                 requestPath == ApiUrl.authTokenRefreshUrl ||
                 error.requestOptions.extra[_replayedAfterRefreshKey] == true) {
               return handler.next(error);
@@ -182,12 +207,6 @@ class DioClient {
             if (_isRefreshing && _refreshCompleter != null) {
               _log.info(
                 'Token refresh in progress, waiting for completion ...',
-              );
-              unawaited(
-                AnalyticsService().logEvent(
-                  name: AnalyticsEvent.debugAuthTokenRefreshQueue,
-                  parameters: {'category': AnalyticsCategory.operational.value},
-                ),
               );
               final refreshed = await _refreshCompleter!.future;
               if (!refreshed) {
@@ -214,7 +233,9 @@ class DioClient {
               final refreshToken = await getRefreshToken();
 
               if (refreshToken == null || refreshToken.isEmpty) {
-                if (await _sentWithCurrentAccessToken(error.requestOptions)) {
+                if (await _sessionEndedWithoutRefreshToken(
+                  error.requestOptions,
+                )) {
                   _log.info('No refresh token available, redirecting to login');
                   await forceLogout();
                 } else {
@@ -235,6 +256,7 @@ class DioClient {
                   if (_clientVersion != null) 'X-Client-Version': _clientVersion,
                   'X-Client-Platform':
                       _clientPlatform ??= _resolveClientPlatform(),
+                  'Accept-Language': LocaleNotifier().displayedLanguage,
                 },
                 validateStatus: (status) => status != null && status < 500,
               );
@@ -251,7 +273,9 @@ class DioClient {
                     Duration(seconds: 2),
                     Duration(seconds: 3),
                   ],
-                  retryEvaluator: HeliumRetryEvaluator().evaluate,
+                  retryEvaluator: HeliumRetryEvaluator(
+                    lastBackgroundedAt: () => _cacheService.lastBackgroundedAt,
+                  ).evaluate,
                 ),
               );
 
@@ -262,11 +286,24 @@ class DioClient {
               );
 
               final refreshStatusCode = response.statusCode;
+              if ((refreshStatusCode == 401 || refreshStatusCode == 403) &&
+                  await _rotatedSince(refreshToken)) {
+                _log.info(
+                  'Got $refreshStatusCode during token refresh, but a newer session was saved meanwhile',
+                );
+                _isRefreshing = false;
+                _refreshCompleter!.complete(true);
+                _refreshCompleter = null;
+
+                error.requestOptions.headers['Authorization'] =
+                    'Bearer ${await getAccessToken()}';
+                return await _replayAfterRefresh(error.requestOptions, handler);
+              }
               if (refreshStatusCode == 401 || refreshStatusCode == 403) {
                 _log.info(
                   'Got $refreshStatusCode during token refresh, session expired',
                 );
-                await forceLogout();
+                await forceLogout(DioErrorMapper.serverMessage(response.data));
                 _isRefreshing = false;
                 _refreshCompleter!.complete(false);
                 _refreshCompleter = null;
@@ -294,17 +331,6 @@ class DioClient {
                 _log.warning(
                   'Token refresh failed with status: ${response.statusCode}',
                 );
-
-                if (_isInvalidTokenError(response.data)) {
-                  _log.info(
-                    'Refresh token is invalid/expired, clearing tokens',
-                  );
-                  await forceLogout();
-                } else {
-                  _log.warning(
-                    'Token refresh failed but not due to invalid token, retrying request',
-                  );
-                }
                 _isRefreshing = false;
                 _refreshCompleter!.complete(false);
                 _refreshCompleter = null;
@@ -312,6 +338,7 @@ class DioClient {
               }
             } catch (e) {
               bool shouldLogout = false;
+              String? logoutMessage;
               if (e is DioException) {
                 final statusCode = e.response?.statusCode;
                 if (statusCode == 401 || statusCode == 403) {
@@ -319,15 +346,13 @@ class DioClient {
                     'Got $statusCode during token refresh, session expired',
                   );
                   shouldLogout = true;
-                } else if (_isInvalidTokenError(e.response?.data)) {
-                  _log.info('Refresh token is invalid/expired');
-                  shouldLogout = true;
+                  logoutMessage = DioErrorMapper.serverMessage(e.response?.data);
                 }
               }
 
-              // Don't logout on network errors, only on invalid/expired token
+              // Don't sign out on network or server errors, only on a 401 or 403
               if (shouldLogout) {
-                await forceLogout();
+                await forceLogout(logoutMessage);
               } else {
                 _log.severe('Unexpected error during token refresh', e);
               }
@@ -356,7 +381,9 @@ class DioClient {
           Duration(seconds: 2),
           Duration(seconds: 3),
         ],
-        retryEvaluator: HeliumRetryEvaluator().evaluate,
+        retryEvaluator: HeliumRetryEvaluator(
+          lastBackgroundedAt: () => _cacheService.lastBackgroundedAt,
+        ).evaluate,
       ),
     );
 
@@ -410,9 +437,12 @@ class DioClient {
 
   Future<List<void>?> clearStorage() async {
     SentryService().clearUser();
+    unawaited(AgendaWidgetService().clear());
     unawaited(AnalyticsService().setUserId(null));
     await _cacheService.clearAll();
-    return _prefService.clear();
+    final cleared = await _prefService.clear();
+    LocaleNotifier().reset();
+    return cleared;
   }
 
   Future<void> identifyUser([String? accessToken]) async {
@@ -457,6 +487,12 @@ class DioClient {
         await saveSettings(user.settings);
 
         unawaited(AnalyticsService().setStaffStatus(user.email));
+        if (defaultTargetPlatform == TargetPlatform.iOS &&
+            PlatformBehavior.hostPlatform == TargetPlatform.macOS) {
+          unawaited(
+            AnalyticsService().setUserProperty(name: 'uses_mac_app', value: 'true'),
+          );
+        }
 
         return user.settings;
       } else {
@@ -466,7 +502,11 @@ class DioClient {
         return null;
       }
     } catch (apiError, stackTrace) {
-      _log.severe('Error fetching settings from API: ${apiError.runtimeType}');
+      _log.severe(
+        'Error fetching settings from API: ${apiError.runtimeType}',
+        apiError,
+        stackTrace,
+      );
 
       if (rethrowErrors && apiError is DioException) {
         throw DioErrorMapper.map(apiError, stackTrace);
@@ -507,10 +547,13 @@ class DioClient {
         SettingsPrefKey.calendarEventLimit.key: p.getBool(SettingsPrefKey.calendarEventLimit.key),
         SettingsPrefKey.atRiskThreshold.key: p.getInt(SettingsPrefKey.atRiskThreshold.key),
         SettingsPrefKey.onTrackTolerance.key: p.getInt(SettingsPrefKey.onTrackTolerance.key),
+        SettingsPrefKey.priorCredits.key: p.getString(SettingsPrefKey.priorCredits.key),
+        SettingsPrefKey.priorGpa.key: p.getString(SettingsPrefKey.priorGpa.key),
         SettingsPrefKey.showWeekNumbers.key: p.getBool(SettingsPrefKey.showWeekNumbers.key),
         SettingsPrefKey.dateFormat.key: p.getInt(SettingsPrefKey.dateFormat.key),
         SettingsPrefKey.timeFormat.key: p.getInt(SettingsPrefKey.timeFormat.key),
         SettingsPrefKey.numberFormat.key: p.getInt(SettingsPrefKey.numberFormat.key),
+        SettingsPrefKey.language.key: p.getString(SettingsPrefKey.language.key),
         SettingsPrefKey.promptForReview.key: p.getBool(SettingsPrefKey.promptForReview.key),
       };
 
@@ -539,8 +582,10 @@ class DioClient {
     }
   }
 
-  Future<void> clearSettings() =>
-      _prefService.removeKeys(SettingsPrefKey.allKeys);
+  Future<void> clearSettings() async {
+    await _prefService.removeKeys(SettingsPrefKey.allKeys);
+    LocaleNotifier().reset();
+  }
 
   Future<List<void>> saveSettings(UserSettingsModel settings) async {
     final themeMode = switch (settings.colorSchemeTheme) {
@@ -549,16 +594,19 @@ class DioClient {
       _ => ThemeMode.system,
     };
     await ThemeNotifier().setThemeMode(themeMode);
-    await RegionalSettingsNotifier().update(
+    await LocaleNotifier().update(
       weekStartsOn: settings.weekStartsOn,
       dateFormat: settings.dateFormat,
       timeFormat: settings.timeFormat,
       numberFormat: settings.numberFormat,
+      language: settings.language,
+      timeZone: settings.timeZone.toString(),
     );
 
     final p = _prefService;
     final result = await Future.wait([
       ?p.setString(SettingsPrefKey.timeZone.key, settings.timeZone.toString()),
+      ?p.setString(SettingsPrefKey.language.key, settings.language),
       ?p.setBool(SettingsPrefKey.colorByCategory.key, settings.colorByCategory),
       ?p.setInt(SettingsPrefKey.defaultView.key, settings.defaultView),
       ?p.setInt(SettingsPrefKey.colorSchemeTheme.key, settings.colorSchemeTheme),
@@ -579,21 +627,24 @@ class DioClient {
       ?p.setInt(SettingsPrefKey.setupState.key, settings.setupState.code),
       ?p.setInt(SettingsPrefKey.atRiskThreshold.key, settings.atRiskThreshold),
       ?p.setInt(SettingsPrefKey.onTrackTolerance.key, settings.onTrackTolerance),
+      ?p.setString(SettingsPrefKey.priorCredits.key, settings.priorCredits.toString()),
+      ?p.setString(SettingsPrefKey.priorGpa.key, settings.priorGpa.toString()),
       ?p.setBool(SettingsPrefKey.showWeekNumbers.key, settings.showWeekNumbers),
       ?p.setInt(SettingsPrefKey.dateFormat.key, settings.dateFormat),
       ?p.setInt(SettingsPrefKey.timeFormat.key, settings.timeFormat),
       ?p.setInt(SettingsPrefKey.numberFormat.key, settings.numberFormat),
       ?p.setBool(SettingsPrefKey.promptForReview.key, settings.promptForReview),
     ]);
+    DayChangeService().scheduleRefresh();
 
-    if (p.getString('saved_grades_graph_settings') == null) {
+    if (p.getString(FilterStatePrefKey.gradesGraph.key) == null) {
       final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
       final isMobile = view != null &&
           Responsive.isMobileWidth(
             view.physicalSize.width / view.devicePixelRatio,
           );
       await p.setString(
-        'saved_grades_graph_settings',
+        FilterStatePrefKey.gradesGraph.key,
         jsonEncode({
           'autoAdjustToGradedRange': isMobile,
           'hideLegend': false,
@@ -660,6 +711,13 @@ class DioClient {
 
   /// A replay that gets a 401 again ends there rather than refreshing again,
   /// and any failure is the replay's own, not the refresh's.
+  /// Whether another refresh saved a newer session after [sentRefreshToken]
+  /// was read, so a rejection of it doesn't mean the session ended.
+  Future<bool> _rotatedSince(String sentRefreshToken) async {
+    final stored = await getRefreshToken();
+    return stored != null && stored.isNotEmpty && stored != sentRefreshToken;
+  }
+
   Future<void> _replayAfterRefresh(
     RequestOptions options,
     ErrorInterceptorHandler handler,
@@ -696,28 +754,34 @@ class DioClient {
     );
   }
 
+  /// Waits for a device unlock that's already under way, which outruns secure
+  /// storage by a moment; false if storage is still locked afterwards.
+  Future<bool> _waitForSecureStorageUnlock() async {
+    final deadline = DateTime.now().add(secureStorageUnlockWait);
+    while (DateTime.now().isBefore(deadline)) {
+      await Future.delayed(secureStorageUnlockPoll);
+      if (!await _prefService.isSecureStorageLocked()) return true;
+    }
+    return false;
+  }
+
+  /// A missing refresh token ends the session only when storage could be read
+  /// and the request carried the session's current access token.
+  Future<bool> _sessionEndedWithoutRefreshToken(RequestOptions options) async {
+    if (await _prefService.isSecureStorageLocked()) {
+      _log.info('Secure storage is locked, keeping the session');
+      return false;
+    }
+    return _sentWithCurrentAccessToken(options);
+  }
+
   Future<bool> _sentWithCurrentAccessToken(RequestOptions options) async {
     final current = await getAccessToken();
     final expected = (current?.isNotEmpty ?? false) ? 'Bearer $current' : null;
     return options.headers['Authorization'] == expected;
   }
 
-  bool _isInvalidTokenError(dynamic responseData) {
-    if (responseData is Map<String, dynamic>) {
-      final detail = responseData['detail'];
-      if (detail != null) {
-        final detailStr = detail.toString().toLowerCase();
-        return detail == 'Token is blacklisted' ||
-            detailStr.contains('invalid') ||
-            detailStr.contains('expired');
-      }
-    }
-    return false;
-  }
-
-  Future<void> forceLogout([
-    String message = 'Please sign in to continue.',
-  ]) async {
+  Future<void> forceLogout([String? message]) async {
     await FcmService().discardToken();
 
     try {
@@ -727,7 +791,7 @@ class DioClient {
       if (context != null && context.mounted) {
         SnackBarHelper.show(
           context,
-          message,
+          message ?? LocaleNotifier().localizations.authSignInToContinueMessage,
           seconds: 4,
           type: SnackType.error,
         );

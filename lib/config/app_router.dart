@@ -143,14 +143,9 @@ void initializeRouter({String? initialLocation}) {
       GoRoute(
         path: AppRoute.setupAccountScreen,
         pageBuilder: (context, state) {
-          final autoDetectTimeZone =
-              state.uri.queryParameters['auto_detect_tz'] == 'true';
           final next = NextRoute.read(state.uri.queryParameters);
           return MaterialPage(
-            child: SetupAccountScreen(
-              autoDetectTimeZone: autoDetectTimeZone,
-              next: next,
-            ),
+            child: SetupAccountScreen(next: next),
           );
         },
       ),
@@ -469,6 +464,7 @@ Page<dynamic> _courseDialogPage(
       courseGroupId: courseGroupId,
       initialStepName: stepParam,
       initialFullPath: state.uri.toString(),
+      openedFromReminder: DeepLinkParam.isFromReminder(state.uri),
     ),
     width: useCompact
         ? double.infinity
@@ -797,8 +793,10 @@ Page<dynamic> _plannerItemDialogPage(
       isNew: parsedId.isNew,
       initialStepName: stepParam,
       initialFullPath: state.uri.toString(),
+      openedFromReminder: DeepLinkParam.isFromReminder(state.uri),
       initialDate: dialogExtra?.initialDate,
       isFromMonthView: dialogExtra?.isFromMonthView ?? false,
+      occurrenceStart: dialogExtra?.occurrenceStart,
     ),
     width: useCompact ? double.infinity : AppConstants.centeredDialogWidth,
     insetPadding: useCompact ? EdgeInsets.zero : const EdgeInsets.all(16),
@@ -815,9 +813,12 @@ class PlannerItemDialogExtra {
   final DateTime? initialDate;
   final bool isFromMonthView;
 
+  final DateTime? occurrenceStart;
+
   const PlannerItemDialogExtra({
     this.initialDate,
     this.isFromMonthView = false,
+    this.occurrenceStart,
   });
 }
 
@@ -847,6 +848,9 @@ Future<String?> _authRedirect(BuildContext context, GoRouterState state) async {
 
   final token = await PrefService().getSecure('access_token');
   final isLoggedIn = token?.isNotEmpty ?? false;
+  if (!isLoggedIn && await PrefService().isSecureStorageLocked()) {
+    return null;
+  }
   // Note: setupAccountScreen is intentionally excluded — it requires an
   // authenticated session. Unauthenticated access is caught by the !isLoggedIn
   // guard below; authenticated users on public routes are redirected to setup

@@ -98,79 +98,6 @@ void main() {
       });
     });
 
-    group('isInvalidTokenError', () {
-      test('returns true for "Token is blacklisted" message', () {
-        // GIVEN
-        final data = {'detail': 'Token is blacklisted'};
-
-        // WHEN
-        final result = dioClient.isInvalidTokenErrorForTesting(data);
-
-        // THEN
-        expect(result, isTrue);
-      });
-
-      test('returns true for message containing "invalid"', () {
-        // GIVEN
-        final data = {'detail': 'Token is invalid'};
-
-        // WHEN
-        final result = dioClient.isInvalidTokenErrorForTesting(data);
-
-        // THEN
-        expect(result, isTrue);
-      });
-
-      test('returns true for message containing "expired"', () {
-        // GIVEN
-        final data = {'detail': 'Token has expired'};
-
-        // WHEN
-        final result = dioClient.isInvalidTokenErrorForTesting(data);
-
-        // THEN
-        expect(result, isTrue);
-      });
-
-      test('returns false for other error messages', () {
-        // GIVEN
-        final data = {'detail': 'Network error'};
-
-        // WHEN
-        final result = dioClient.isInvalidTokenErrorForTesting(data);
-
-        // THEN
-        expect(result, isFalse);
-      });
-
-      test('returns false for null data', () {
-        // WHEN
-        final result = dioClient.isInvalidTokenErrorForTesting(null);
-
-        // THEN
-        expect(result, isFalse);
-      });
-
-      test('returns false for non-map data', () {
-        // WHEN
-        final result = dioClient.isInvalidTokenErrorForTesting('string data');
-
-        // THEN
-        expect(result, isFalse);
-      });
-
-      test('returns false for map without detail key', () {
-        // GIVEN
-        final data = {'error': 'Some error'};
-
-        // WHEN
-        final result = dioClient.isInvalidTokenErrorForTesting(data);
-
-        // THEN
-        expect(result, isFalse);
-      });
-    });
-
     group('getSettings', () {
       test('retrieves all settings from prefService', () async {
         // GIVEN
@@ -235,11 +162,18 @@ void main() {
           () => mockPrefService.getInt('on_track_tolerance'),
         ).thenReturn(10);
         when(
+          () => mockPrefService.getString('prior_credits'),
+        ).thenReturn('60.0');
+        when(
+          () => mockPrefService.getString('prior_gpa'),
+        ).thenReturn('3.4');
+        when(
           () => mockPrefService.getBool('show_week_numbers'),
         ).thenReturn(true);
         when(() => mockPrefService.getInt('date_format')).thenReturn(1);
         when(() => mockPrefService.getInt('time_format')).thenReturn(1);
         when(() => mockPrefService.getInt('number_format')).thenReturn(1);
+        when(() => mockPrefService.getString('language')).thenReturn('en');
         when(
           () => mockPrefService.getBool('prompt_for_review'),
         ).thenReturn(false);
@@ -259,6 +193,8 @@ void main() {
         expect(settings.timeFormat, equals(1));
         expect(settings.numberFormat, equals(1));
         expect(settings.colorSchemeTheme, equals(1));
+        expect(settings.priorCredits, equals(60.0));
+        expect(settings.priorGpa, equals(3.4));
         verify(() => mockPrefService.getString('time_zone')).called(1);
         // The service reads from calendar_use_category_colors, not color_by_category
         verify(
@@ -301,6 +237,74 @@ void main() {
         // THEN
         verify(() => mockCacheService.clearAll()).called(1);
         verify(() => mockPrefService.clear()).called(1);
+      });
+    });
+
+    group('sessionEndedWithoutRefreshToken', () {
+      test('a locked keychain never ends the session', () async {
+        // GIVEN
+        when(() => mockPrefService.isSecureStorageLocked()).thenAnswer((_) async => true);
+        when(() => mockPrefService.getSecure('access_token')).thenAnswer((_) async => null);
+
+        // WHEN
+        final ended = await dioClient.sessionEndedWithoutRefreshTokenForTesting(
+          RequestOptions(path: '/planner/homework/'),
+        );
+
+        // THEN
+        expect(ended, isFalse);
+      });
+
+      test('a readable keychain and a request sent with the current token ends the session', () async {
+        // GIVEN
+        when(() => mockPrefService.isSecureStorageLocked()).thenAnswer((_) async => false);
+        when(() => mockPrefService.getSecure('access_token')).thenAnswer((_) async => 'current');
+
+        // WHEN
+        final ended = await dioClient.sessionEndedWithoutRefreshTokenForTesting(
+          RequestOptions(
+            path: '/planner/homework/',
+            headers: {'Authorization': 'Bearer current'},
+          ),
+        );
+
+        // THEN
+        expect(ended, isTrue);
+      });
+    });
+
+    group('rotatedSince', () {
+      test('a refresh token saved after the one sent means the session rotated elsewhere', () async {
+        // GIVEN
+        when(() => mockPrefService.getSecure('refresh_token')).thenAnswer((_) async => 'newer');
+
+        // WHEN
+        final rotated = await dioClient.rotatedSinceForTesting('sent');
+
+        // THEN
+        expect(rotated, isTrue);
+      });
+
+      test('the same refresh token still stored means the session really was rejected', () async {
+        // GIVEN
+        when(() => mockPrefService.getSecure('refresh_token')).thenAnswer((_) async => 'sent');
+
+        // WHEN
+        final rotated = await dioClient.rotatedSinceForTesting('sent');
+
+        // THEN
+        expect(rotated, isFalse);
+      });
+
+      test('no stored refresh token is not a rotation', () async {
+        // GIVEN
+        when(() => mockPrefService.getSecure('refresh_token')).thenAnswer((_) async => null);
+
+        // WHEN
+        final rotated = await dioClient.rotatedSinceForTesting('sent');
+
+        // THEN
+        expect(rotated, isFalse);
       });
     });
 

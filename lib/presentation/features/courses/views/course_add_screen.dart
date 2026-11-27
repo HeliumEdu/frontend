@@ -6,7 +6,9 @@ import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/dirty_dialog_registry.dart';
+import 'package:heliumapp/core/feedback_service.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_bloc.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_event.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_state.dart';
@@ -73,11 +75,14 @@ class CourseAddScreen extends MultiStepContainer {
   /// racing against `routerDelegate.currentConfiguration`, which lags push.
   final String initialFullPath;
 
+  final bool openedFromReminder;
+
   CourseAddScreen({
     super.key,
     required super.shellPath,
     required super.isNew,
     required this.initialFullPath,
+    this.openedFromReminder = false,
     this.courseId,
     this.courseGroupId,
     this.initialStepName = 'details',
@@ -97,6 +102,7 @@ class CourseAddScreen extends MultiStepContainer {
 
 class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
   bool _dataLoaded = false;
+  bool _deleted = false;
   final _detailsKey = GlobalKey<CourseDetailsState>();
   final _attachmentsKey = GlobalKey<BaseAttachmentsState>();
 
@@ -132,6 +138,14 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
               );
         }
       }
+    }
+  }
+
+  @override
+  void closeWithoutPrompt() {
+    super.closeWithoutPrompt();
+    if (widget.openedFromReminder && _dataLoaded && !_deleted && !isReopening) {
+      FeedbackService().scheduleReviewRequestAfterReminderClose();
     }
   }
 
@@ -193,9 +207,16 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
 
   void _syncStepFromUrl() {
     if (!mounted) return;
-    final path = router.routerDelegate.currentConfiguration.uri.path;
+    final location = router.routerDelegate.currentConfiguration.uri;
+    final path = location.path;
     final prefix = _registeredPrefix;
-    if (prefix == null || !DirtyDialogRegistry.isWithin(path, prefix)) return;
+    if (prefix == null) return;
+    if (!DirtyDialogRegistry.isWithin(path, prefix)) {
+      if (DeepLinkParam.namesSavedEntity(location, 'classes')) {
+        reopenAt(location.toString());
+      }
+      return;
+    }
     DirtyDialogRegistry.updateFullPath(prefix: prefix, fullPath: path);
     final segments = path.split('/').where((s) => s.isNotEmpty).toList();
     final classesIdx = segments.indexOf('classes');
@@ -244,7 +265,11 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
   }
 
   @override
-  String get screenTitle => !widget.isNew ? 'Edit Class' : 'Add Class';
+  String get screenTitle => hasSavedEntity
+      ? AppLocalizations.of(context).courseEditTitle
+      : AppLocalizations.of(context).courseAddTitle;
+
+  bool get hasSavedEntity => _currentCourseId != null;
 
   @override
   IconData? get icon => Icons.school;
@@ -258,7 +283,8 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
         enabled: !isSubmitting,
         onPressed: () => _detailsKey.currentState?.onDelete(),
         icon: Icons.delete_outline,
-        semanticLabel: 'Delete',
+        showTooltip: false,
+        label: AppLocalizations.of(context).commonDeleteLabel,
         color: context.colorScheme.error,
       ),
     ];
@@ -408,7 +434,7 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
               final willClose = _willCloseAfterSave();
               showSnackBar(
                 context,
-                'Class created.',
+                AppLocalizations.of(context).courseCreatedMessage,
                 useRootMessenger: willClose,
               );
               _useCreatedCourse(state.course);
@@ -416,7 +442,8 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
               _navigateAfterSave();
             }
           } else if (state is CourseDeleted) {
-            showSnackBar(context, 'Class deleted.', useRootMessenger: true);
+            showSnackBar(context, AppLocalizations.of(context).courseDeletedMessage, useRootMessenger: true);
+            _deleted = true;
             closeWithoutPrompt();
           } else if (state is CourseUpdated &&
               state.origin == EventOrigin.subScreen) {
@@ -483,7 +510,7 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
   late final List<MultiStepDefinition> _steps = [
     MultiStepDefinition(
       icon: Icons.list,
-      tooltip: 'Details',
+      tooltip: AppLocalizations.of(context).courseDetailsStep,
       stepScreenType: ScreenType.entityPage,
       builder: (context) => CourseDetails(
         key: _detailsKey,
@@ -498,7 +525,7 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
     ),
     MultiStepDefinition(
       icon: Icons.date_range_outlined,
-      tooltip: 'Schedules',
+      tooltip: AppLocalizations.of(context).courseSchedulesTitle,
       stepScreenType: ScreenType.subPage,
       builder: (context) => CourseSchedule(
         courseGroupId: _currentCourseGroupId!,
@@ -510,18 +537,18 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
     ),
     MultiStepDefinition(
       icon: Icons.notifications_outlined,
-      tooltip: 'Schedule Reminders',
+      tooltip: AppLocalizations.of(context).courseScheduleRemindersStep,
       stepScreenType: ScreenType.subPage,
       builder: (context) => CourseReminders(
         entityId: _currentCourseId!,
         isEdit: widget.isEdit || _currentCourseId != null,
         userSettings: userSettings,
-        headerTitle: 'Schedule Reminders',
+        headerTitle: AppLocalizations.of(context).courseScheduleRemindersTitle,
       ),
     ),
     MultiStepDefinition(
       icon: Icons.category_outlined,
-      tooltip: 'Categories',
+      tooltip: AppLocalizations.of(context).courseCategoriesTitle,
       stepScreenType: ScreenType.subPage,
       builder: (context) => CourseCategories(
         courseGroupId: _currentCourseGroupId!,
@@ -533,7 +560,7 @@ class _CourseAddScreenState extends MultiStepContainerState<CourseAddScreen> {
     ),
     MultiStepDefinition(
       icon: Icons.attachment,
-      tooltip: 'Attachments',
+      tooltip: AppLocalizations.of(context).attachmentsTitle,
       stepScreenType: ScreenType.subPage,
       builder: (context) => CourseAttachments(
         contentKey: _attachmentsKey,

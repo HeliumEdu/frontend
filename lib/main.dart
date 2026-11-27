@@ -9,10 +9,13 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:heliumapp/config/app_providers.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/dirty_dialog_registry.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
 import 'package:heliumapp/config/pref_service.dart';
+import 'package:heliumapp/core/agenda_widget_service.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/app_version_service.dart';
 import 'package:heliumapp/core/contrast_service.dart';
+import 'package:heliumapp/core/day_change_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/fcm_service.dart';
 import 'package:heliumapp/core/feedback_service.dart';
@@ -113,6 +116,7 @@ Future<void> _bootstrap() async {
 
   try {
     await PrefService().init();
+    await LocaleNotifier().init();
   } catch (e) {
     _log.severe('Preferences initialization failed', e);
     runApp(const StartupFailureApp(onReload: reloadPage));
@@ -124,6 +128,10 @@ Future<void> _bootstrap() async {
   } catch (e, s) {
     _log.severe('Identifying the stored user failed', e, s);
   }
+
+  await AgendaWidgetService().init();
+  AgendaWidgetService().scheduleRefresh();
+  DayChangeService().scheduleRefresh();
 
   await AppVersionService().init();
 

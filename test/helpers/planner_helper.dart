@@ -29,6 +29,9 @@ Map<String, dynamic> givenCourseGroupJson({
   bool shownOnCalendar = true,
   double? overallGrade,
   String exceptions = '',
+  List<Map<String, dynamic>>? gradeScale,
+  int? gradeScaleTemplate = 1,
+  bool exampleSchedule = false,
 }) {
   return {
     'id': id,
@@ -38,7 +41,22 @@ Map<String, dynamic> givenCourseGroupJson({
     'shown_on_calendar': shownOnCalendar,
     'overall_grade': overallGrade,
     'exceptions': exceptions,
+    'grade_scale': gradeScale ?? givenGradeScaleJson(),
+    'grade_scale_template': gradeScaleTemplate,
+    'gpa': -1,
+    'example_schedule': exampleSchedule,
   };
+}
+
+/// Creates JSON data representing a 4.0 grade scale.
+List<Map<String, dynamic>> givenGradeScaleJson() {
+  return [
+    {'min_grade': 0.0, 'grade_point': 0.0, 'label': 'F'},
+    {'min_grade': 60.0, 'grade_point': 1.0, 'label': 'D'},
+    {'min_grade': 70.0, 'grade_point': 2.0, 'label': 'C'},
+    {'min_grade': 80.0, 'grade_point': 3.0, 'label': 'B'},
+    {'min_grade': 90.0, 'grade_point': 4.0, 'label': 'A'},
+  ];
 }
 
 /// Verifies that a [CourseGroupModel] matches the expected JSON data.
@@ -77,6 +95,7 @@ Map<String, dynamic> givenCourseScheduleJson({
   String satStartTime = '00:00:00',
   String satEndTime = '00:00:00',
   int course = 1,
+  String exceptions = '',
   List<Map<String, dynamic>>? recurrenceGroups,
 }) {
   return {
@@ -98,6 +117,7 @@ Map<String, dynamic> givenCourseScheduleJson({
     'sat_end_time': satEndTime,
     'course': course,
     'course_group': 1,
+    'exceptions': exceptions,
     'recurrence_groups': recurrenceGroups ?? [],
   };
 }
@@ -164,10 +184,12 @@ Map<String, dynamic> givenCourseJson({
   double? currentGrade = 85.5,
   List<Map<String, dynamic>>? schedules,
   String exceptions = '',
+  int? gradeScaleTemplate,
 }) {
   return {
     'id': id,
     'title': title,
+    'grade_scale_template': gradeScaleTemplate,
     'start_date': startDate,
     'end_date': endDate,
     'room': room,
@@ -366,11 +388,11 @@ Map<String, dynamic> givenEventJson({
   String start = '2025-08-25T14:00:00Z',
   String end = '2025-08-25T16:00:00Z',
   int priority = 50,
-  String? url,
   String? ownerId,
-  String? color,
   List<dynamic>? attachments,
   List<dynamic>? reminders,
+  String? recurrenceRule,
+  List<String>? exceptionDates,
 }) {
   return {
     'id': id,
@@ -380,11 +402,11 @@ Map<String, dynamic> givenEventJson({
     'start': start,
     'end': end,
     'priority': priority,
-    'url': url,
     'owner_id': ownerId,
-    'color': color,
     'attachments': attachments ?? [],
     'reminders': reminders ?? [],
+    'recurrence_rule': recurrenceRule,
+    'exception_dates': exceptionDates,
   };
 }
 
@@ -397,15 +419,7 @@ void verifyEventMatchesJson(EventModel event, Map<String, dynamic> json) {
   expect(event.start, equals(DateTime.parse(json['start'] as String)));
   expect(event.end, equals(DateTime.parse(json['end'] as String)));
   expect(event.priority, equals(json['priority']));
-  expect(event.url?.toString(), equals(json['url']));
   expect(event.ownerId, equals(json['owner_id']));
-
-  if (json['color'] != null && event.color != null) {
-    expect(
-      HeliumColors.colorToHex(event.color!).toLowerCase(),
-      equals((json['color'] as String).toLowerCase()),
-    );
-  }
 }
 
 // ============================================================================
@@ -421,7 +435,6 @@ Map<String, dynamic> givenHomeworkJson({
   String start = '2025-08-25T23:59:00Z',
   String end = '2025-08-26T23:59:00Z',
   int priority = 75,
-  String? url,
   bool completed = false,
   int course = 1,
   int category = 1,
@@ -429,6 +442,8 @@ Map<String, dynamic> givenHomeworkJson({
   String? currentGrade,
   List<dynamic>? attachments,
   List<dynamic>? reminders,
+  String? recurrenceRule,
+  List<String>? exceptionDates,
 }) {
   return {
     'id': id,
@@ -438,7 +453,8 @@ Map<String, dynamic> givenHomeworkJson({
     'start': start,
     'end': end,
     'priority': priority,
-    'url': url,
+    'recurrence_rule': recurrenceRule,
+    'exception_dates': exceptionDates,
     'completed': completed,
     'course': course,
     'course_group': 1,
@@ -558,17 +574,49 @@ Map<String, dynamic> givenGradeCourseGroupJson({
   int numHomeworkCompleted = 15,
   int numHomeworkGraded = 12,
   double? trend,
+  double gpa = 3.0,
+  bool inCumulativeGpa = true,
+  bool exampleSchedule = false,
 }) {
   return {
     'id': id,
     'title': title,
     'overall_grade': overallGrade,
+    'gpa': gpa,
+    'grade_scale': givenGradeScaleJson(),
+    'in_cumulative_gpa': inCumulativeGpa,
+    'example_schedule': exampleSchedule,
     'trend': trend,
     'homework_series': homeworkSeries ?? [],
     'courses': courses ?? [],
     'num_homework': numHomework,
     'num_homework_completed': numHomeworkCompleted,
     'num_homework_graded': numHomeworkGraded,
+  };
+}
+
+/// Creates JSON data representing one item of a grade `homework_series`.
+Map<String, dynamic> givenHomeworkSeriesItemJson({
+  int id = 1,
+  String title = 'Homework 1',
+  String start = '2025-09-15T14:00:00Z',
+  bool graded = true,
+  double? homeworkGrade = 90.0,
+  double? cumulativeGrade = 90.0,
+  double? gpa = -1,
+}) {
+  return {
+    'id': id,
+    'title': title,
+    'start': start,
+    'category_id': 1,
+    'course_id': 1,
+    'points_possible': 100.0,
+    'graded': graded,
+    'homework_grade': graded ? homeworkGrade : null,
+    'cumulative_grade': graded ? cumulativeGrade : null,
+    'impact_score': null,
+    'gpa': graded ? gpa : null,
   };
 }
 

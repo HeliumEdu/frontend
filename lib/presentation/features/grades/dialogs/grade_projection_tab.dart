@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/planner/grade_category_model.dart';
 import 'package:heliumapp/data/models/planner/homework_series_item_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
+import 'package:heliumapp/presentation/features/grades/dialogs/grade_calculator_gpa.dart';
 import 'package:heliumapp/presentation/ui/components/category_title_label.dart';
-import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
-import 'package:heliumapp/presentation/ui/components/grade_label.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/feedback/empty_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/success_container.dart';
@@ -14,22 +18,26 @@ import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
+import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 
 /// "What Could I Get?" projection tab content.
 ///
 /// Lets students set hypothetical scores for each ungraded assignment and see
-/// the resulting projected overall grade live. Lives inside
-/// [GradeCalculatorContainer] as tab 0.
+/// the resulting projected overall grade live, or, in GPA [mode], the
+/// projected term GPA. Lives inside [GradeCalculatorContainer] as tab 0.
 class GradeProjectionTab extends StatefulWidget {
   final List<GradeCategoryModel> categories;
   final List<HomeworkSeriesItemModel> ungradedAssignments;
   final double pointsEarned;
   final double pointsPossible;
   final double currentOverallGrade;
-  final String courseTitle;
   final Color courseColor;
   final UserSettingsModel userSettings;
+  final GradeCalculatorMode mode;
+  final GradeCalculatorGpa? gpa;
+  final bool hasAssignments;
+  final String? termWeek;
 
   const GradeProjectionTab({
     super.key,
@@ -38,9 +46,12 @@ class GradeProjectionTab extends StatefulWidget {
     required this.pointsEarned,
     required this.pointsPossible,
     required this.currentOverallGrade,
-    required this.courseTitle,
     required this.courseColor,
     required this.userSettings,
+    this.mode = GradeCalculatorMode.classGrade,
+    this.gpa,
+    this.hasAssignments = true,
+    this.termWeek,
   });
 
   @override
@@ -48,8 +59,9 @@ class GradeProjectionTab extends StatefulWidget {
 }
 
 class _GradeProjectionTabState extends State<GradeProjectionTab> {
-  /// Hypothetical score as a percentage (0–100) per assignment ID.
+  /// Hypothetical score as a percentage (0-100) per assignment ID.
   late Map<int, double> _projections;
+  bool _useLogged = false;
 
   bool get _hasWeightedGrading => widget.categories.any((c) => c.weight > 0);
 
@@ -64,8 +76,10 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
     for (final item in widget.ungradedAssignments) {
       final pp = item.pointsPossible ?? 0;
       if (pp <= 0) continue;
-      final category = _categoryFor(item.categoryId);
-      final grade = category?.overallGrade ?? 0;
+      final categoryAverage = _hasWeightedGrading
+          ? _categoryFor(item.categoryId)?.overallGrade ?? -1.0
+          : -1.0;
+      final grade = categoryAverage >= 0 ? categoryAverage : widget.currentOverallGrade;
       result[item.id] = grade >= 0 ? grade.clamp(0, 100) : 100.0;
     }
     return result;
@@ -104,11 +118,25 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
     final orderedCategories = widget.categories
         .where((c) => validIds.contains(c.id))
         .toList();
-    Sort.byTitle(orderedCategories);
+    Sort.byGradeCategoryTitle(orderedCategories);
     return orderedCategories.map((c) => c.id).toList();
   }
 
   void _onSliderChanged(int assignmentId, double rawScore, double pointsPossible) {
+    if (!_useLogged) {
+      _useLogged = true;
+      unawaited(
+        AnalyticsService().logEvent(
+          name: AnalyticsEvent.gradeCalculatorUse,
+          parameters: {
+            'category': AnalyticsCategory.featureInteraction.value,
+            'tab': GradeCalculatorTab.whatCouldIGet.name,
+            'mode': widget.mode.name,
+            'term_week': ?widget.termWeek,
+          },
+        ),
+      );
+    }
     setState(() {
       _projections[assignmentId] = pointsPossible > 0 ? rawScore / pointsPossible * 100 : 0;
     });
@@ -127,19 +155,17 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CourseTitleLabel(title: widget.courseTitle, color: widget.courseColor),
-        const SizedBox(height: 4),
-        GradeLabel(
-          grade: GradeHelper.gradeForDisplay(widget.currentOverallGrade),
-          userSettings: widget.userSettings,
-        ),
-        const SizedBox(height: 12),
-
-        if (widget.ungradedAssignments.isEmpty)
-          const EmptyCard(
+        if (!widget.hasAssignments)
+          EmptyCard(
+            icon: Icons.hourglass_empty,
+            title: AppLocalizations.of(context).gradeCalculatorComeBackLaterTitle,
+            message: AppLocalizations.of(context).gradeProjectionNeedsAssignmentsMessage,
+          )
+        else if (widget.ungradedAssignments.isEmpty)
+          EmptyCard(
             icon: Icons.check_circle_outline,
-            title: 'All caught up',
-            message: 'Check back again when you have ungraded work to use this feature.',
+            title: AppLocalizations.of(context).gradeProjectionAllCaughtUpTitle,
+            message: AppLocalizations.of(context).gradeProjectionAllCaughtUpMessage,
           )
         else
           Expanded(
@@ -156,13 +182,16 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
           ),
 
         const SizedBox(height: 12),
-        _buildProjectedGradeStatus(context),
-        const SizedBox(height: 12),
+        if (_projectedGrade >= 0) ...[
+          _buildProjectedGradeStatus(context),
+          const SizedBox(height: 12),
+        ],
 
         HeliumElevatedButton(
-          buttonText: 'Reset',
+          buttonText: AppLocalizations.of(context).gradeProjectionResetButton,
           backgroundColor: context.colorScheme.onSurfaceVariant,
           onPressed: _onReset,
+          enabled: widget.ungradedAssignments.isNotEmpty,
         ),
       ],
     );
@@ -182,11 +211,11 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
           padding: const EdgeInsets.only(top: 8, bottom: 4),
           child: category != null
               ? CategoryTitleLabel(
-                  title: category.title,
+                  title: category.displayTitle,
                   color: category.color,
                   compact: true,
                 )
-              : Text('Category', style: AppStyles.formLabel(context)),
+              : Text(AppLocalizations.of(context).gradeCalculatorCategoryLabel, style: AppStyles.formLabel(context)),
         ),
         const SizedBox(height: 4),
         for (final item in assignments)
@@ -228,19 +257,24 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
           Row(
             children: [
               Expanded(
-                child: SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    activeTrackColor: widget.courseColor,
-                    thumbColor: widget.courseColor,
-                    overlayColor: widget.courseColor.withValues(alpha: 0.2),
-                    valueIndicatorTextStyle: AppStyles.buttonText(context),
-                  ),
-                  child: Slider(
-                    value: rawScore,
-                    min: 0,
-                    max: pp,
-                    divisions: pp.round().clamp(1, 1000),
-                    onChanged: (v) => _onSliderChanged(item.id, v, pp),
+                child: MergeSemantics(
+                  child: Semantics(
+                    label: item.title,
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        activeTrackColor: widget.courseColor,
+                        thumbColor: widget.courseColor,
+                        overlayColor: widget.courseColor.withValues(alpha: 0.2),
+                        valueIndicatorTextStyle: AppStyles.buttonText(context),
+                      ),
+                      child: Slider(
+                        value: rawScore,
+                        min: 0,
+                        max: pp,
+                        divisions: pp.round().clamp(1, 1000),
+                        onChanged: (v) => _onSliderChanged(item.id, v, pp),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -262,12 +296,66 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
   Widget _buildProjectedGradeStatus(BuildContext context) {
     final grade = _projectedGrade;
     if (grade < 0) return const SizedBox.shrink();
+    if (widget.mode == GradeCalculatorMode.termGpa) {
+      return _buildProjectedGpaStatus(context, widget.gpa!, grade);
+    }
 
     final threshold = widget.userSettings.atRiskThreshold.toDouble();
-    final text = 'Projected grade: ${GradeHelper.gradeForDisplay(grade)}';
+    final text = AppLocalizations.of(context).gradeProjectionGradeStatus(GradeHelper.gradeForDisplay(grade));
 
     return grade >= threshold
         ? SuccessContainer(text: text)
         : WarningContainer(text: text);
+  }
+
+  Widget _buildProjectedGpaStatus(
+    BuildContext context,
+    GradeCalculatorGpa gpa,
+    double grade,
+  ) {
+    final gradePoint = GradeHelper.gradePointFor(grade, gpa.gradeScale)!;
+    final termGpa = gpa.termGpaWith(gradePoint)!;
+    final cumulativeGpa = Responsive.isNarrowMobile(context)
+        ? null
+        : gpa.cumulativeGpaWith(gradePoint);
+
+    final l10n = AppLocalizations.of(context);
+    final termText = GradeHelper.gradePointForDisplay(termGpa);
+    final termChange = _gpaChange(gpa.termGpa, termGpa);
+    final String text;
+    if (cumulativeGpa == null) {
+      text = l10n.gradeProjectionGpaStatus(termChange == null ? 'none' : 'changed', termText, termChange ?? '');
+    } else {
+      final allChange = _gpaChange(gpa.cumulativeGpa, cumulativeGpa);
+      final changes = switch ((termChange != null, allChange != null)) {
+        (true, true) => 'both',
+        (true, false) => 'term',
+        (false, true) => 'all',
+        (false, false) => 'none',
+      };
+      text = l10n.gradeProjectionGpaWithAllStatus(
+        changes,
+        termText,
+        termChange ?? '',
+        GradeHelper.gradePointForDisplay(cumulativeGpa),
+        allChange ?? '',
+      );
+    }
+
+    final currentGpa = gpa.termGpa;
+    final holdsOrImproves = currentGpa == null ||
+        gpa.holdsOrImproves(
+          GradeHelper.displayedGpa(currentGpa),
+          GradeHelper.displayedGpa(termGpa),
+        );
+    return holdsOrImproves ? SuccessContainer(text: text) : WarningContainer(text: text);
+  }
+
+  String? _gpaChange(double? current, double projected) {
+    if (current == null) return null;
+    final change = GradeHelper.displayedGpa(projected) - GradeHelper.displayedGpa(current);
+    if (change == 0) return null;
+    final amount = GradeHelper.gradePointForDisplay(change.abs());
+    return change > 0 ? '+$amount' : '-$amount';
   }
 }

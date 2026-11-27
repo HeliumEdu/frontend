@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
@@ -81,28 +82,35 @@ class _ColorPickerWidgetState extends State<_ColorPickerWidget> {
             },
             availableColors: HeliumColors.preferredColors,
             itemBuilder: (color, isCurrentColor, changeColor) {
-              return InkWell(
-                onTap: changeColor,
-                borderRadius: BorderRadius.circular(4),
-                child: Container(
-                    margin: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: color,
-                      borderRadius: BorderRadius.circular(4.0),
-                      border: Border.all(
-                        color: context.colorScheme.outline.withValues(
-                          alpha: 0.2,
+              return Semantics(
+                button: true,
+                label: AppLocalizations.of(context).colorPickerSwatchLabel(
+                  HeliumColors.preferredColors.indexOf(color) + 1,
+                  HeliumColors.preferredColors.length,
+                ),
+                child: InkWell(
+                  onTap: changeColor,
+                  borderRadius: BorderRadius.circular(4),
+                  child: Container(
+                      margin: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: color,
+                        borderRadius: BorderRadius.circular(4.0),
+                        border: Border.all(
+                          color: context.colorScheme.outline.withValues(
+                            alpha: 0.2,
+                          ),
                         ),
                       ),
+                      child: isCurrentColor
+                          ? Icon(
+                              Icons.check,
+                              color: HeliumColors.contrastingTextColor(color),
+                              size: 15.0,
+                            )
+                          : null,
                     ),
-                    child: isCurrentColor
-                        ? Icon(
-                            Icons.check,
-                            color: HeliumColors.contrastingTextColor(color),
-                            size: 15.0,
-                          )
-                        : null,
-                  ),
+                ),
               );
             },
             layoutBuilder: (context, colors, child) {
@@ -136,7 +144,7 @@ class _ColorPickerWidgetState extends State<_ColorPickerWidget> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'Custom color',
+                  AppLocalizations.of(context).colorPickerCustomButton,
                   style: AppStyles.formText(context).copyWith(color: context.colorScheme.primary),
                 ),
                 const SizedBox(width: 8),
@@ -184,7 +192,7 @@ class _ColorPickerWidgetState extends State<_ColorPickerWidget> {
                 color: context.colorScheme.primary,
               ),
               label: Text(
-                'Presets',
+                AppLocalizations.of(context).colorPickerPresetsButton,
                 style: AppStyles.formText(context).copyWith(color: context.colorScheme.primary),
               ),
             ),
@@ -193,14 +201,14 @@ class _ColorPickerWidgetState extends State<_ColorPickerWidget> {
               child: HeliumElevatedButton(
                 onPressed: widget.onCancel,
                 backgroundColor: context.colorScheme.outline,
-                buttonText: 'Cancel',
+                buttonText: AppLocalizations.of(context).commonCancelButton,
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: HeliumElevatedButton(
                 onPressed: () => widget.onSelect(pickerColor),
-                buttonText: 'Select',
+                buttonText: AppLocalizations.of(context).commonSelectButton,
               ),
             ),
           ],

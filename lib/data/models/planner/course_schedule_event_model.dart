@@ -7,12 +7,9 @@ import 'package:heliumapp/utils/planner_helper.dart';
 
 class CourseScheduleEventModel extends PlannerItemBaseModel {
   final String ownerId;
+  final int? scheduleId;
+  final Uri? url;
   final String comments;
-  final String? recurrenceRule;
-
-  /// Exception dates are computed client-side by merging course and
-  /// course-group exceptions. They are never present in API JSON.
-  final List<DateTime> exceptionDates;
 
   CourseScheduleEventModel({
     required super.id,
@@ -22,14 +19,15 @@ class CourseScheduleEventModel extends PlannerItemBaseModel {
     required super.start,
     required super.end,
     required super.priority,
-    required super.url,
+    required this.url,
     required this.comments,
     required super.attachments,
     required super.reminders,
     required super.color,
     required this.ownerId,
-    this.recurrenceRule,
-    required this.exceptionDates,
+    this.scheduleId,
+    super.recurrenceRule,
+    required super.exceptionDates,
   }) : super(plannerItemType: PlannerItemType.courseSchedule);
 
   factory CourseScheduleEventModel.fromJson(Map<String, dynamic> json) {
@@ -53,6 +51,28 @@ class CourseScheduleEventModel extends PlannerItemBaseModel {
       color: HeliumColors.hexToColor(json['color']),
       recurrenceRule: json['recurrence_rule'],
       exceptionDates: const [],
+    );
+  }
+
+  @override
+  CourseScheduleEventModel copyWith({DateTime? start, DateTime? end}) {
+    return CourseScheduleEventModel(
+      id: id,
+      title: title,
+      allDay: allDay,
+      showEndTime: showEndTime,
+      start: start ?? this.start,
+      end: end ?? this.end,
+      priority: priority,
+      url: url,
+      comments: comments,
+      attachments: attachments,
+      reminders: reminders,
+      color: color,
+      ownerId: ownerId,
+      scheduleId: scheduleId,
+      recurrenceRule: recurrenceRule,
+      exceptionDates: exceptionDates,
     );
   }
 }

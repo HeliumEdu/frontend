@@ -2,12 +2,16 @@ import 'dart:ui';
 
 import 'package:heliumapp/data/models/base_model.dart';
 import 'package:heliumapp/data/models/planner/grade_category_model.dart';
+import 'package:heliumapp/data/models/planner/grade_scale_band_model.dart';
 import 'package:heliumapp/data/models/planner/homework_series_item_model.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/conversion_helpers.dart';
 
 class GradeCourseModel extends BaseTitledModel {
   final double overallGrade;
+  final double credits;
+  final double? gradePoint;
+  final List<GradeScaleBandModel> gradeScale;
   final Color color;
   final double? trend;
   final int numHomework;
@@ -22,6 +26,9 @@ class GradeCourseModel extends BaseTitledModel {
     required super.id,
     required super.title,
     required this.overallGrade,
+    required this.credits,
+    required this.gradePoint,
+    required this.gradeScale,
     required this.color,
     this.trend,
     required this.numHomework,
@@ -51,11 +58,19 @@ class GradeCourseModel extends BaseTitledModel {
     return ungraded;
   }
 
+  List<GradeCategoryModel> get categoriesNotCounted {
+    if (!categories.any((c) => c.weight > 0)) return const [];
+    return categories.where((c) => c.weight <= 0 && c.numHomeworkGraded > 0).toList();
+  }
+
   factory GradeCourseModel.fromJson(Map<String, dynamic> json) {
     return GradeCourseModel(
       id: json['id'],
       title: json['title'],
       overallGrade: toDouble(json['overall_grade'])!,
+      credits: toDouble(json['credits'])!,
+      gradePoint: toGradedDouble(json['grade_point']),
+      gradeScale: GradeScaleBandModel.listFromJson(json['grade_scale']),
       color: HeliumColors.hexToColor(json['color']),
       trend: (json['trend'] as num?)?.toDouble(),
       numHomework: json['num_homework'],

@@ -2,12 +2,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/ui/components/hover_tap_target.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 import 'package:heliumapp/data/models/planner/event_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
 import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
+import 'package:heliumapp/utils/planner_helper.dart';
 
 /// Row of meta indicators (linked note, resources, attachments, reminders) for
 /// a [PlannerItemBaseModel]; shared by the planner tooltip and todos grid.
@@ -32,6 +34,7 @@ class PlannerItemMetaRow extends StatelessWidget {
   final int? maxEntries;
 
   final bool showReminders;
+  final bool showRecurrence;
 
   const PlannerItemMetaRow({
     super.key,
@@ -47,6 +50,7 @@ class PlannerItemMetaRow extends StatelessWidget {
     this.onOpenResources,
     this.maxEntries = 3,
     this.showReminders = true,
+    this.showRecurrence = true,
   });
 
   static bool hasAny(
@@ -54,8 +58,10 @@ class PlannerItemMetaRow extends StatelessWidget {
     int pulledThroughAttachmentCount = 0,
     int resourceCount = 0,
     bool includeReminders = true,
+    bool includeRecurrence = true,
   }) {
     if (_linkedNoteId(plannerItem) != null) return true;
+    if (includeRecurrence && PlannerHelper.isRepeatingItem(plannerItem)) return true;
     if (plannerItem is HomeworkModel && resourceCount > 0) return true;
     if (plannerItem.attachments.isNotEmpty) return true;
     if (pulledThroughAttachmentCount > 0) return true;
@@ -81,10 +87,20 @@ class PlannerItemMetaRow extends StatelessWidget {
     if (_linkedNoteId(item) != null) {
       entries.add(
         _MetaEntry.iconOnly(
-          icon: Icons.library_books,
+          icon: Icons.library_books_outlined,
           color: context.colorScheme.primary,
-          onTap: onOpenInNotebook == null ? null : (_) => onOpenInNotebook!(),
-          tooltip: onOpenInNotebook != null ? 'Open in Notebook' : null,
+          action: onOpenInNotebook == null
+              ? null
+              : (onTap: (_) => onOpenInNotebook!(), tooltip: AppLocalizations.of(context).notesOpenInNotebookButton),
+        ),
+      );
+    }
+
+    if (showRecurrence && PlannerHelper.isRepeatingItem(item)) {
+      entries.add(
+        _MetaEntry.iconOnly(
+          icon: Icons.repeat,
+          color: context.colorScheme.primary.withValues(alpha: 0.9),
         ),
       );
     }
@@ -97,8 +113,9 @@ class PlannerItemMetaRow extends StatelessWidget {
           icon: Icons.attachment,
           count: attachmentCount,
           color: context.semanticColors.success.withValues(alpha: 0.9),
-          onTap: onOpenAttachments,
-          tooltip: onOpenAttachments != null ? 'Show attachments' : null,
+          action: onOpenAttachments == null
+              ? null
+              : (onTap: onOpenAttachments!, tooltip: AppLocalizations.of(context).attachmentsShowTooltip),
         ),
       );
     }
@@ -109,8 +126,9 @@ class PlannerItemMetaRow extends StatelessWidget {
           icon: Icons.book_outlined,
           count: resources.length,
           color: userSettings.resourceColor.withValues(alpha: 0.9),
-          onTap: onOpenResources,
-          tooltip: onOpenResources != null ? 'Show resources' : null,
+          action: onOpenResources == null
+              ? null
+              : (onTap: onOpenResources!, tooltip: AppLocalizations.of(context).plannerShowResourcesTooltip),
         ),
       );
     }
@@ -129,9 +147,9 @@ class PlannerItemMetaRow extends StatelessWidget {
         ? entries
         : entries.take(maxEntries!).toList();
     double startPadding(int i) =>
-        i > 0 && visible[i].onTap != null ? groupGap / 2 : 0;
+        i > 0 && visible[i].action != null ? groupGap / 2 : 0;
     double endPadding(int i) =>
-        i < visible.length - 1 && visible[i].onTap != null ? groupGap / 2 : 0;
+        i < visible.length - 1 && visible[i].action != null ? groupGap / 2 : 0;
     final verticalPadding = math.max(
       0.0,
       (HoverTapTarget.extentOf(context) - iconSize) / 2,
@@ -176,38 +194,40 @@ class PlannerItemMetaRow extends StatelessWidget {
             ],
           );
 
-    final onTap = entry.onTap;
-    if (onTap == null) return visual;
+    final action = entry.action;
+    if (action == null) return visual;
 
     return HoverTapTarget(
-      onTap: onTap,
+      onTap: action.onTap,
       color: entry.color,
-      tooltip: entry.tooltip,
+      tooltip: action.tooltip,
       hitPadding: hitPadding,
       child: visual,
     );
   }
 }
 
+typedef _MetaAction = ({
+  void Function(BuildContext anchorContext) onTap,
+  String tooltip,
+});
+
 class _MetaEntry {
   final IconData icon;
   final int? count;
   final Color color;
-  final void Function(BuildContext anchorContext)? onTap;
-  final String? tooltip;
+  final _MetaAction? action;
 
   _MetaEntry.count({
     required this.icon,
     required int this.count,
     required this.color,
-    this.onTap,
-    this.tooltip,
+    this.action,
   });
 
   _MetaEntry.iconOnly({
     required this.icon,
     required this.color,
-    this.onTap,
-    this.tooltip,
+    this.action,
   }) : count = null;
 }

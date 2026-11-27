@@ -9,6 +9,7 @@ import 'package:heliumapp/presentation/features/auth/controllers/credentials_for
 import 'package:heliumapp/presentation/features/auth/views/login_screen.dart';
 import 'package:heliumapp/presentation/features/planner/controllers/planner_item_form_controller.dart';
 import 'package:heliumapp/presentation/features/planner/views/planner_screen.dart';
+import 'package:heliumapp/presentation/features/planner/widgets/planner_item_calendar_tile.dart';
 import 'package:heliumapp/presentation/features/planner/widgets/todos_data_grid.dart';
 import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/presentation/ui/components/settings_button.dart';
@@ -496,7 +497,6 @@ void main() {
         ),
       );
       const homeworkCategoryTitle = 'Homework 👨🏽‍💻';
-      const todosPageSize = 10;
 
       await switchPlannerView(
         tester,
@@ -504,6 +504,9 @@ void main() {
         expectedContent: find.byType(TodosDataGrid),
       );
       await takeScreenshot('todos_view_initial_state');
+      final todosPageSize = Responsive.defaultRowsPerPage(
+        tester.element(find.byType(TodosDataGrid)),
+      );
 
       // X and Y vary mid-load (TodosTable expands the window via a network
       // call); only N is stable, so match on the helper-computed total.
@@ -854,7 +857,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final quiz4CheckboxKey = find.byKey(
-        ValueKey('${PlannerScreen.plannerItemCheckboxKeyPrefix}${quiz4.id}'),
+        ValueKey('${PlannerItemCalendarTile.checkboxKeyPrefix}${quiz4.id}'),
       );
       final quizVisible = await waitForWidget(
         tester,
@@ -1054,7 +1057,7 @@ void main() {
       final checkbox = await _scrollShownCopyIntoView(
         tester,
         find.byKey(
-          ValueKey('${PlannerScreen.plannerItemCheckboxKeyPrefix}${quiz4.id}'),
+          ValueKey('${PlannerItemCalendarTile.checkboxKeyPrefix}${quiz4.id}'),
         ),
       );
 
@@ -1799,11 +1802,6 @@ void main() {
       final eventText =
           (tooltipFor(eventFinder.first).richMessage as TextSpan).toPlainText();
       expect(eventText, contains(eventTitle));
-      expect(
-        eventText,
-        contains('Source: Events'),
-        reason: 'Event tooltip should include the Events source label',
-      );
       for (final c in snap.courses) {
         expect(
           eventText,

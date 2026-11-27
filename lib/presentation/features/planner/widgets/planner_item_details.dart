@@ -18,14 +18,18 @@ import 'package:heliumapp/data/models/planner/planner_item_base_model.dart';
 import 'package:heliumapp/data/models/planner/request/event_request_model.dart';
 import 'package:heliumapp/data/models/planner/request/homework_request_model.dart';
 import 'package:heliumapp/data/models/planner/resource_model.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_event.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/planneritem_state.dart';
 import 'package:heliumapp/presentation/features/planner/controllers/planner_item_form_controller.dart';
 import 'package:heliumapp/presentation/features/planner/dialogs/confirm_delete_dialog.dart';
+import 'package:heliumapp/presentation/features/planner/dialogs/recurrence_scope_dialog.dart';
+import 'package:heliumapp/presentation/features/planner/widgets/recurrence_picker.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/linked_note_form_fields.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/core/linked_note_form.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
+import 'package:heliumapp/presentation/ui/components/label_delete_action.dart';
 import 'package:heliumapp/presentation/ui/components/select_field.dart';
 import 'package:heliumapp/presentation/ui/feedback/info_container.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
@@ -55,6 +59,7 @@ import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:logging/logging.dart';
 import 'package:timezone/standalone.dart' as tz;
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
+import 'package:heliumapp/utils/sort_helpers.dart';
 
 final _log = Logger('presentation.widgets');
 
@@ -63,6 +68,8 @@ class PlannerItemDetails extends StatefulWidget {
   final int? homeworkId;
   final bool? initialIsEvent;
   final DateTime? initialDate;
+
+  final DateTime? occurrenceStart;
   final bool isFromMonthView;
   final bool isEdit;
   final bool isNew;
@@ -78,6 +85,7 @@ class PlannerItemDetails extends StatefulWidget {
     this.homeworkId,
     this.initialIsEvent,
     this.initialDate,
+    this.occurrenceStart,
     this.isFromMonthView = false,
     required this.isEdit,
     required this.isNew,
@@ -111,15 +119,20 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
   late bool _isEvent;
   PlannerItemBaseModel? _plannerItem;
   List<CourseGroupModel> _courseGroups = [];
+  bool _isOutsideTodosWindow = false;
   List<CourseModel> _courses = [];
   List<DropDownItem<CourseModel>> _courseItems = [];
   CourseModel? _itemCourse;
   List<CourseScheduleModel> _courseSchedules = [];
   List<CategoryModel> _categories = [];
   List<DropDownItem<CategoryModel>> _categoryItems = [];
+  Set<int> _weightedCourseIds = {};
   List<ResourceModel> _resources = [];
   String? _preferredCategoryName;
   List<String> _preferredResourceNames = [];
+  RecurrenceDraft? _recurrence = const RecurrenceDraft();
+  RecurrenceDraft? _originalRecurrence = const RecurrenceDraft();
+  String? _originalRecurrenceRule;
 
   @override
   void initState() {
@@ -173,7 +186,11 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
   });
 
   @override
-  String get itemNoun => _isEvent ? 'event' : 'assignment';
+  String get conflictItem => _isEvent ? 'event' : 'assignment';
+
+  /// Whether the assignment last submitted falls outside the dates the Todos
+  /// view shows.
+  bool get isOutsideTodosWindow => _isOutsideTodosWindow;
 
   @override
   ({int? homeworkId, int? eventId, int? resourceId, int? courseId}) get linkedItem => (
@@ -197,12 +214,12 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
       listener: (context, state) {
         if (state is PlannerItemScreenDataFetched &&
             state.matches(homeworkId: _homeworkId, eventId: _eventId)) {
-          _populateInitialStateData(state);
+          _populateScreenData(state);
         } else if (state is PlannerItemScreenDataFailed &&
             isLoading &&
             state.matches(homeworkId: _homeworkId, eventId: _eventId)) {
           setState(() {
-            _error = state.message ?? HeliumException.unexpectedError;
+            _error = state.message ?? HeliumException.unexpectedErrorMessage;
             isLoading = false;
           });
         }
@@ -257,7 +274,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
       children: [
         Expanded(
           child: HeliumFullScreenScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            keyboardDismissBehavior: PlatformBehavior.keyboardDismissBehavior,
             child: Form(
               key: formController.formKey,
               child: Column(
@@ -266,20 +283,20 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Details', style: AppStyles.featureText(context)),
+                      Text(AppLocalizations.of(context).plannerItemDetailsStep, style: AppStyles.featureText(context)),
                       if (!widget.isEdit && _courses.isNotEmpty)
                         SegmentedButton<bool>(
                           showSelectedIcon: false,
-                          segments: const [
+                          segments: [
                             ButtonSegment<bool>(
                               value: false,
-                              tooltip: 'Assignment',
-                              icon: Icon(AppConstants.assignmentIcon),
+                              tooltip: AppLocalizations.of(context).plannerItemAssignmentTooltip,
+                              icon: const Icon(AppConstants.assignmentIcon),
                             ),
                             ButtonSegment<bool>(
                               value: true,
-                              tooltip: 'Event',
-                              icon: Icon(AppConstants.eventIcon),
+                              tooltip: AppLocalizations.of(context).plannerItemEventTooltip,
+                              icon: const Icon(AppConstants.eventIcon),
                             ),
                           ],
                           selected: {_isEvent},
@@ -302,7 +319,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
                   const SizedBox(height: 14),
                   LabelAndTextFormField(
                     key: const Key(PlannerItemFormController.titleField),
-                    label: 'Title',
+                    label: AppLocalizations.of(context).plannerItemTitleLabel,
                     autofocus: PlatformBehavior.autofocusesOnOpen,
                     focusNode: _titleFocusNode,
                     controller: formController.titleController,
@@ -317,7 +334,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
                     _buildNoClassesNotice(),
                   if (!_isEvent) ...[
                     DropDown(
-                      label: 'Class',
+                      label: AppLocalizations.of(context).plannerItemClassLabel,
                       initialValue: _courseItems.firstWhereOrNull(
                         (c) => c.id == formController.selectedCourse,
                       ),
@@ -335,7 +352,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
                       Expanded(
                         child: HeliumCheckboxListTile(
                           title: Text(
-                            'All Day',
+                            AppLocalizations.of(context).plannerItemAllDayLabel,
                             style: AppStyles.formLabel(context),
                           ),
                           value: formController.isAllDay,
@@ -356,7 +373,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
                       Expanded(
                         child: HeliumCheckboxListTile(
                           title: Text(
-                            'Show End',
+                            AppLocalizations.of(context).plannerItemShowEndLabel,
                             style: AppStyles.formLabel(context),
                           ),
                           value: formController.showEndDateTime,
@@ -375,6 +392,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
                   ),
                   const SizedBox(height: 5),
                   _buildDateTimeSection(context),
+                  const SizedBox(height: 16),
+                  _buildRecurrenceSection(context),
                   const SizedBox(height: 16),
                   const Divider(),
                   const SizedBox(height: 12),
@@ -408,7 +427,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
             Expanded(
               child: _buildDatePicker(
                 context,
-                'Start Date',
+                AppLocalizations.of(context).plannerItemStartDateLabel,
                 formController.startDate,
                 () => _selectDate(context, true),
               ),
@@ -418,7 +437,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
               Expanded(
                 child: _buildDatePicker(
                   context,
-                  'End Date',
+                  AppLocalizations.of(context).plannerItemEndDateLabel,
                   formController.endDate,
                   () => _selectDate(context, false),
                 ),
@@ -433,7 +452,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
               Expanded(
                 child: _buildTimePicker(
                   context,
-                  'Start Time',
+                  AppLocalizations.of(context).plannerItemStartTimeLabel,
                   formController.startTime,
                   () => _selectTime(context, true),
                 ),
@@ -443,7 +462,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
                 Expanded(
                   child: _buildTimePicker(
                     context,
-                    'End Time',
+                    AppLocalizations.of(context).plannerItemEndTimeLabel,
                     formController.endTime,
                     () => _selectTime(context, false),
                   ),
@@ -482,7 +501,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         DropDown(
-          label: 'Category',
+          label: AppLocalizations.of(context).plannerItemCategoryLabel,
           initialValue: _categoryItems.firstWhereOrNull(
             (c) => c.id == formController.selectedCategory,
           ),
@@ -498,7 +517,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
           },
         ),
         const SizedBox(height: 14),
-        Text('Resources', style: AppStyles.formLabel(context)),
+        Text(AppLocalizations.of(context).plannerItemResourcesLabel, style: AppStyles.formLabel(context)),
         const SizedBox(height: 9),
         SelectField<ResourceModel>(
           items: filteredResources,
@@ -509,11 +528,14 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
           },
           enabled: formController.selectedCourse != null &&
               filteredResources.isNotEmpty,
-          buttonLabel: 'Select resources',
+          buttonLabel: AppLocalizations.of(context).plannerItemSelectResourcesButton,
           labelBuilder: (item, onDelete) => ResourceTitleLabel(
             title: item.title,
             userSettings: widget.userSettings,
-            onDelete: onDelete,
+            deleteAction: LabelDeleteAction(
+              onPressed: onDelete,
+              label: AppLocalizations.of(context).commonRemoveLabel,
+            ),
           ),
         ),
         const SizedBox(height: 14),
@@ -522,40 +544,42 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
   }
 
   Widget _buildPrioritySlider(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Priority', style: AppStyles.formLabel(context)),
-        const SizedBox(height: 9),
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            activeTrackColor: HeliumColors.getColorForPriority(
-              formController.priorityValue,
+    return MergeSemantics(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(AppLocalizations.of(context).plannerItemPriorityLabel, style: AppStyles.formLabel(context)),
+          const SizedBox(height: 9),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: HeliumColors.getColorForPriority(
+                formController.priorityValue,
+              ),
+              thumbColor: HeliumColors.getColorForPriority(
+                formController.priorityValue,
+              ),
+              overlayColor: HeliumColors.getColorForPriority(
+                formController.priorityValue,
+              ).withValues(alpha: 0.2),
+              valueIndicatorTextStyle: AppStyles.buttonText(context),
             ),
-            thumbColor: HeliumColors.getColorForPriority(
-              formController.priorityValue,
+            child: Slider(
+              value: formController.priorityValue,
+              min: 0,
+              max: 100,
+              divisions: 10,
+              label: '${(formController.priorityValue / 10).round()}',
+              onChanged: (value) {
+                formController.markChanged();
+                Feedback.forTap(context);
+                setState(() {
+                  formController.priorityValue = value;
+                });
+              },
             ),
-            overlayColor: HeliumColors.getColorForPriority(
-              formController.priorityValue,
-            ).withValues(alpha: 0.2),
-            valueIndicatorTextStyle: AppStyles.buttonText(context),
           ),
-          child: Slider(
-            value: formController.priorityValue,
-            min: 0,
-            max: 100,
-            divisions: 10,
-            label: '${(formController.priorityValue / 10).round()}',
-            onChanged: (value) {
-              formController.markChanged();
-              Feedback.forTap(context);
-              setState(() {
-                formController.priorityValue = value;
-              });
-            },
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -564,17 +588,26 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
       padding: const EdgeInsets.only(bottom: 14),
       child: InfoContainer(
         text:
-            'Once you\'ve created at least one Class shown on the Planner, '
-            'you can create either an Event or an Assignment here.',
+            AppLocalizations.of(context).plannerItemNoClassesInfo,
         trailing: HeliumIconButton(
           icon: Icons.school,
           backgroundColor: context.colorScheme.onSurfaceVariant,
-          tooltip: 'Add a Class',
+          label: AppLocalizations.of(context).plannerItemAddClassLabel,
           onPressed: () =>
               widget.onNavigateRequested?.call(AppRoute.coursesScreen),
         ),
       ),
     );
+  }
+
+  bool get _showsGradeField {
+    final category = _categories.firstWhereOrNull(
+      (c) => c.id == formController.selectedCategory,
+    );
+    final isNotGraded = category != null &&
+        category.weight <= 0 &&
+        _weightedCourseIds.contains(category.course);
+    return formController.isCompleted && !isNotGraded;
   }
 
   Widget _buildCompletionSection(BuildContext context) {
@@ -590,7 +623,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
                 width: 140,
                 child: HeliumCheckboxListTile(
                   key: const Key(PlannerItemFormController.completeField),
-                  title: Text('Complete', style: AppStyles.formLabel(context)),
+                  title: Text(AppLocalizations.of(context).plannerItemCompleteLabel, style: AppStyles.formLabel(context)),
                   value: formController.isCompleted,
                   onChanged: (value) {
                     formController.markChanged();
@@ -602,12 +635,12 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
                   contentPadding: EdgeInsets.zero,
                 ),
               ),
-              if (formController.isCompleted) ...[
+              if (_showsGradeField) ...[
                 const SizedBox(width: 8),
                 Expanded(
                   child: LabelAndTextFormField(
                     key: const Key(PlannerItemFormController.gradeField),
-                    hintText: 'Grade',
+                    hintText: AppLocalizations.of(context).plannerItemGradeHint,
                     controller: formController.gradeController,
                     inputFormatters: [
                       FilteringTextInputFormatter.allow(RegExp(r'[0-9.,/]')),
@@ -655,160 +688,304 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
         return;
       }
 
-      // Warn if homework dates fall outside the course's date range
-      if (!_isEvent && selectedCourse != null) {
-        final courseStart = HeliumDateTime.dateOnly(selectedCourse.startDate);
-        final courseEnd = HeliumDateTime.dateOnly(selectedCourse.endDate);
-        final homeworkStart = HeliumDateTime.dateOnly(formController.startDate);
-        final homeworkEnd = HeliumDateTime.dateOnly(formController.endDate);
-
-        if (homeworkStart.isBefore(courseStart) ||
-            homeworkEnd.isAfter(courseEnd)) {
-          _log.info('Assignment dates fall outside course date range (courseId=${selectedCourse.id}, courseStart=$courseStart, courseEnd=$courseEnd, homeworkStart=$homeworkStart, homeworkEnd=$homeworkEnd)');
-          SnackBarHelper.show(
-            context,
-            "This assignment won't appear in the Todos view, since it is now outside the class's date range.",
-            type: SnackType.info,
+      _isOutsideTodosWindow = !_isEvent &&
+          PlannerHelper.isOutsideTodosWindow(
+            HeliumDateTime.dateOnly(formController.startDate),
+            HeliumDateTime.dateOnly(formController.endDate),
+            _courseGroups,
           );
-        }
-      }
+
+      final seriesSave = await _resolveSeriesSave();
+      if (seriesSave == null || !mounted) return;
 
       // Notify parent that action is starting (validation passed)
       setState(() => _isSubmitting = true);
       widget.onActionStarted?.call();
 
       final noteContent = buildNotesDelta(formController.notesController);
-
-      final start = HeliumDateTime.formatDateAndTimeForApi(
-        formController.startDate,
-        formController.isAllDay ? null : formController.startTime,
-        widget.userSettings.timeZone,
-      );
-
-      String end;
-      if (formController.showEndDateTime) {
-        final endDateForApi = formController.isAllDay
-            ? HeliumDateTime.addDays(formController.endDate, 1)
-            : formController.endDate;
-        end = HeliumDateTime.formatDateAndTimeForApi(
-          endDateForApi,
-          formController.isAllDay ? null : formController.endTime,
-          widget.userSettings.timeZone,
-        );
-      } else {
-        if (formController.isAllDay) {
-          final endDate = HeliumDateTime.addDays(formController.startDate, 1);
-          end = HeliumDateTime.formatDateAndTimeForApi(
-            endDate,
-            null,
-            widget.userSettings.timeZone,
-          );
-        } else {
-          end = start;
-        }
-      }
+      final bounds = _apiBounds(formController.startDate, formController.endDate);
 
       if (_isEvent) {
-        final request = EventRequestModel(
-          title: formController.titleController.text.trim(),
-          allDay: formController.isAllDay,
-          showEndTime: formController.showEndDateTime,
-          start: start,
-          end: end,
-          priority: _getPriorityValue(),
-        );
-
-        if (!mounted) return;
-        if (widget.isEdit && widget.eventId != null) {
-          context.read<PlannerItemBloc>().add(
-            UpdateEventEvent(
-              origin: EventOrigin.subScreen,
-              id: widget.eventId!,
-              request: request,
-              linkedNote: formController.linkedNoteEdit(
-                overwrite: isOverwriting,
-              ),
-              redirectToNotebook: redirect,
-              version: entityVersionToSend(
-                (_plannerItem as EventModel?)?.version,
-              ),
-            ),
-          );
-        } else {
-          context.read<PlannerItemBloc>().add(
-            CreateEventEvent(
-              origin: EventOrigin.subScreen,
-              request: request,
-              noteContent: noteContent,
-              redirectToNotebook: redirect,
-            ),
-          );
-        }
+        _submitEvent(seriesSave, bounds, noteContent, redirect);
       } else {
-        String? gradeValue;
-        if (formController.isCompleted) {
-          final gradeText = GradeHelper.normalizeFraction(formController.gradeController.text);
-          gradeValue = gradeText.isEmpty ? '-1/100' : gradeText;
-        } else if (!widget.isEdit) {
-          gradeValue = '-1/100';
-        }
-
-        final request = HomeworkRequestModel(
-          title: formController.titleController.text.trim(),
-          allDay: formController.isAllDay,
-          showEndTime: formController.showEndDateTime,
-          start: start,
-          end: end,
-          priority: _getPriorityValue(),
-          currentGrade: gradeValue,
-          completed: formController.isCompleted,
-          category: formController.selectedCategory,
-          resources: formController.selectedResources,
-          course: formController.selectedCourse!,
-        );
-
-        if (!mounted) return;
-        if (widget.isEdit && widget.homeworkId != null) {
-          // Use original course for URL path (backend filters by URL course_id)
-          final homework = _plannerItem as HomeworkModel;
-          context.read<PlannerItemBloc>().add(
-            UpdateHomeworkEvent(
-              origin: EventOrigin.subScreen,
-              courseGroupId: homework.courseGroup,
-              courseId: homework.course.id,
-              homeworkId: widget.homeworkId!,
-              request: request,
-              linkedNote: formController.linkedNoteEdit(
-                overwrite: isOverwriting,
-              ),
-              redirectToNotebook: redirect,
-              version: entityVersionToSend(homework.version),
-              previousHomework: homework,
-            ),
-          );
-        } else {
-          context.read<PlannerItemBloc>().add(
-            CreateHomeworkEvent(
-              origin: EventOrigin.subScreen,
-              courseGroupId: selectedCourse!.courseGroup,
-              courseId: selectedCourse.id,
-              request: request,
-              noteContent: noteContent,
-              redirectToNotebook: redirect,
-            ),
-          );
-        }
+        _submitHomework(seriesSave, bounds, noteContent, redirect, selectedCourse!);
       }
     } else {
       SnackBarHelper.show(
         context,
-        'Fix the highlighted fields, then try again.',
+        AppLocalizations.of(context).plannerItemFixFieldsMessage,
         type: SnackType.error,
       );
     }
   }
 
-  Future<void> _populateInitialStateData(
+  bool get _isRecurringItem {
+    final item = _plannerItem;
+    return item != null && PlannerHelper.isRepeatingItem(item);
+  }
+
+  tz.Location get _timeZone => widget.userSettings.timeZone;
+
+  DateTime get _occurrenceStart {
+    final item = _plannerItem!;
+    return _isRecurringItem ? widget.occurrenceStart ?? item.start : item.start;
+  }
+
+  ({String start, String end}) _apiBounds(DateTime startDate, DateTime endDate) {
+    final start = HeliumDateTime.formatDateAndTimeForApi(
+      startDate,
+      formController.isAllDay ? null : formController.startTime,
+      _timeZone,
+    );
+
+    if (formController.showEndDateTime) {
+      final endDateForApi = formController.isAllDay ? HeliumDateTime.addDays(endDate, 1) : endDate;
+      return (
+        start: start,
+        end: HeliumDateTime.formatDateAndTimeForApi(
+          endDateForApi,
+          formController.isAllDay ? null : formController.endTime,
+          _timeZone,
+        ),
+      );
+    }
+    if (formController.isAllDay) {
+      return (
+        start: start,
+        end: HeliumDateTime.formatDateAndTimeForApi(HeliumDateTime.addDays(startDate, 1), null, _timeZone),
+      );
+    }
+    return (start: start, end: start);
+  }
+
+  String? _composeRule(String apiStart) {
+    final draft = _recurrence;
+    if (draft == null) return null;
+    return HeliumRecurrence.compose(draft, HeliumDateTime.toLocal(DateTime.parse(apiStart), _timeZone), _timeZone);
+  }
+
+  bool get _recurrenceChanged => _recurrence != _originalRecurrence;
+
+  bool get _changesSeriesFields {
+    final item = _plannerItem!;
+    final bounds = _apiBounds(formController.startDate, formController.endDate);
+    final occurrenceStart = _occurrenceStart;
+    final occurrenceEnd = occurrenceStart.add(item.end.difference(item.start));
+    if (!DateTime.parse(bounds.start).isAtSameMomentAs(occurrenceStart) ||
+        !DateTime.parse(bounds.end).isAtSameMomentAs(occurrenceEnd) ||
+        formController.titleController.text.trim() != item.title ||
+        formController.isAllDay != item.allDay ||
+        formController.showEndDateTime != item.showEndTime ||
+        _getPriorityValue() != item.priority) {
+      return true;
+    }
+    if (item is HomeworkModel) {
+      return formController.selectedCategory != item.category.id ||
+          !const SetEquality<int>().equals(
+            formController.selectedResources.toSet(),
+            item.resources.map((resource) => resource.id).toSet(),
+          );
+    }
+    return false;
+  }
+
+  Future<_SeriesSave?> _resolveSeriesSave() async {
+    if (!widget.isEdit || !_isRecurringItem) return _SeriesSave.single;
+    if (!(_recurrence?.repeats ?? true)) return _SeriesSave.single;
+    if (!_isEvent && formController.isCompleted) return _SeriesSave.thisOccurrence;
+    if (_recurrenceChanged || !_changesSeriesFields) return _SeriesSave.all;
+
+    final scope = await showRecurrenceScopeDialog(
+      context: context,
+      action: RecurrenceScopeAction.edit,
+      isEvent: _isEvent,
+      thisDetail: AppLocalizations.of(context).plannerKeepsRemindersDetail,
+    );
+    if (scope == null) return null;
+    return scope == RecurrenceScope.thisOccurrence ? _SeriesSave.thisOccurrence : _SeriesSave.all;
+  }
+
+  ({String? rule, bool clearRule, DateTime? occurrenceStart}) _recurrenceChange(_SeriesSave seriesSave, String start) {
+    return switch (seriesSave) {
+      _SeriesSave.all => (
+          rule: _recurrenceChanged ? _composeRule(start) : null,
+          clearRule: false,
+          occurrenceStart: _occurrenceStart,
+        ),
+      _SeriesSave.thisOccurrence => (rule: null, clearRule: false, occurrenceStart: _occurrenceStart),
+      _SeriesSave.single when _isRecurringItem => (rule: null, clearRule: true, occurrenceStart: null),
+      _SeriesSave.single => (
+          rule: _recurrenceChanged || !widget.isEdit ? _composeRule(start) : null,
+          clearRule: false,
+          occurrenceStart: null,
+        ),
+    };
+  }
+
+  void _submitEvent(
+    _SeriesSave seriesSave,
+    ({String start, String end}) bounds,
+    Map<String, dynamic>? noteContent,
+    bool redirect,
+  ) {
+    final event = _plannerItem as EventModel?;
+    final recurrence = _recurrenceChange(seriesSave, bounds.start);
+
+    final request = EventRequestModel(
+      title: formController.titleController.text.trim(),
+      allDay: formController.isAllDay,
+      showEndTime: formController.showEndDateTime,
+      start: bounds.start,
+      end: bounds.end,
+      priority: _getPriorityValue(),
+      recurrenceRule: recurrence.rule,
+      clearRecurrenceRule: recurrence.clearRule,
+    );
+
+    if (!mounted) return;
+    if (widget.isEdit && widget.eventId != null) {
+      context.read<PlannerItemBloc>().add(
+        UpdateEventEvent(
+          origin: EventOrigin.subScreen,
+          id: widget.eventId!,
+          request: request,
+          linkedNote: formController.linkedNoteEdit(
+            overwrite: isOverwriting,
+          ),
+          redirectToNotebook: redirect,
+          version: entityVersionToSend(event?.version),
+          occurrenceStart: recurrence.occurrenceStart,
+          onlyThisOccurrence: seriesSave == _SeriesSave.thisOccurrence,
+        ),
+      );
+    } else {
+      context.read<PlannerItemBloc>().add(
+        CreateEventEvent(
+          origin: EventOrigin.subScreen,
+          request: request,
+          noteContent: noteContent,
+          redirectToNotebook: redirect,
+        ),
+      );
+    }
+  }
+
+  HomeworkRequestModel _homeworkRequest(
+    ({String start, String end}) bounds,
+    ({String? rule, bool clearRule, DateTime? occurrenceStart}) recurrence, {
+    String? gradeValue,
+  }) {
+    return HomeworkRequestModel(
+      title: formController.titleController.text.trim(),
+      allDay: formController.isAllDay,
+      showEndTime: formController.showEndDateTime,
+      start: bounds.start,
+      end: bounds.end,
+      priority: _getPriorityValue(),
+      currentGrade: gradeValue,
+      completed: formController.isCompleted,
+      category: formController.selectedCategory,
+      resources: formController.selectedResources,
+      course: formController.selectedCourse!,
+      recurrenceRule: recurrence.rule,
+      clearRecurrenceRule: recurrence.clearRule,
+    );
+  }
+
+  void _submitHomework(
+    _SeriesSave seriesSave,
+    ({String start, String end}) bounds,
+    Map<String, dynamic>? noteContent,
+    bool redirect,
+    CourseModel selectedCourse,
+  ) {
+    String? gradeValue;
+    if (_showsGradeField) {
+      final gradeText = GradeHelper.normalizeFraction(formController.gradeController.text);
+      gradeValue = gradeText.isEmpty ? '-1/100' : gradeText;
+    } else if (!widget.isEdit) {
+      gradeValue = '-1/100';
+    }
+
+    final recurrence = _recurrenceChange(seriesSave, bounds.start);
+
+    if (!mounted) return;
+    if (widget.isEdit && widget.homeworkId != null) {
+      // Use original course for URL path (backend filters by URL course_id)
+      final homework = _plannerItem as HomeworkModel;
+      context.read<PlannerItemBloc>().add(
+        UpdateHomeworkEvent(
+          origin: EventOrigin.subScreen,
+          courseGroupId: homework.courseGroup,
+          courseId: homework.course.id,
+          homeworkId: widget.homeworkId!,
+          request: _homeworkRequest(bounds, recurrence, gradeValue: gradeValue),
+          linkedNote: formController.linkedNoteEdit(
+            overwrite: isOverwriting,
+          ),
+          redirectToNotebook: redirect,
+          version: entityVersionToSend(homework.version),
+          previousHomework: homework,
+          occurrenceStart: recurrence.occurrenceStart,
+          onlyThisOccurrence: seriesSave == _SeriesSave.thisOccurrence,
+        ),
+      );
+    } else {
+      context.read<PlannerItemBloc>().add(
+        CreateHomeworkEvent(
+          origin: EventOrigin.subScreen,
+          courseGroupId: selectedCourse.courseGroup,
+          courseId: selectedCourse.id,
+          request: _homeworkRequest(bounds, recurrence, gradeValue: gradeValue),
+          noteContent: noteContent,
+          redirectToNotebook: redirect,
+        ),
+      );
+    }
+  }
+
+  Widget _buildRecurrenceSection(BuildContext context) {
+    final course = _isEvent ? null : _courseById(formController.selectedCourse);
+    final localStart = HeliumDateTime.dateAndTimeIn(
+      formController.startDate,
+      formController.isAllDay ? null : formController.startTime,
+      _timeZone,
+    );
+    return RecurrencePicker(
+      draft: _recurrence,
+      localStart: localStart,
+      isEvent: _isEvent,
+      weekStartsOn: widget.userSettings.weekStartsOn,
+      lastUntilDate: course?.endDate,
+      onChanged: _onRecurrenceChanged,
+      customRuleDescription: _recurrence == null && _originalRecurrenceRule != null
+          ? HeliumRecurrence.describe(
+              _originalRecurrenceRule!,
+              localStart,
+              _timeZone,
+              weekStartsOn: widget.userSettings.weekStartsOn,
+            )
+          : null,
+    );
+  }
+
+  void _onRecurrenceChanged(RecurrenceDraft draft) {
+    formController.markChanged();
+    setState(() => _recurrence = draft);
+  }
+
+  void _loadRecurrence(PlannerItemBaseModel plannerItem) {
+    _originalRecurrenceRule = plannerItem.recurrenceRule;
+    _originalRecurrence = HeliumRecurrence.parse(
+      plannerItem.recurrenceRule,
+      HeliumDateTime.toLocal(plannerItem.start, _timeZone),
+      _timeZone,
+      classEndDate: plannerItem is HomeworkModel ? _courseById(plannerItem.course.id)?.endDate : null,
+    );
+    _recurrence = _originalRecurrence;
+  }
+
+  Future<void> _populateScreenData(
     PlannerItemScreenDataFetched state,
   ) async {
     setState(() {
@@ -847,8 +1024,9 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
         );
       }
       _courseSchedules = state.courseSchedules;
-      _categories = state.categories;
-      final weightedCourseIds = _categories
+      _categories = [...state.categories];
+      Sort.byCategoryTitle(_categories);
+      _weightedCourseIds = _categories
           .where((c) => c.weight > 0)
           .map((c) => c.course)
           .toSet();
@@ -857,11 +1035,11 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
             (c) => DropDownItem(
               id: c.id,
               value: c,
-              label: weightedCourseIds.contains(c.course)
+              label: _weightedCourseIds.contains(c.course)
                   ? (c.weight > 0
-                      ? '${c.title} (${HeliumNumber.formatPercent(c.weight, fractionDigits: 0)})'
-                      : '${c.title} (Not Graded)')
-                  : c.title,
+                      ? AppLocalizations.of(context).plannerItemWeightedCategoryLabel(c.displayTitle, HeliumNumber.formatPercent(c.weight, fractionDigits: 0))
+                      : AppLocalizations.of(context).plannerItemUngradedCategoryLabel(c.displayTitle))
+                  : c.displayTitle,
               iconData: Icons.category_outlined,
               iconColor: c.color,
             ),
@@ -880,6 +1058,16 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
     if (widget.isEdit) {
       final plannerItem = state.plannerItem!;
       _plannerItem = plannerItem;
+      _loadRecurrence(plannerItem);
+      final (itemStart, itemEnd) = _isRecurringItem
+          ? HeliumDateTime.occurrenceBounds(
+              plannerItem.start,
+              plannerItem.end,
+              _occurrenceStart,
+              allDay: plannerItem.allDay,
+              timeZone: _timeZone,
+            )
+          : (plannerItem.start, plannerItem.end);
 
       setState(() {
         formController.titleController.text = plannerItem.title;
@@ -888,7 +1076,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
         formController.priorityValue = plannerItem.priority.toDouble();
 
         final startDateTime = HeliumDateTime.toLocal(
-          plannerItem.start,
+          itemStart,
           widget.userSettings.timeZone,
         );
         formController.startDate = startDateTime;
@@ -897,7 +1085,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
         }
 
         final endDateTime = HeliumDateTime.toLocal(
-          plannerItem.end,
+          itemEnd,
           widget.userSettings.timeZone,
         );
         if (formController.isAllDay) {
@@ -993,8 +1181,8 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
       selectedCourse = _courses.where((c) => c.id == formController.selectedCourse).firstOrNull;
     }
 
-    final firstDate = selectedCourse?.startDate ?? DateTime.now().subtract(const Duration(days: 365 * 10));
-    final lastDate = selectedCourse?.endDate ?? DateTime.now().add(const Duration(days: 365 * 10));
+    final firstDate = selectedCourse?.startDate ?? HeliumDateTime.earliestPickableDate();
+    final lastDate = selectedCourse?.endDate ?? HeliumDateTime.latestPickableDate();
     final rawInitial = isStartDate ? formController.startDate : formController.endDate;
     final initialDate = rawInitial.isBefore(firstDate) ? firstDate
         : (rawInitial.isAfter(lastDate) ? lastDate : rawInitial);
@@ -1004,52 +1192,74 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
       initialDate: initialDate,
       firstDate: firstDate,
       lastDate: lastDate,
-      confirmText: 'Select',
+      confirmText: AppLocalizations.of(context).commonSelectButton,
     );
 
-    if (picked != null) {
-      formController.markChanged();
-      setState(() {
-        if (isStartDate) {
-          formController.startDate = picked;
-          if (formController.isAllDay) {
-            formController.endDate = DateRangeEnforcer.adjustEndDate(
-              picked,
-              formController.endDate,
-            );
-          } else {
-            final adjusted = DateRangeEnforcer.adjustEnd(
-              startDate: picked,
-              startTime: formController.startTime,
-              endDate: formController.endDate,
-              endTime: formController.endTime,
-            );
-            formController.endDate = adjusted.date;
-            if (adjusted.time != null) {
-              formController.endTime = adjusted.time!;
-            }
-          }
+    if (picked == null || !mounted) return;
+
+    formController.markChanged();
+    final previousStart = formController.startDate;
+    setState(() {
+      if (isStartDate) {
+        formController.startDate = picked;
+        if (_recurrence case final draft?) {
+          _recurrence = HeliumRecurrence.followStart(draft, previousStart, picked);
+        }
+        if (formController.showEndDateTime) {
+          _endFollowsStart(previousStart, formController.startTime);
+        } else if (formController.isAllDay) {
+          formController.endDate = DateRangeEnforcer.adjustEndDate(
+            picked,
+            formController.endDate,
+          );
         } else {
-          formController.endDate = picked;
-          if (formController.isAllDay) {
-            formController.startDate = DateRangeEnforcer.adjustStartDate(
-              formController.startDate,
-              picked,
-            );
-          } else {
-            final adjusted = DateRangeEnforcer.adjustStart(
-              startDate: formController.startDate,
-              startTime: formController.startTime,
-              endDate: picked,
-              endTime: formController.endTime,
-            );
-            formController.startDate = adjusted.date;
-            if (adjusted.time != null) {
-              formController.startTime = adjusted.time!;
-            }
+          final adjusted = DateRangeEnforcer.adjustEnd(
+            startDate: picked,
+            startTime: formController.startTime,
+            endDate: formController.endDate,
+            endTime: formController.endTime,
+          );
+          formController.endDate = adjusted.date;
+          if (adjusted.time != null) {
+            formController.endTime = adjusted.time!;
           }
         }
-      });
+      } else {
+        formController.endDate = picked;
+        if (formController.isAllDay) {
+          formController.startDate = DateRangeEnforcer.adjustStartDate(
+            formController.startDate,
+            picked,
+          );
+        } else {
+          final adjusted = DateRangeEnforcer.adjustStart(
+            startDate: formController.startDate,
+            startTime: formController.startTime,
+            endDate: picked,
+            endTime: formController.endTime,
+          );
+          formController.startDate = adjusted.date;
+          if (adjusted.time != null) {
+            formController.startTime = adjusted.time!;
+          }
+        }
+      }
+    });
+  }
+
+  void _endFollowsStart(DateTime previousStartDate, TimeOfDay previousStartTime) {
+    final allDay = formController.isAllDay;
+    final end = DateRangeEnforcer.followStart(
+      previousStartDate: previousStartDate,
+      previousStartTime: allDay ? null : previousStartTime,
+      startDate: formController.startDate,
+      startTime: allDay ? null : formController.startTime,
+      endDate: formController.endDate,
+      endTime: allDay ? null : formController.endTime,
+    );
+    formController.endDate = end.date;
+    if (end.time case final time?) {
+      formController.endTime = time;
     }
   }
 
@@ -1060,40 +1270,44 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
           ? formController.startTime
           : formController.endTime,
       initialEntryMode: PlatformBehavior.timePickerEntryMode,
-      confirmText: 'Select',
+      confirmText: AppLocalizations.of(context).commonSelectButton,
     );
 
-    if (picked != null) {
-      formController.markChanged();
-      formController.userChangedTime = true;
-      setState(() {
-        if (isStartTime) {
-          formController.startTime = picked;
-          final adjusted = DateRangeEnforcer.adjustEnd(
-            startDate: formController.startDate,
-            startTime: picked,
-            endDate: formController.endDate,
-            endTime: formController.endTime,
-          );
-          formController.endDate = adjusted.date;
-          if (adjusted.time != null) {
-            formController.endTime = adjusted.time!;
-          }
-        } else {
-          formController.endTime = picked;
-          final adjusted = DateRangeEnforcer.adjustStart(
-            startDate: formController.startDate,
-            startTime: formController.startTime,
-            endDate: formController.endDate,
-            endTime: picked,
-          );
-          formController.startDate = adjusted.date;
-          if (adjusted.time != null) {
-            formController.startTime = adjusted.time!;
-          }
+    if (picked == null || !mounted) return;
+
+    formController.markChanged();
+    formController.userChangedTime = true;
+    setState(() {
+      if (isStartTime && formController.showEndDateTime) {
+        final previousStartTime = formController.startTime;
+        formController.startTime = picked;
+        _endFollowsStart(formController.startDate, previousStartTime);
+      } else if (isStartTime) {
+        formController.startTime = picked;
+        final adjusted = DateRangeEnforcer.adjustEnd(
+          startDate: formController.startDate,
+          startTime: picked,
+          endDate: formController.endDate,
+          endTime: formController.endTime,
+        );
+        formController.endDate = adjusted.date;
+        if (adjusted.time != null) {
+          formController.endTime = adjusted.time!;
         }
-      });
-    }
+      } else {
+        formController.endTime = picked;
+        final adjusted = DateRangeEnforcer.adjustStart(
+          startDate: formController.startDate,
+          startTime: formController.startTime,
+          endDate: formController.endDate,
+          endTime: picked,
+        );
+        formController.startDate = adjusted.date;
+        if (adjusted.time != null) {
+          formController.startTime = adjusted.time!;
+        }
+      }
+    });
   }
 
   CourseModel? _courseById(int? id) {
@@ -1106,7 +1320,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
     _log.warning('Planner item class could not be resolved; action aborted');
     SnackBarHelper.show(
       context,
-      'This class is no longer available. Close and reopen this assignment.',
+      AppLocalizations.of(context).plannerItemClassUnavailableMessage,
       type: SnackType.error,
     );
   }
@@ -1202,11 +1416,11 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
             .firstOrNull;
 
         if (matchingSchedule != null) {
-          formController.startTime = matchingSchedule.getStartTimeForDay(
-            HeliumDateTime.formatDayNameShort(formController.startDate),
+          formController.startTime = matchingSchedule.getStartTimeForDayIndex(
+            formController.startDate.weekday % DateTime.daysPerWeek,
           );
-          formController.endTime = matchingSchedule.getEndTimeForDay(
-            HeliumDateTime.formatDayNameShort(formController.endDate),
+          formController.endTime = matchingSchedule.getEndTimeForDayIndex(
+            formController.endDate.weekday % DateTime.daysPerWeek,
           );
         } else {
           const noon = TimeOfDay(hour: 12, minute: 0);
@@ -1240,27 +1454,16 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
   void onDelete() {
     if (_plannerItem == null) return;
 
+    if (_isRecurringItem) {
+      _deleteSeriesItem();
+      return;
+    }
 
     final Function(PlannerItemBaseModel) onDelete;
     if (_plannerItem is HomeworkModel) {
-      onDelete = (item) {
-        widget.onActionStarted?.call();
-        context.read<PlannerItemBloc>().add(
-          DeleteHomeworkEvent(
-            origin: EventOrigin.subScreen,
-            courseGroupId: (item as HomeworkModel).courseGroup,
-            courseId: item.course.id,
-            homeworkId: item.id,
-          ),
-        );
-      };
+      onDelete = _deleteHomework;
     } else if (_plannerItem is EventModel) {
-      onDelete = (item) {
-        widget.onActionStarted?.call();
-        context.read<PlannerItemBloc>().add(
-          DeleteEventEvent(origin: EventOrigin.subScreen, id: item.id),
-        );
-      };
+      onDelete = _deleteEvent;
     } else {
       return;
     }
@@ -1269,9 +1472,51 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
       parentContext: context,
       item: _plannerItem!,
       label: _plannerItem!.title,
-      additionalWarning: 'Its attachments and note will also be deleted.',
+      additionalWarning: AppLocalizations.of(context).plannerDeletesAttachmentsNoteDetail,
       onDelete: onDelete,
     );
+  }
+
+  void _deleteHomework(PlannerItemBaseModel item, {DateTime? occurrenceStart}) {
+    widget.onActionStarted?.call();
+    context.read<PlannerItemBloc>().add(
+      DeleteHomeworkEvent(
+        origin: EventOrigin.subScreen,
+        courseGroupId: (item as HomeworkModel).courseGroup,
+        courseId: item.course.id,
+        homeworkId: item.id,
+        occurrenceStart: occurrenceStart,
+      ),
+    );
+  }
+
+  void _deleteEvent(PlannerItemBaseModel item, {DateTime? occurrenceStart}) {
+    widget.onActionStarted?.call();
+    context.read<PlannerItemBloc>().add(
+      DeleteEventEvent(
+        origin: EventOrigin.subScreen,
+        id: item.id,
+        occurrenceStart: occurrenceStart,
+      ),
+    );
+  }
+
+  Future<void> _deleteSeriesItem() async {
+    final item = _plannerItem!;
+    final scope = await showRecurrenceScopeDialog(
+      context: context,
+      action: RecurrenceScopeAction.delete,
+      isEvent: _isEvent,
+      allDetail: AppLocalizations.of(context).plannerDeletesAttachmentsNoteDetail,
+    );
+    if (scope == null || !mounted) return;
+
+    final occurrenceStart = scope == RecurrenceScope.all ? null : _occurrenceStart;
+    if (item is HomeworkModel) {
+      _deleteHomework(item, occurrenceStart: occurrenceStart);
+    } else {
+      _deleteEvent(item, occurrenceStart: occurrenceStart);
+    }
   }
 
   Future<void> onClone() async {
@@ -1286,6 +1531,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
         CloneEventEvent(
           origin: EventOrigin.subScreen,
           eventId: _plannerItem!.id,
+          occurrenceStart: _isRecurringItem ? _occurrenceStart : null,
         ),
       );
     } else if (homework != null) {
@@ -1295,8 +1541,11 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
           courseGroupId: homework.courseGroup,
           courseId: homework.course.id,
           homeworkId: homework.id,
+          occurrenceStart: _isRecurringItem ? _occurrenceStart : null,
         ),
       );
     }
   }
 }
+
+enum _SeriesSave { single, thisOccurrence, all }

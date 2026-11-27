@@ -1,18 +1,19 @@
 name: "Deploy"
 
-run-name: "Deploy `${{ inputs.version_type == 'latest' && 'latest' || inputs.specific_version }}` (`${{ inputs.platforms }}`)"
+run-name: "Deploy `${{ inputs.version_type == 'latest' && 'latest' || inputs.version_type == 'release_candidate' && 'latest release candidate' || inputs.specific_version }}` (`${{ inputs.platforms }}`)"
 
 on:
   workflow_dispatch:
     inputs:
       version_type:
-        description: 'Version to deploy'
+        description: 'Version to deploy (release_candidate: the latest develop build that passed CI, web only)'
         required: true
         type: choice
         default: latest
         options:
           - latest
           - specific
+          - release_candidate
       specific_version:
         description: 'Specific version tag (only used if version_type is "specific", ex: 1.2.3)'
         required: false
@@ -44,6 +45,10 @@ on:
         default: true
       artifact_run_id:
         description: 'Automation only: the build.yml run whose artifacts to deploy (bypasses the release tag lookup). Leave blank for a manual deploy.'
+        required: false
+        type: string
+      ref:
+        description: 'Automation only: the released commit (bypasses the release tag lookup). Leave blank for a manual deploy.'
         required: false
         type: string
   workflow_call:
@@ -86,6 +91,10 @@ on:
         description: "The build.yml run whose artifacts to deploy"
         required: false
         type: string
+      ref:
+        description: "The released commit"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -98,8 +107,9 @@ jobs:
     name: Resolve Build
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.resolve.outputs.version }}
-      run_id: ${{ steps.resolve.outputs.run_id }}
+      version: ${{ steps.candidate.outputs.version || steps.resolve.outputs.version }}
+      run_id: ${{ steps.candidate.outputs.build-run-id || steps.resolve.outputs.build-run-id }}
+      ref: ${{ steps.candidate.outputs.ref || steps.resolve.outputs.ref }}
 
     steps:
       - name: Generate GitHub App token
@@ -111,34 +121,50 @@ jobs:
           owner: HeliumEdu
           skip-token-revoke: true
 
-      - name: Determine version to deploy
-        id: version
-        if: ${{ inputs.artifact_run_id == '' }}
-        uses: HeliumEdu/.github/actions/determine-version@main
-        with:
-          token: ${{ steps.app-token.outputs.token }}
-          repo: frontend
-          specific-version: ${{ inputs.version_type != 'latest' && inputs.specific_version || '' }}
+      - name: Find the latest release candidate
+        id: candidate
+        if: inputs.version_type == 'release_candidate'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          if [ "$PLATFORMS" != "web" ]; then
+            echo "::error::Release candidates deploy to web only."
+            exit 1
+          fi
+
+          RUNS=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?branch=develop&event=push&status=success&per_page=20" \
+            --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')
+          while read -r RUN_ID SHA; do
+            [ -n "$RUN_ID" ] || continue
+            ARTIFACT=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts" \
+              --jq '[.artifacts[] | select((.expired | not) and (.name | test("^helium-.+-web$")))][0].name // empty')
+            if [ -n "$ARTIFACT" ]; then
+              VERSION="${ARTIFACT#helium-}"
+              VERSION="${VERSION%-web}"
+              {
+                echo "version=${VERSION}"
+                echo "build-run-id=${RUN_ID}"
+                echo "ref=${SHA}"
+              } >> "$GITHUB_OUTPUT"
+              echo "Latest release candidate: ${VERSION} (Build run ${RUN_ID}, ${SHA})"
+              exit 0
+            fi
+          done <<< "$RUNS"
+
+          echo "::error::No successful develop build has a web release candidate."
+          exit 1
 
       - name: Find the release's build run
         id: resolve
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          VERSION: ${{ inputs.artifact_run_id != '' && inputs.specific_version || steps.version.outputs.version }}
-          RUN_ID: ${{ inputs.artifact_run_id }}
-        run: |
-          set -euo pipefail
-          if [ -z "$RUN_ID" ]; then
-            TAG_SHA=$(gh api "repos/HeliumEdu/frontend/git/ref/tags/${VERSION}" --jq .object.sha)
-            RUN_ID=$(gh api "repos/HeliumEdu/frontend/git/tags/${TAG_SHA}" --jq .message | sed -n 's/^Build-Run: \([0-9]*\)$/\1/p')
-            if [ -z "$RUN_ID" ]; then
-              echo "::error::Tag ${VERSION} names no Build-Run, so its build artifacts can't be found."
-              exit 1
-            fi
-          fi
-          echo "Deploying ${VERSION} from build.yml run ${RUN_ID}"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "run_id=${RUN_ID}" >> "$GITHUB_OUTPUT"
+        if: inputs.version_type != 'release_candidate'
+        uses: alexdlaird/shipshape/resolve-release@v1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          version: ${{ inputs.version_type != 'latest' && inputs.specific_version || '' }}
+          ref: ${{ inputs.ref }}
+          build-run-id: ${{ inputs.artifact_run_id }}
+          require-build-run: true
 
   deploy-web:
     name: Deploy Web
@@ -302,15 +328,14 @@ jobs:
     with:
       app_name: helium-frontend
       version: ${{ needs.resolve.outputs.version }}
-      # The Fastfiles and store metadata come from the branch Deploy runs on (develop for a release), not the tag.
-      ref: ${{ github.sha }}
+      ref: ${{ needs.resolve.outputs.ref }}
       build_run_id: ${{ needs.resolve.outputs.run_id }}
       push_store_assets: ${{ inputs.push_store_assets }}
       replace_pending_review: ${{ inputs.replace_pending_review }}
       submit_for_review: ${{ inputs.auto_submit_for_review }}
       ios: ${{ inputs.platforms == 'ios' || inputs.platforms == 'all' }}
       android: ${{ inputs.platforms == 'android' || inputs.platforms == 'all' }}
-      ios_runs_on: '"macos-latest"'
+      ios_runs_on: '"xcode-27"'
       ios_console_url: https://appstoreconnect.apple.com/apps/6758323154/distribution/ios/version/deliverable
       android_console_url: https://play.google.com/console/developers/5225481146664498498/app/4975537823503737498/tracks/production
     secrets:

@@ -46,10 +46,11 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
     on<UpdateCourseEvent>(_onUpdateCourse);
     on<DeleteCourseEvent>(_onDeleteCourse);
     on<UpdateCourseScheduleEvent>(_onUpdateCourseSchedule);
-    on<UpdateCourseGroupExceptionsEvent>(_onUpdateCourseGroupExceptions);
     on<UpdateCourseExceptionsEvent>(_onUpdateCourseExceptions);
+    on<UpdateCourseScheduleExceptionsEvent>(_onUpdateCourseScheduleExceptions);
     on<FetchHasCourseSchedulesEvent>(_onFetchHasCourseSchedules);
     on<FetchCourseSchedulesEvent>(_onFetchCourseSchedules);
+    on<FetchCourseScheduleScreenDataEvent>(_onFetchCourseScheduleScreenData);
     on<CreateCourseScheduleEvent>(_onCreateCourseSchedule);
     on<DeleteCourseScheduleEvent>(_onDeleteCourseSchedule);
     on<ResetCoursesEvent>(
@@ -94,12 +95,17 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
         ),
       );
     } on HeliumException catch (e) {
-      emit(CoursesError(origin: event.origin, message: e.message));
+      emit(CoursesError(
+        origin: event.origin,
+        message: e.message,
+        background: event.background,
+      ));
     } catch (e) {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
+          background: event.background,
         ),
       );
     }
@@ -160,7 +166,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CourseScreenDataFailed(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
           courseGroupId: event.courseGroupId,
           courseId: event.courseId,
         ),
@@ -190,7 +196,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -215,7 +221,46 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onFetchCourseScheduleScreenData(
+    FetchCourseScheduleScreenDataEvent event,
+    Emitter<CourseState> emit,
+  ) async {
+    emit(CoursesLoading(origin: event.origin));
+    try {
+      final results = await Future.wait([
+        courseRepository.getCourseGroup(event.courseGroupId),
+        courseRepository.getCourse(
+          event.courseGroupId,
+          event.courseId,
+          forceRefresh: event.forceRefresh,
+        ),
+        courseScheduleRepository.getCourseSchedulesForCourse(
+          event.courseGroupId,
+          event.courseId,
+          forceRefresh: event.forceRefresh,
+        ),
+      ]);
+      emit(
+        CourseScheduleScreenDataFetched(
+          origin: event.origin,
+          courseGroup: results[0] as CourseGroupModel,
+          course: results[1] as CourseModel,
+          schedules: results[2] as List<CourseScheduleModel>,
+        ),
+      );
+    } on HeliumException catch (e) {
+      emit(CoursesError(origin: event.origin, message: e.message));
+    } catch (e) {
+      emit(
+        CoursesError(
+          origin: event.origin,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -238,7 +283,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -261,7 +306,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -284,7 +329,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -314,7 +359,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -335,7 +380,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -373,7 +418,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -429,7 +474,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -450,7 +495,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -488,32 +533,7 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
-        ),
-      );
-    }
-  }
-
-  Future<void> _onUpdateCourseGroupExceptions(
-    UpdateCourseGroupExceptionsEvent event,
-    Emitter<CourseState> emit,
-  ) async {
-    try {
-      final courseGroup = await courseRepository.updateCourseGroupExceptions(
-        event.courseGroupId,
-        event.exceptions,
-      );
-      emit(CourseGroupExceptionsUpdated(
-        origin: event.origin,
-        courseGroup: courseGroup,
-      ));
-    } on HeliumException catch (e) {
-      emit(CoursesError(origin: event.origin, message: e.displayMessage));
-    } catch (e) {
-      emit(
-        CoursesError(
-          origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }
@@ -536,7 +556,31 @@ class CourseBloc extends Bloc<CourseEvent, CourseState> {
       emit(
         CoursesError(
           origin: event.origin,
-          message: HeliumException.unexpectedError,
+          message: HeliumException.unexpectedErrorMessage,
+        ),
+      );
+    }
+  }
+
+  Future<void> _onUpdateCourseScheduleExceptions(
+    UpdateCourseScheduleExceptionsEvent event,
+    Emitter<CourseState> emit,
+  ) async {
+    try {
+      final schedule = await courseScheduleRepository.updateCourseScheduleExceptions(
+        event.courseGroupId,
+        event.courseId,
+        event.scheduleId,
+        event.exceptions,
+      );
+      emit(CourseScheduleExceptionsUpdated(origin: event.origin, schedule: schedule));
+    } on HeliumException catch (e) {
+      emit(CoursesError(origin: event.origin, message: e.displayMessage));
+    } catch (e) {
+      emit(
+        CoursesError(
+          origin: event.origin,
+          message: HeliumException.unexpectedErrorMessage,
         ),
       );
     }

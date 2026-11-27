@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Captures Helium marketing screenshots directly from the booted iOS Simulator
-# or Android Emulator and frames each via fastlane frameit. The plain framed
-# PNG goes to screenshots/framed/ (the device mockups and press kit come from
-# there), and a captioned copy for the store listing (bin/caption-screenshot.sh)
-# goes into the relevant fastlane directory:
+# or Android Emulator and frames each via fastlane frameit. The plain framed PNG
+# goes to screenshots/framed/ (the device mockups and press kit come from there), and a
+# captioned copy for the store listing (bin/caption-screenshot.sh) goes into the
+# relevant fastlane directory:
 #
 #   ios/fastlane/screenshots/en-US/
 #   android/fastlane/metadata/android/en-US/images/phoneScreenshots/
 #   android/fastlane/metadata/android/en-US/images/tenInchScreenshots/
 #
-# Captions live in bin/screenshot-captions.tsv, keyed by shot name.
+# Captions live in bin/screenshot-captions.csv, keyed by shot name.
 #
 # Filenames are prefixed with a 2-digit ordinal (01-, 02-, ...) matching each
 # shot's position in the PHONE_SHOTS / TABLET_SHOTS arrays — fastlane uploads
@@ -25,9 +25,9 @@
 #   - xcrun simctl (Xcode CLT)        for iOS capture
 #   - adb (Android Platform Tools)    for Android capture
 #   - fastlane frameit                for device framing
-#   - ImageMagick 7+ (magick) or 6 (convert) for Pixel Tablet composite
-#   - flutter, and the "iPhone 15 Pro" / "iPad Pro 13-inch (M5)" simulators and
-#     Pixel_5 / Pixel_Tablet AVDs
+#   - ImageMagick 7+ (magick)            for Pixel Tablet composite
+#   - flutter, and the "iPhone 17 Pro" / "iPhone Duo" / "iPad Pro 13-inch (M5)"
+#     simulators and Pixel_5 / Pixel_Tablet AVDs
 
 set -uo pipefail
 
@@ -43,14 +43,6 @@ mkdir -p "$IOS_DEST" "$ANDROID_PHONE_DEST" "$ANDROID_TABLET_DEST" \
   "$FRAMED_ROOT/ios" "$FRAMED_ROOT/android-phone" "$FRAMED_ROOT/android-tablet"
 trap 'stop_device; rm -rf "$WORKDIR"' EXIT
 
-# ─── pre-flight: frameit frames must be downloaded ───────────────────────
-FRAMEIT_DIR="${HOME}/.fastlane/frameit/latest"
-if [[ ! -d "$FRAMEIT_DIR" ]] || [[ -z "$(ls "$FRAMEIT_DIR"/*.png 2>/dev/null)" ]]; then
-  echo "✗ Device frames not found at $FRAMEIT_DIR" >&2
-  echo "  Run: make screenshots" >&2
-  exit 1
-fi
-
 # ─── shot lists per device class ─────────────────────────────────────────
 PHONE_SHOTS=(month-view grades edit-note todos agenda edit-assignment create-account)
 TABLET_SHOTS=(month-view grades edit-note todos week-view classes)
@@ -60,9 +52,9 @@ DARK_SHOTS=(agenda week-view)
 BELL_SHOT=month-view
 
 # ─── capture helpers ─────────────────────────────────────────────────────
-# Captures from the booted simulator of the step's kind (iPhone or iPad), so an
-# iPhone and an iPad can both stay booted; `simctl io booted` would pick one of
-# them arbitrarily.
+# Captures from the booted simulator of the step's device, so several simulators
+# can stay booted; `simctl io booted` would pick one of them arbitrarily. The
+# Duo has two screens, so its shots come from the inner one.
 capture_ios() {
   local out="$1"
   local device_slug="$2"
@@ -70,24 +62,29 @@ capture_ios() {
     echo "  ✗ xcrun not found; install Xcode Command Line Tools." >&2
     return 1
   fi
-  local kind="iPhone"
-  [[ "$device_slug" == "ipad" ]] && kind="iPad"
+  local name
+  name=$(device_target "$device_slug")
   local udids
-  udids=$(xcrun simctl list devices booted | awk -v kind="$kind" '
-    index($1, kind) == 1 && /\(Booted\)/ {
-      if (match($0, /\([0-9A-F-]{36}\)/)) print substr($0, RSTART + 1, RLENGTH - 2)
+  udids=$(xcrun simctl list devices booted | awk -v name="$name" '
+    { line = $0; sub(/^[ \t]+/, "", line) }
+    index(line, name " (") == 1 && /\(Booted\)/ && match(line, /\([0-9A-F-]{36}\)/) {
+      print substr(line, RSTART + 1, RLENGTH - 2)
     }')
   local count
   count=$(printf '%s' "$udids" | grep -c . || true)
   if [[ "$count" -eq 0 ]]; then
-    echo "  ✗ No booted $kind simulator." >&2
+    echo "  ✗ No booted $name simulator." >&2
     return 1
   fi
   if [[ "$count" -gt 1 ]]; then
-    echo "  ✗ Multiple booted $kind simulators; shut down all but one." >&2
+    echo "  ✗ Multiple booted $name simulators; shut down all but one." >&2
     return 1
   fi
-  xcrun simctl io "$udids" screenshot "$out" >/dev/null 2>&1
+  if [[ "$device_slug" == "duo" ]]; then
+    xcrun simctl io "$udids" screenshot --display=primary-1 "$out" >/dev/null 2>&1
+  else
+    xcrun simctl io "$udids" screenshot "$out" >/dev/null 2>&1
+  fi
 }
 
 # Captures from the connected device of the step's kind (phone or tablet, by
@@ -129,7 +126,8 @@ running_android_serial=""
 
 device_target() {
   case "$1" in
-    iphone)       echo "iPhone 15 Pro" ;;
+    iphone)       echo "iPhone 17 Pro" ;;
+    duo)          echo "iPhone Duo" ;;
     ipad)         echo "iPad Pro 13-inch (M5)" ;;
     pixel-phone)  echo "Pixel_5" ;;
     pixel-tablet) echo "Pixel_Tablet" ;;
@@ -194,7 +192,7 @@ start_device() {
   target=$(device_target "$1")
   echo "  Starting $target ..."
   case "$1" in
-    iphone|ipad) start_ios "$target" ;;
+    iphone|duo|ipad) start_ios "$target" ;;
     *)           start_android "$target" ;;
   esac
 }
@@ -213,40 +211,42 @@ stop_device() {
 # ─── framing ─────────────────────────────────────────────────────────────
 # frameit operates on every .png in cwd, producing <name>_framed.png.
 # Framefile.json forces specific device types so framing works regardless of
-# which fastlane version maps the resolution to which device name.
+# which fastlane version maps the resolution to which device name (the Pixel
+# 5's is also the iPhone 12 mini's).
 write_framefile() {
-  # force_device_type pins to the newest frame available in frameit's catalog
-  # (14 Pro is the latest; 15 Pro frames have not been released upstream).
+  # The iPhone frames have no black; their darkest colors match the other frames.
   cat > "$WORKDIR/Framefile.json" <<'FRAMEFILE'
 {
   "default": {
     "frame": "BLACK"
   },
   "data": [
-    { "filter": "_iphone", "force_device_type": "iPhone 14 Pro" },
-    { "filter": "_ipad",   "force_device_type": "iPad Pro (12.9-inch) (4th generation)" }
+    { "filter": "_iphone",      "force_device_type": "iPhone 17 Pro", "frame": "DEEP_BLUE" },
+    { "filter": "_duo",         "force_device_type": "iPhone Duo Inner", "frame": "NIGHT_SKY" },
+    { "filter": "_ipad",        "force_device_type": "iPad Pro (12.9-inch) (4th generation)" },
+    { "filter": "_pixel-phone", "force_device_type": "Google Pixel 5" }
   ]
 }
 FRAMEFILE
 }
 
-framed_dir_for() {
+device_dir_for() {
   case "$1" in
-    "$IOS_DEST")            echo "$FRAMED_ROOT/ios" ;;
-    "$ANDROID_PHONE_DEST")  echo "$FRAMED_ROOT/android-phone" ;;
-    "$ANDROID_TABLET_DEST") echo "$FRAMED_ROOT/android-tablet" ;;
+    "$IOS_DEST")            echo "ios" ;;
+    "$ANDROID_PHONE_DEST")  echo "android-phone" ;;
+    "$ANDROID_TABLET_DEST") echo "android-tablet" ;;
   esac
 }
 
 # Keeps the plain framed shot and writes its captioned store copy to dest.
 finish_framed() {
-  local framed="$1"  # framed png in $WORKDIR
+  local framed="$1"
   local slug="$2"
   local dest="$3"
   local name
   name="$(basename "$framed")"
   local framed_dir
-  framed_dir="$(framed_dir_for "$dest")"
+  framed_dir="$FRAMED_ROOT/$(device_dir_for "$dest")"
 
   if copy_if_changed "$framed" "$framed_dir/$name"; then
     echo "  ✓ $framed_dir/$name"
@@ -262,15 +262,17 @@ finish_framed() {
 }
 
 frame_and_move() {
-  local raw="$1"     # raw png in $WORKDIR
-  local slug="$2"    # e.g. 01-month-view_iphone
-  local dest="$3"    # destination dir
+  local raw="$1"
+  local slug="$2"
+  local dest="$3"
   local framed="${slug}_framed.png"
+  local platform=ios
+  [[ "$slug" == *_pixel-phone ]] && platform=android
 
   write_framefile
   (
     cd "$WORKDIR"
-    fastlane frameit >/tmp/frameit.log 2>&1
+    fastlane frameit "$platform" >/tmp/frameit.log 2>&1
   ) || true
 
   if [[ -f "$WORKDIR/$framed" ]]; then
@@ -288,7 +290,6 @@ frame_and_move() {
 # Pixel Tablet — frameit's catalog has no modern Android tablet frame.
 # Source frame: jamesjingyi/mockup-device-frames (Porcelain colorway),
 # rotated to portrait and tinted dark to match the Pixel 5 phone frame.
-# Frame's screen area: 1731×2747 at offset +200+200 (portrait).
 PIXEL_TABLET_FRAME="$REPO/bin/frame-pixel-tablet.png"
 
 composite_pixel_tablet() {
@@ -297,23 +298,10 @@ composite_pixel_tablet() {
   local dest="$3"
   local framed="$WORKDIR/${slug}_framed.png"
 
-  if [[ ! -f "$PIXEL_TABLET_FRAME" ]]; then
-    echo "  ✗ Pixel Tablet frame missing at $PIXEL_TABLET_FRAME"
-    mv "$raw" "$dest/${slug}.png"
-    return 1
-  fi
-
-  if command -v magick >/dev/null; then
-    magick "$PIXEL_TABLET_FRAME" \
-      \( "$raw" -resize 1731x2747! \) \
-      -gravity northwest -geometry +200+200 -composite \
-      "$framed"
-  else
-    convert "$PIXEL_TABLET_FRAME" \
-      \( "$raw" -resize 1731x2747! \) \
-      -gravity northwest -geometry +200+200 -composite \
-      "$framed"
-  fi
+  magick "$PIXEL_TABLET_FRAME" \
+    \( "$raw" -resize 1731x2747! \) \
+    -gravity northwest -geometry +200+200 -composite \
+    "$framed"
   rm -f "$raw"
   finish_framed "$framed" "$slug" "$dest"
 }
@@ -322,7 +310,7 @@ composite_pixel_tablet() {
 prompt_and_capture() {
   local capture_fn="$1"
   local device_slug="$2"
-  local frame_mode="$3"   # "frameit" | "pixel-tablet" | "none"
+  local frame_mode="$3"
   local dest="$4"
   local index="$5"
   local shot="$6"
@@ -338,6 +326,9 @@ prompt_and_capture() {
   echo ""
   if $is_dark; then
     echo "  🌙 Switch Helium to dark mode for this shot (Settings, moon icon)."
+  fi
+  if [[ "$shot" == "grades" ]]; then
+    echo "  📊 Show the Grades dashboard with the Grade Calculator closed."
   fi
   read -r -p "  → Navigate to '${shot}'. Press Enter to capture, 's' to skip, 'q' to quit: " reply
   case "$reply" in
@@ -355,12 +346,8 @@ prompt_and_capture() {
   fi
 
   case "$frame_mode" in
-    frameit)      frame_and_move "$raw" "$slug" "$dest" || true ;;
-    pixel-tablet) composite_pixel_tablet "$raw" "$slug" "$dest" || true ;;
-    none|*)
-      mv "$raw" "$dest/${slug}.png"
-      echo "  ✓ $dest/${slug}.png (no frame)"
-      ;;
+    frameit)      frame_and_move "$raw" "$slug" "$dest" ;;
+    pixel-tablet) composite_pixel_tablet "$raw" "$slug" "$dest" ;;
   esac
 }
 
@@ -389,6 +376,9 @@ run_device() {
     stop_device
     return 0
   fi
+  if [[ "$slug" == "duo" ]]; then
+    echo "  📱 Unfold the Duo in Device Hub, so Helium is on the inner screen."
+  fi
   read -r -p "  Helium is open on the $label. Sign in if it asks, then press Enter: " _
 
   local i=1
@@ -408,35 +398,14 @@ echo "Pixel phone  → $ANDROID_PHONE_DEST"
 echo "Pixel tablet → $ANDROID_TABLET_DEST"
 echo "Workdir      → $WORKDIR (cleaned on exit)"
 
-run_device "iPhone 15 Pro"    "iphone"       capture_ios     "frameit"      "$IOS_DEST"            "${PHONE_SHOTS[@]}"
+run_device "iPhone 17 Pro"    "iphone"       capture_ios     "frameit"      "$IOS_DEST"            "${PHONE_SHOTS[@]}"
+run_device "iPhone Duo"       "duo"          capture_ios     "frameit"      "$IOS_DEST"            "${PHONE_SHOTS[@]}"
 run_device "iPad Pro 13\" M5" "ipad"         capture_ios     "frameit"      "$IOS_DEST"            "${TABLET_SHOTS[@]}"
 run_device "Pixel 5"          "pixel-phone"  capture_android "frameit"      "$ANDROID_PHONE_DEST"  "${PHONE_SHOTS[@]}"
 run_device "Pixel Tablet"     "pixel-tablet" capture_android "pixel-tablet" "$ANDROID_TABLET_DEST" "${TABLET_SHOTS[@]}"
 
-# ─── frame any remaining raw screenshots in dest ────────────────────────
-# Catches files from a prior run where framing failed (e.g. frameit wasn't
-# initialized). Looks for NN-*_iphone.png / NN-*_ipad.png without _framed.
 echo ""
 echo "════════════════════════════════════════════════════════════"
-echo "Checking for un-framed raw screenshots in $IOS_DEST ..."
-echo "════════════════════════════════════════════════════════════"
-FRAMED_COUNT=0
-for raw in "$IOS_DEST"/*.png; do
-  [[ -f "$raw" ]] || continue
-  basename="$(basename "$raw" .png)"
-  # Skip framed files
-  [[ "$basename" == *_framed ]] && continue
-  echo "  Framing $basename ..."
-  mv "$raw" "$WORKDIR/${basename}.png"
-  frame_and_move "$WORKDIR/${basename}.png" "$basename" "$IOS_DEST"
-  ((FRAMED_COUNT++))
-done
-if [[ "$FRAMED_COUNT" -eq 0 ]]; then
-  echo "  (none found)"
-fi
-
-echo ""
-echo "════════════════════════════════════════════════════════════"
-echo "Capture done. Scaling iPhone and iPad shots to App Store dimensions ..."
+echo "Capture done. Copying device mockups and press shots ..."
 echo "════════════════════════════════════════════════════════════"
 "$(dirname "${BASH_SOURCE[0]}")/scale-for-appstore.sh"

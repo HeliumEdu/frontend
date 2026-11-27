@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/donation_config.dart';
-import 'package:heliumapp/core/whats_new_service.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/support_helium_card.dart';
@@ -61,13 +61,13 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
       title: Row(
         children: [
           Icon(
-            Icons.auto_awesome,
+            Icons.auto_awesome_outlined,
             color: context.colorScheme.primary,
             size: 28.0,
           ),
           const SizedBox(width: 12),
           SelectableText(
-            "What's New?",
+            AppLocalizations.of(context).whatsNewTitle,
             style: AppStyles.pageTitle(context),
           ),
         ],
@@ -79,7 +79,7 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SelectableText(
-              "Your study sidekick just leveled up. Here's what changed.",
+              AppLocalizations.of(context).whatsNewIntro,
               style: AppStyles.standardBodyText(context),
             ),
             const SizedBox(height: 16),
@@ -89,39 +89,25 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // What's New is a fixed-size stack of 4 items. For every new entry
-                    // added at the top, remove one from the bottom. Order reflects recency:
-                    // newest feature first, oldest last.
                     _buildFeatureItem(
                       context,
-                      icon: Icons.attach_file,
-                      title: 'Class Notes & Resource Attachments',
-                      description:
-                          'Add a note to any class and attachments to any resource, and see class and resource attachments on each assignment',
+                      icon: Icons.widgets_outlined,
+                      title: AppLocalizations.of(context).whatsNewHomeScreenWidgetsTitle,
+                      description: AppLocalizations.of(context).whatsNewHomeScreenWidgetsDescription,
                     ),
                     const SizedBox(height: 12),
                     _buildFeatureItem(
                       context,
-                      icon: Icons.tune,
-                      title: 'Your Planner, Your Way',
-                      description:
-                          'Try the new 3-day view, pick your date, time, and number formats under Preferences, and search inside your notes',
+                      icon: Icons.calculate_outlined,
+                      title: AppLocalizations.of(context).whatsNewLetterGradesTitle,
+                      description: AppLocalizations.of(context).whatsNewLetterGradesDescription,
                     ),
                     const SizedBox(height: 12),
                     _buildFeatureItem(
                       context,
-                      icon: Icons.autorenew,
-                      title: 'Rotating Schedules',
-                      description:
-                          'A/B Day, Week A/B, and more options for class schedules',
-                    ),
-                    const SizedBox(height: 12),
-                    _buildFeatureItem(
-                      context,
-                      icon: Icons.trending_up,
-                      title: 'Grade Projection',
-                      description:
-                          '"What Could I Get?" — project your final grade based on how you do on remaining assignments',
+                      icon: Icons.repeat,
+                      title: AppLocalizations.of(context).whatsNewRepeatingTitle,
+                      description: AppLocalizations.of(context).whatsNewRepeatingDescription,
                     ),
                     if (showDonationLink) ...[
                       const SizedBox(height: 8),
@@ -141,16 +127,8 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
           width: Responsive.getDialogWidth(context),
           child: HeliumElevatedButton(
             key: const Key(whatsNewDismissButtonKey),
-            buttonText: 'Dive In!',
-            onPressed: () async {
-              try {
-                await WhatsNewService().markWhatsNewAsSeen();
-                if (!context.mounted) return;
-                if (Navigator.canPop(context)) {
-                  Navigator.pop(context);
-                }
-              } catch (_) {}
-            },
+            buttonText: AppLocalizations.of(context).whatsNewDismissButton,
+            onPressed: () => Navigator.pop(context),
           ),
         ),
       ],
@@ -202,7 +180,6 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
 Future<void> showWhatsNewDialog(BuildContext parentContext) {
   return showDialog(
     context: parentContext,
-    barrierDismissible: false,
     builder: (BuildContext dialogContext) {
       return const _WhatsNewDialogWidget();
     },

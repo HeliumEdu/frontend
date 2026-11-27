@@ -359,31 +359,40 @@ void main() {
       });
     });
 
-    group('getActiveDays', () {
-      test('returns abbreviated day names for active days', () {
-        // GIVEN - MWF schedule
-        final schedule = CourseScheduleModel.fromJson(
-          givenCourseScheduleJson(daysOfWeek: '0101010'),
-        );
+    group('exceptions', () {
+      test('parses the schedule\'s own cancellations', () {
+        // GIVEN
+        final json = givenCourseScheduleJson(exceptions: '20260304,20260311');
 
         // WHEN
-        final days = schedule.getActiveDays();
+        final schedule = CourseScheduleModel.fromJson(json);
 
         // THEN
-        expect(days, equals(['Mon', 'Wed', 'Fri']));
+        expect(schedule.exceptions, [DateTime(2026, 3, 4), DateTime(2026, 3, 11)]);
       });
+    });
 
-      test('returns empty list when no days active', () {
+    group('meetingsLabel', () {
+      test('lists each time with its days', () {
         // GIVEN
         final schedule = CourseScheduleModel.fromJson(
-          givenCourseScheduleJson(daysOfWeek: '0000000'),
+          givenCourseScheduleJson(
+            daysOfWeek: '0101010',
+            monStartTime: '09:00:00',
+            monEndTime: '09:50:00',
+            wedStartTime: '09:00:00',
+            wedEndTime: '09:50:00',
+            friStartTime: '14:00:00',
+            friEndTime: '15:50:00',
+          ),
         );
 
         // WHEN
-        final days = schedule.getActiveDays();
+        final label = schedule.meetingsLabel();
 
         // THEN
-        expect(days, isEmpty);
+        expect(label, contains('Mon, Wed'));
+        expect(label, contains('; Fri'));
       });
     });
   });

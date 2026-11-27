@@ -1,4 +1,5 @@
 import 'package:heliumapp/core/api_error_parser.dart';
+import 'package:heliumapp/core/oauth_sign_in_service.dart';
 import 'package:heliumapp/data/models/auth/api_token_model.dart';
 import 'package:heliumapp/data/models/auth/oauth_authorization_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
@@ -39,7 +40,15 @@ class AuthAccountInactive extends AuthState {
   AuthAccountInactive({required super.message, required this.email});
 }
 
-class AuthLoggedIn extends AuthState {}
+class AuthLoggedIn extends AuthState {
+  final List<String> linkedProviders;
+  final List<String> notLinkedProviders;
+
+  AuthLoggedIn({
+    this.linkedProviders = const [],
+    this.notLinkedProviders = const [],
+  });
+}
 
 class AuthLoggedOut extends AuthState {}
 
@@ -64,6 +73,13 @@ class AuthApiTokenRevoked extends AuthState {
   AuthApiTokenRevoked({required this.user});
 }
 
+class AuthOAuthProviderRemoved extends AuthState {
+  final OAuthProvider provider;
+  final UserModel user;
+
+  AuthOAuthProviderRemoved({required this.provider, required this.user});
+}
+
 class AuthEmailChangeRequested extends AuthState {
   final String newEmail;
 
@@ -78,9 +94,7 @@ class AuthAuthenticated extends AuthState {}
 
 class AuthTokenRefreshed extends AuthState {}
 
-class AuthUnauthenticated extends AuthState {
-  AuthUnauthenticated({required super.message});
-}
+class AuthUnauthenticated extends AuthState {}
 
 class AuthAuthorizationDescribed extends AuthState {
   final OAuthAuthorizationModel authorization;

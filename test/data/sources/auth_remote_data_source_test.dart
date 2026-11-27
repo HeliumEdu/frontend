@@ -66,6 +66,7 @@ void main() {
           email: 'newuser@test.com',
           password: 'password123',
           timezone: 'America/New_York',
+          language: 'en',
         );
 
         // WHEN
@@ -87,6 +88,7 @@ void main() {
           email: 'existing@test.com',
           password: 'password123',
           timezone: 'America/New_York',
+          language: 'en',
         );
 
         // WHEN/THEN
@@ -284,6 +286,43 @@ void main() {
 
         // WHEN/THEN
         expect(dataSource.revokeApiToken(), completes);
+      });
+    });
+
+    group('syncOAuthProviders', () {
+      test('posts the Firebase ID token', () async {
+        // GIVEN
+        when(
+          () => mockDio.post(any(), data: any(named: 'data')),
+        ).thenAnswer((_) async => givenSuccessResponse(null, statusCode: 204));
+
+        // WHEN
+        await dataSource.syncOAuthProviders('firebase-id-token');
+
+        // THEN
+        verify(
+          () => mockDio.post(
+            '/auth/user/oauthproviders/sync/',
+            data: {'id_token': 'firebase-id-token'},
+          ),
+        ).called(1);
+      });
+    });
+
+    group('removeOAuthProvider', () {
+      test('deletes the provider', () async {
+        // GIVEN
+        when(
+          () => mockDio.delete(any()),
+        ).thenAnswer((_) async => givenSuccessResponse(null, statusCode: 204));
+
+        // WHEN
+        await dataSource.removeOAuthProvider('microsoft');
+
+        // THEN
+        verify(
+          () => mockDio.delete('/auth/user/oauthproviders/microsoft/'),
+        ).called(1);
       });
     });
 
@@ -552,6 +591,28 @@ void main() {
         // THEN
         verify(() => mockDio.post('/auth/oauth/authorize/?state=xyz', data: {'allow': true})).called(1);
         expect(result, 'https://claude.ai/api/mcp/auth_callback?code=c&state=xyz');
+      });
+
+      test('posts the approved scopes', () async {
+        // GIVEN
+        when(
+          () => mockDio.post(any(), data: any(named: 'data')),
+        ).thenAnswer((_) async => givenSuccessResponse({
+              'redirect_uri': 'https://claude.ai/api/mcp/auth_callback?code=c&state=xyz',
+            }));
+
+        // WHEN
+        await dataSource.decideAuthorization(
+          'state=xyz',
+          allow: true,
+          scopes: ['planner:read', 'planner:notes:read'],
+        );
+
+        // THEN
+        verify(() => mockDio.post('/auth/oauth/authorize/?state=xyz', data: {
+              'allow': true,
+              'scopes': ['planner:read', 'planner:notes:read'],
+            })).called(1);
       });
     });
 

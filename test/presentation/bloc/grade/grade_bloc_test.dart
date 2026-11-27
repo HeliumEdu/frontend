@@ -1,6 +1,7 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:heliumapp/core/helium_exception.dart';
+import 'package:heliumapp/data/models/planner/grades_model.dart';
 import 'package:heliumapp/data/models/planner/needed_grade_model.dart';
 import 'package:heliumapp/presentation/features/grades/bloc/grade_bloc.dart';
 import 'package:heliumapp/presentation/features/grades/bloc/grade_event.dart';
@@ -47,7 +48,12 @@ void main() {
           ).thenAnswer((_) async => MockModels.createCourseGroups());
           when(
             () => mockGradeRepository.getGrades(),
-          ).thenAnswer((_) async => MockModels.createGradeCourseGroups());
+          ).thenAnswer(
+            (_) async => GradesModel(
+              courseGroups: MockModels.createGradeCourseGroups(),
+              cumulativeGpa: 3.5,
+            ),
+          );
           return gradeBloc;
         },
         act: (bloc) => bloc.add(FetchGradeScreenDataEvent()),
@@ -55,7 +61,8 @@ void main() {
           isA<GradesLoading>(),
           isA<GradeScreenDataFetched>()
               .having((s) => s.courseGroups.length, 'courseGroups length', 2)
-              .having((s) => s.grades.length, 'grades length', 2),
+              .having((s) => s.grades.length, 'grades length', 2)
+              .having((s) => s.cumulativeGpa, 'cumulativeGpa', 3.5),
         ],
         verify: (_) {
           verify(() => mockCourseRepository.getCourseGroups()).called(1);
@@ -131,7 +138,7 @@ void main() {
           ).thenAnswer((_) async => []);
           when(
             () => mockGradeRepository.getGrades(),
-          ).thenAnswer((_) async => []);
+          ).thenAnswer((_) async => GradesModel(courseGroups: []));
           return gradeBloc;
         },
         act: (bloc) => bloc.add(FetchGradeScreenDataEvent()),
@@ -140,6 +147,41 @@ void main() {
           isA<GradeScreenDataFetched>()
               .having((s) => s.courseGroups, 'courseGroups', isEmpty)
               .having((s) => s.grades, 'grades', isEmpty),
+        ],
+      );
+
+      blocTest<GradeBloc, GradeState>(
+        'a background fetch shows no loading state',
+        build: () {
+          when(
+            () => mockCourseRepository.getCourseGroups(),
+          ).thenAnswer((_) async => MockModels.createCourseGroups());
+          when(() => mockGradeRepository.getGrades()).thenAnswer(
+            (_) async => GradesModel(
+              courseGroups: MockModels.createGradeCourseGroups(),
+              cumulativeGpa: 3.5,
+            ),
+          );
+          return gradeBloc;
+        },
+        act: (bloc) => bloc.add(FetchGradeScreenDataEvent(background: true)),
+        expect: () => [isA<GradeScreenDataFetched>()],
+      );
+
+      blocTest<GradeBloc, GradeState>(
+        'a failed background fetch is flagged so the screen keeps what it shows',
+        build: () {
+          when(
+            () => mockCourseRepository.getCourseGroups(),
+          ).thenThrow(NetworkException(message: 'Offline'));
+          when(() => mockGradeRepository.getGrades()).thenAnswer(
+            (_) async => GradesModel(courseGroups: [], cumulativeGpa: null),
+          );
+          return gradeBloc;
+        },
+        act: (bloc) => bloc.add(FetchGradeScreenDataEvent(background: true)),
+        expect: () => [
+          isA<GradesError>().having((s) => s.background, 'background', isTrue),
         ],
       );
     });
@@ -175,6 +217,34 @@ void main() {
                 (1, 2, 85.0),
               )
               .having((s) => s.result.neededGrade, 'neededGrade', 77.5),
+        ],
+      );
+
+      blocTest<GradeBloc, GradeState>(
+        'passes a desired GPA through and answers with it',
+        build: () {
+          when(
+            () => mockGradeRepository.getNeededGrade(
+              courseId: 1,
+              targetId: 2,
+              desiredGpa: 3.5,
+            ),
+          ).thenAnswer(
+            (_) async => NeededGradeModel(
+              state: NeededGradeState.achievable,
+              neededGrade: 90,
+              weighted: false,
+            ),
+          );
+          return gradeBloc;
+        },
+        act: (bloc) => bloc.add(
+          CalculateNeededGradeEvent(courseId: 1, targetId: 2, desiredGpa: 3.5),
+        ),
+        expect: () => [
+          isA<NeededGradeCalculating>(),
+          isA<NeededGradeCalculated>()
+              .having((s) => (s.desiredGrade, s.desiredGpa), 'desired', (null, 3.5)),
         ],
       );
 

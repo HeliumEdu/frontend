@@ -9,26 +9,28 @@ import 'package:go_router/go_router.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/config/pref_service.dart';
+import 'package:heliumapp/core/oauth_sign_in_service.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
 
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/auth/controllers/credentials_form_controller.dart';
 import 'package:heliumapp/presentation/features/auth/controllers/signup_form_controller.dart';
+import 'package:heliumapp/presentation/features/auth/widgets/oauth_relink_prompt.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_password_field.dart';
 import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/layout/unauthenticated_scaffold.dart';
-import 'package:heliumapp/presentation/ui/components/searchable_dropdown.dart';
 import 'package:heliumapp/utils/app_assets.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/linked_text_helpers.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
-import 'package:heliumapp/utils/time_zone_constants.dart';
 import 'package:sign_in_button/sign_in_button.dart';
 import 'package:heliumapp/utils/url_helpers.dart';
 
@@ -46,7 +48,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
   static const _oauthButtonHeight = 40.0;
 
   @override
-  String get screenTitle => 'Create an Account';
+  String get screenTitle => AppLocalizations.of(context).signUpTitle;
 
   @override
   bool get isAuthenticatedScreen => false;
@@ -57,6 +59,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
 
   late final TapGestureRecognizer _termsRecognizer;
   late final TapGestureRecognizer _privacyRecognizer;
+  late final Future<void> _localeDetection;
 
   @override
   void initState() {
@@ -75,7 +78,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
     _privacyRecognizer = TapGestureRecognizer()
       ..onTap = () => UrlHelpers.launchWebUrl(AppConstants.privacyUrl);
 
-    _initializeForm();
+    _localeDetection = _formController.detectLocale();
 
     setState(() {
       isLoading = false;
@@ -105,6 +108,8 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
 
             if (!context.mounted) return;
 
+            showLinkOutcomeSnackBars(context, state);
+
             // Check if account setup is complete. Default to false for OAuth
             // (new users won't have the pref yet, and the setup screen handles
             // the already-complete case by redirecting immediately).
@@ -115,16 +120,9 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
                 : setupStateCode == SetupState.complete.code;
 
             if (!isSetupComplete) {
-              if (wasOAuthFlow) {
-                context.replace(NextRoute.carry(
-                  '${AppRoute.setupAccountScreen}?auto_detect_tz=true',
-                  _nextRoute,
-                ));
-              } else {
-                context.replace(
-                  NextRoute.carry(AppRoute.setupAccountScreen, _nextRoute),
-                );
-              }
+              context.replace(
+                NextRoute.carry(AppRoute.setupAccountScreen, _nextRoute),
+              );
             } else {
               // Redirect to intended destination or default to planner
               context.replace(_nextRoute ?? AppRoute.plannerScreen);
@@ -133,7 +131,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
             TextInput.finishAutofillContext();
             showSnackBar(
               context,
-              'Almost there! Check your email for a verification code.',
+              AppLocalizations.of(context).signUpVerificationSentMessage,
               seconds: 6,
             );
 
@@ -141,7 +139,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
             if (email == null || email.isEmpty) {
               showSnackBar(
                 context,
-                'Registration succeeded, but we could not load your email. Please sign in to continue.',
+                AppLocalizations.of(context).signUpEmailUnavailableMessage,
                 type: SnackType.error,
                 seconds: 6,
               );
@@ -154,11 +152,13 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
               _nextRoute,
             ));
           } else if (state is AuthError) {
+            final isLinkRequired =
+                state.code == OAuthSignInService.linkRequiredCode;
             showSnackBar(
               context,
               state.message!,
-              type: SnackType.error,
-              seconds: 6,
+              type: isLinkRequired ? SnackType.info : SnackType.error,
+              seconds: isLinkRequired ? 10 : 6,
             );
           }
 
@@ -206,9 +206,16 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
                       setState(() {
                         _isOAuthLoading = true;
                       });
-                      context.read<AuthBloc>().add(GoogleLoginEvent());
+                      context.read<AuthBloc>().add(
+                        GoogleLoginEvent(
+                          onRelinkProvider: oauthRelinkPrompt(
+                            context,
+                            signedInWith: OAuthProvider.google,
+                          ),
+                        ),
+                      );
                     },
-                    text: 'Sign up with Google',
+                    text: AppLocalizations.of(context).signUpWithProviderButton(OAuthProvider.google.label),
                   ),
                 ),
               ),
@@ -230,9 +237,16 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
                         setState(() {
                           _isOAuthLoading = true;
                         });
-                        context.read<AuthBloc>().add(AppleLoginEvent());
+                        context.read<AuthBloc>().add(
+                          AppleLoginEvent(
+                            onRelinkProvider: oauthRelinkPrompt(
+                              context,
+                              signedInWith: OAuthProvider.apple,
+                            ),
+                          ),
+                        );
                       },
-                      text: 'Sign up with Apple',
+                      text: AppLocalizations.of(context).signUpWithProviderButton(OAuthProvider.apple.label),
                     ),
                   ),
                 ),
@@ -254,9 +268,16 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
                       setState(() {
                         _isOAuthLoading = true;
                       });
-                      context.read<AuthBloc>().add(MicrosoftLoginEvent());
+                      context.read<AuthBloc>().add(
+                        MicrosoftLoginEvent(
+                          onRelinkProvider: oauthRelinkPrompt(
+                            context,
+                            signedInWith: OAuthProvider.microsoft,
+                          ),
+                        ),
+                      );
                     },
-                    text: 'Sign up with Microsoft',
+                    text: AppLocalizations.of(context).signUpWithProviderButton(OAuthProvider.microsoft.label),
                   ),
                 ),
               ),
@@ -270,7 +291,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Text(
-                    'OR',
+                    AppLocalizations.of(context).authOrDivider,
                     style: AppStyles.standardBodyText(context).copyWith(
                       color: context.colorScheme.onSurface.withValues(
                         alpha: 0.6,
@@ -286,7 +307,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
 
             LabelAndTextFormField(
               key: const Key(CredentialsFormController.emailField),
-              hintText: 'Email',
+              hintText: AppLocalizations.of(context).authEmailHint,
               autofocus: PlatformBehavior.autofocusesOnOpen,
               prefixIcon: Icons.email_outlined,
               controller: _formController.emailController,
@@ -299,7 +320,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
 
             HeliumPasswordField(
               key: const Key(CredentialsFormController.passwordField),
-              hintText: 'Password',
+              hintText: AppLocalizations.of(context).authPasswordHint,
               controller: _formController.passwordController,
               validator: BasicFormController.validatePassword,
               onFieldSubmitted: (value) => _onSubmit(),
@@ -309,29 +330,12 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
 
             HeliumPasswordField(
               key: const Key(SignupFormController.confirmPasswordField),
-              hintText: 'Confirm password',
+              hintText: AppLocalizations.of(context).signUpConfirmPasswordHint,
               prefixIcon: Icons.repeat,
               controller: _formController.confirmPasswordController,
               validator: _formController.validateConfirmPassword,
               onFieldSubmitted: (value) => _onSubmit(),
               autofillHints: const [AutofillHints.newPassword],
-            ),
-            const SizedBox(height: 12),
-
-            SearchableDropdown(
-              key: const Key(SignupFormController.timeZoneField),
-              initialValue: TimeZoneConstants.items.firstWhere(
-                (tz) => tz.value == _formController.selectedTimeZone,
-                orElse: () => TimeZoneConstants.items.firstWhere(
-                  (tz) => tz.value == 'UTC',
-                ),
-              ),
-              items: TimeZoneConstants.items,
-              onChanged: (value) {
-                setState(() {
-                  _formController.selectedTimeZone = value!.value!;
-                });
-              },
             ),
 
             const SizedBox(height: 16),
@@ -342,7 +346,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
                   width: _oauthButtonWidth,
                   child: HeliumElevatedButton(
                     key: const Key(SignupScreen.signUpButtonKey),
-                    buttonText: 'Sign Up',
+                    buttonText: AppLocalizations.of(context).signUpButton,
                     isLoading: isSubmitting,
                     enabled: !_isOAuthLoading,
                     onPressed: _onSubmit,
@@ -375,7 +379,7 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        'Back to sign in',
+                        AppLocalizations.of(context).authBackToSignInLink,
                         style: AppStyles.buttonText(
                           context,
                         ).copyWith(color: context.colorScheme.primary),
@@ -388,70 +392,49 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
 
             const SizedBox(height: 8),
 
-            RichText(
-              textAlign: TextAlign.center,
-              text: TextSpan(
-                text: "By signing up, you agree to Helium's ",
-                style: AppStyles.formText(context).copyWith(
-                  color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
-                ),
-                children: [
-                  TextSpan(
-                    text: 'Terms of Service',
-                    style: AppStyles.formText(
-                      context,
-                    ).copyWith(color: context.colorScheme.primary),
-                    recognizer: _termsRecognizer,
-                  ),
-                  TextSpan(
-                    text: ' and ',
-                    style: AppStyles.formText(context).copyWith(
-                      color: context.colorScheme.onSurface.withValues(
-                        alpha: 0.6,
-                      ),
-                    ),
-                  ),
-                  TextSpan(
-                    text: 'Privacy Policy',
-                    style: AppStyles.formText(
-                      context,
-                    ).copyWith(color: context.colorScheme.primary),
-                    recognizer: _privacyRecognizer,
-                  ),
-                  TextSpan(
-                    text: '.',
-                    style: AppStyles.formText(context).copyWith(
-                      color: context.colorScheme.onSurface.withValues(
-                        alpha: 0.6,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _buildLegalNotice(context),
           ],
         ),
       ),
     );
   }
 
-  Future<void> _initializeForm() async {
-    await _formController.initializeTimeZones();
-    if (mounted) setState(() {});
+  Widget _buildLegalNotice(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final termsOfService = l10n.signUpTermsOfServiceLink;
+    final privacyPolicy = l10n.signUpPrivacyPolicyLink;
+
+    return RichText(
+      textAlign: TextAlign.center,
+      text: TextSpan(
+        style: AppStyles.formText(context).copyWith(
+          color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
+        ),
+        children: LinkedText.spans(
+          l10n.signUpLegalNotice(termsOfService, privacyPolicy),
+          links: {termsOfService: _termsRecognizer, privacyPolicy: _privacyRecognizer},
+          linkStyle: AppStyles.formText(context).copyWith(color: context.colorScheme.primary),
+        ),
+      ),
+    );
   }
 
-  void _onSubmit() {
+  Future<void> _onSubmit() async {
     if (_formController.formKey.currentState!.validate()) {
       FocusManager.instance.primaryFocus?.unfocus();
       setState(() {
         isSubmitting = true;
       });
 
+      await _localeDetection;
+      if (!mounted) return;
+
       context.read<AuthBloc>().add(
         RegisterEvent(
           email: _formController.emailController.text.trim(),
           password: _formController.passwordController.text,
-          timezone: _formController.selectedTimeZone,
+          timezone: _formController.timeZone,
+          language: _formController.language,
         ),
       );
     }

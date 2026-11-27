@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/spell_check_helpers.dart';
+import 'package:heliumapp/utils/tab_moves_focus_formatter.dart';
 
 class LabelAndTextFormField extends StatefulWidget {
   final String? label;
@@ -26,8 +28,6 @@ class LabelAndTextFormField extends StatefulWidget {
   final GlobalKey<FormFieldState<String>>? fieldKey;
   final Iterable<String>? autofillHints;
   final Widget? trailingIconButton;
-
-  final Widget? inlineSuffix;
 
   final bool? spellCheck;
 
@@ -54,7 +54,6 @@ class LabelAndTextFormField extends StatefulWidget {
     this.fieldKey,
     this.autofillHints,
     this.trailingIconButton,
-    this.inlineSuffix,
   });
 
   @override
@@ -62,11 +61,14 @@ class LabelAndTextFormField extends StatefulWidget {
 }
 
 class _LabelAndTextFormFieldState extends State<LabelAndTextFormField> {
-  static const _fieldBorderRadius = 8.0;
-  static const _fieldContentPadding = 12.0;
   static const _trailingButtonSize = 48.0;
   static const _trailingButtonLabelOffset = 30.0;
   static const _verticalContentPaddingWithAffordance = 15.0;
+  static const _iconConstraints = BoxConstraints(
+    minWidth: kMinInteractiveDimension,
+    minHeight: AppStyles.formFieldInnerHeight,
+    maxHeight: AppStyles.formFieldInnerHeight,
+  );
   bool _isTrailingButtonEnabled = false;
 
   @override
@@ -109,14 +111,18 @@ class _LabelAndTextFormFieldState extends State<LabelAndTextFormField> {
       spellCheckConfiguration: _spellCheckConfiguration,
       onChanged: widget.onChanged,
       keyboardType: widget.keyboardType,
-      inputFormatters: widget.inputFormatters,
+      inputFormatters: [
+        if (PlatformBehavior.typesTabAsText) const TabMovesFocusFormatter(),
+        ...?widget.inputFormatters,
+      ],
       autofillHints: widget.autofillHints,
       style: AppStyles.formText(context),
+      textAlignVertical: TextAlignVertical.center,
       onFieldSubmitted: widget.onFieldSubmitted,
       scrollPadding: const EdgeInsets.all(
         20,
       ).copyWith(bottom: 20 + MediaQuery.viewInsetsOf(context).bottom),
-      decoration: InputDecoration(
+      decoration: AppStyles.formFieldDecoration(context, readOnly: widget.readOnly).copyWith(
         prefixIcon: widget.prefixIcon != null
             ? Icon(
                 widget.prefixIcon,
@@ -125,22 +131,16 @@ class _LabelAndTextFormFieldState extends State<LabelAndTextFormField> {
                 ),
               )
             : null,
+        prefixIconConstraints: _iconConstraints,
+        suffixIconConstraints: _iconConstraints,
         contentPadding: EdgeInsets.symmetric(
-          horizontal: _fieldContentPadding,
-          vertical: _verticalPadding(),
+          horizontal: AppStyles.formFieldContentPadding,
+          vertical: widget.maxLines > 1 ? _verticalContentPaddingWithAffordance : 0,
         ),
         hintText: widget.hintText,
         hintStyle: AppStyles.formHint(context),
-        border: InputBorder.none,
-        enabledBorder: InputBorder.none,
-        focusedBorder: InputBorder.none,
-        disabledBorder: InputBorder.none,
-        errorBorder: InputBorder.none,
-        focusedErrorBorder: InputBorder.none,
         suffixIcon: widget.suffixIcon,
         errorText: widget.errorText,
-        errorStyle: AppStyles.formErrorStyle(context),
-        errorMaxLines: 3,
       ),
     );
     return widget.label == null
@@ -158,34 +158,7 @@ class _LabelAndTextFormFieldState extends State<LabelAndTextFormField> {
             child: Text(widget.label!, style: AppStyles.formLabel(context)),
           ),
         if (widget.label != null) const SizedBox(height: 9),
-        Container(
-          decoration: BoxDecoration(
-            color: widget.readOnly
-                ? context.colorScheme.surfaceContainerHighest
-                : context.colorScheme.surface,
-            border: Border.all(
-              color: context.colorScheme.outline.withValues(alpha: 0.2),
-            ),
-            borderRadius: BorderRadius.circular(_fieldBorderRadius),
-          ),
-          child: widget.inlineSuffix != null
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(_fieldBorderRadius),
-                        child: _buildTextFormField(context),
-                      ),
-                    ),
-                    widget.inlineSuffix!,
-                  ],
-                )
-              : ClipRRect(
-                  borderRadius: BorderRadius.circular(_fieldBorderRadius),
-                  child: _buildTextFormField(context),
-                ),
-        ),
+        _buildTextFormField(context),
       ],
     );
 
@@ -222,15 +195,5 @@ class _LabelAndTextFormFieldState extends State<LabelAndTextFormField> {
     final enabled =
         widget.spellCheck ?? (widget.maxLines > 1 && !widget.obscureText);
     return enabled ? proseSpellCheck : null;
-  }
-
-  double _verticalPadding() {
-    if (widget.prefixIcon != null ||
-        widget.suffixIcon != null ||
-        widget.maxLines > 1) {
-      return _verticalContentPaddingWithAffordance;
-    } else {
-      return 0;
-    }
   }
 }

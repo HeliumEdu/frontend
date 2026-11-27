@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/helium_exception.dart';
@@ -15,6 +16,7 @@ import 'package:heliumapp/data/models/auth/request/delete_account_request_model.
 import 'package:heliumapp/data/models/auth/request/forgot_password_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/refresh_token_request_model.dart';
 import 'package:heliumapp/data/models/auth/request/reset_password_request_model.dart';
+import 'package:heliumapp/data/models/auth/token_response_model.dart';
 import 'package:heliumapp/data/models/auth/user_model.dart';
 import 'package:heliumapp/domain/repositories/auth_repository.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
@@ -24,15 +26,16 @@ import 'package:logging/logging.dart';
 final _log = Logger('presentation.bloc');
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
-  static const invalidAuthorizationMessage =
-      "This connection request isn't valid. Start connecting again from the "
-      'app you came from.';
-
   final AuthRepository authRepository;
   final DioClient dioClient;
+  final OAuthSignInService _oauthSignInService;
 
-  AuthBloc({required this.authRepository, required this.dioClient})
-    : super(AuthInitial()) {
+  AuthBloc({
+    required this.authRepository,
+    required this.dioClient,
+    OAuthSignInService? oauthSignInService,
+  }) : _oauthSignInService = oauthSignInService ?? OAuthSignInService(),
+       super(AuthInitial()) {
     dioClient.addForcedLogoutListener(_onForcedLogoutSignal);
 
     on<RegisterEvent>(_onRegister);
@@ -53,6 +56,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<DisablePrivateFeedsEvent>(_onDisablePrivateFeeds);
     on<CreateApiTokenEvent>(_onCreateApiToken);
     on<RevokeApiTokenEvent>(_onRevokeApiToken);
+    on<RemoveOAuthProviderEvent>(_onRemoveOAuthProvider);
     on<ChangePasswordEvent>(_onChangePassword);
     on<ChangeEmailEvent>(_onChangeEmail);
     on<ForgotPasswordEvent>(_onForgotPassword);
@@ -64,6 +68,15 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<DecideAuthorizationEvent>(_onDecideAuthorization);
   }
 
+  @override
+  Future<void> close() {
+    dioClient.removeForcedLogoutListener(_onForcedLogoutSignal);
+    return super.close();
+  }
+
+  static String get invalidAuthorizationMessage =>
+      LocaleNotifier().localizations.connectInvalidRequestMessage;
+
   Future<void> _onRegister(RegisterEvent event, Emitter<AuthState> emit) async {
     emit(AuthLoading());
 
@@ -72,6 +85,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         email: event.email,
         password: event.password,
         timezone: event.timezone,
+        language: event.language,
       );
 
       final response = await authRepository.register(request);
@@ -85,7 +99,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -100,19 +114,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
       emit(AuthLoggedIn());
     } on HeliumException catch (e) {
-      // Show friendly message for verification errors (400/404) to avoid revealing user existence
-      if (e.httpStatusCode == 400 || e.httpStatusCode == 404) {
-        emit(
-          AuthError(
-            message:
-                'That code doesn\'t look right. Please check and try again.',
-          ),
-        );
-      } else {
-        emit(AuthError(message: e.message));
-      }
+      emit(AuthError(message: e.message));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -134,7 +138,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -161,7 +165,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -193,7 +197,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -215,7 +219,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -241,7 +245,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -276,14 +280,15 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         );
       }
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
   Future<void> _onOAuthLogin(
     String provider,
     Future<String?> Function() signInMethod,
-    Future<void> Function(String) backendLogin,
+    Future<TokenResponseModel> Function(String) backendLogin,
+    RelinkProviderPrompt onRelinkProvider,
     Emitter<AuthState> emit,
   ) async {
     emit(AuthLoading());
@@ -302,10 +307,32 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       _log.info('Firebase ID token obtained, authenticating with backend');
 
       // Send Firebase ID token to backend and get JWT tokens
-      await backendLogin(firebaseIdToken);
+      final loginResponse = await backendLogin(firebaseIdToken);
 
       _log.info('$provider Sign-In successful');
-      emit(AuthLoggedIn());
+
+      final linkedProviders = [?_oauthSignInService.takeLinkedProvider()];
+      final notLinkedProviders = <String>[];
+      final failedLinkProvider = _oauthSignInService.takeFailedLinkProvider();
+      final providersToLink = [
+        if (failedLinkProvider != null) (provider: failedLinkProvider, removed: false),
+        for (final name in loginResponse.unlinkedProviders)
+          if (OAuthProvider.values.asNameMap()[name] case final unlinked?) (provider: unlinked, removed: true),
+      ];
+      for (final (:provider, :removed) in providersToLink) {
+        if (await _relinkProvider(provider, removed, onRelinkProvider)) {
+          linkedProviders.add(provider.label);
+        } else {
+          notLinkedProviders.add(provider.label);
+        }
+      }
+
+      emit(
+        AuthLoggedIn(
+          linkedProviders: linkedProviders,
+          notLinkedProviders: notLinkedProviders,
+        ),
+      );
     } on HeliumException catch (e) {
       _log.warning('$provider Sign-In failed: ${e.runtimeType} code=${e.code}');
       emit(
@@ -318,22 +345,47 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     } catch (e, s) {
       _log.severe('$provider Sign-In error', e, s);
       emit(
-        AuthError(message: 'Sign in with $provider failed. Please try again.'),
+        AuthError(message: LocaleNotifier().localizations.authOAuthSignInFailedMessage(provider)),
       );
     }
+  }
+
+  Future<bool> _relinkProvider(
+    OAuthProvider provider,
+    bool removed,
+    RelinkProviderPrompt onRelinkProvider,
+  ) async {
+    if (!await onRelinkProvider(provider.label, removed: removed)) {
+      _log.info('${provider.label} re-link declined');
+      return false;
+    }
+
+    final firebaseIdToken = await _oauthSignInService.linkProvider(provider);
+    if (firebaseIdToken == null) return false;
+
+    try {
+      await authRepository.syncOAuthProviders(firebaseIdToken);
+    } on HeliumException catch (e) {
+      _log.warning(
+        '${provider.label} linked, but the sync failed: ${e.runtimeType} '
+        'code=${e.code}; it syncs at the next sign-in',
+      );
+    }
+
+    return true;
   }
 
   Future<void> _onGoogleLogin(
     GoogleLoginEvent event,
     Emitter<AuthState> emit,
   ) async {
-    final oauthSignInService = OAuthSignInService();
     await _onOAuthLogin(
       'Google',
-      () => oauthSignInService.signInWithGoogle(
+      () => _oauthSignInService.signInWithGoogle(
         onChooseAccount: event.onChooseAccount,
       ),
       authRepository.loginWithGoogle,
+      event.onRelinkProvider,
       emit,
     );
   }
@@ -342,11 +394,11 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     AppleLoginEvent event,
     Emitter<AuthState> emit,
   ) async {
-    final oauthSignInService = OAuthSignInService();
     await _onOAuthLogin(
       'Apple',
-      oauthSignInService.signInWithApple,
+      _oauthSignInService.signInWithApple,
       authRepository.loginWithApple,
+      event.onRelinkProvider,
       emit,
     );
   }
@@ -355,11 +407,11 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     MicrosoftLoginEvent event,
     Emitter<AuthState> emit,
   ) async {
-    final oauthSignInService = OAuthSignInService();
     await _onOAuthLogin(
       'Microsoft',
-      oauthSignInService.signInWithMicrosoft,
+      _oauthSignInService.signInWithMicrosoft,
       authRepository.loginWithMicrosoft,
+      event.onRelinkProvider,
       emit,
     );
   }
@@ -369,6 +421,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(AuthLoading());
 
     try {
+      await _oauthSignInService.signOut();
       await authRepository.logout();
       emit(AuthLoggedOut());
     } on HeliumException catch (e) {
@@ -379,20 +432,18 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
   void _onForcedLogoutSignal() => add(ForcedLogoutEvent());
 
-  void _onForcedLogout(ForcedLogoutEvent event, Emitter<AuthState> emit) {
+  Future<void> _onForcedLogout(
+    ForcedLogoutEvent event,
+    Emitter<AuthState> emit,
+  ) async {
+    await _oauthSignInService.signOut();
     emit(AuthLoggedOut());
-  }
-
-  @override
-  Future<void> close() {
-    dioClient.removeForcedLogoutListener(_onForcedLogoutSignal);
-    return super.close();
   }
 
   Future<void> _onFetchProfile(
@@ -416,7 +467,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -438,18 +489,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
             _log.info('Access token seems expired, will attempt refresh ...');
             add(RefreshTokenEvent());
           } else {
-            emit(
-              AuthUnauthenticated(
-                message: 'Access token expired, no refresh token found',
-              ),
-            );
+            emit(AuthUnauthenticated());
           }
         }
       } else {
-        emit(AuthUnauthenticated(message: 'No access token found'));
+        emit(AuthUnauthenticated());
       }
     } catch (e) {
-      emit(AuthUnauthenticated(message: 'Authentication check failed'));
+      emit(AuthUnauthenticated());
     }
   }
 
@@ -463,7 +510,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       final refreshToken = await dioClient.getRefreshToken();
 
       if (refreshToken == null || refreshToken.isEmpty) {
-        emit(AuthUnauthenticated(message: 'No refresh token found'));
+        emit(AuthUnauthenticated());
         return;
       }
 
@@ -473,9 +520,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       emit(AuthTokenRefreshed());
     } on UnauthorizedException {
       await dioClient.clearStorage();
-      emit(AuthUnauthenticated(message: 'Please sign in to continue.'));
+      emit(AuthUnauthenticated());
     } on HeliumException catch (e) {
-      await dioClient.clearStorage();
       emit(AuthError(
         message: e.displayMessage,
         code: e.code,
@@ -483,8 +529,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      await dioClient.clearStorage();
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -508,7 +553,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -531,7 +576,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -554,7 +599,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -577,7 +622,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -600,7 +645,35 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
+    }
+  }
+
+  Future<void> _onRemoveOAuthProvider(
+    RemoveOAuthProviderEvent event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(AuthLoading());
+
+    try {
+      await authRepository.removeOAuthProvider(event.provider.name);
+      final lastOAuthProviderStore = LastOAuthProviderStore();
+      if (await lastOAuthProviderStore.getLastUsedProvider() ==
+          event.provider.name) {
+        await lastOAuthProviderStore.clearLastUsedProvider();
+      }
+      final user = await authRepository.getUser();
+
+      emit(AuthOAuthProviderRemoved(provider: event.provider, user: user));
+    } on HeliumException catch (e) {
+      emit(AuthError(
+        message: e.displayMessage,
+        code: e.code,
+        httpStatusCode: e.httpStatusCode,
+        parsedError: e.parsedError,
+      ));
+    } catch (e) {
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -613,6 +686,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     try {
       final request = DeleteAccountRequestModel(password: event.password);
       await authRepository.deleteAccount(request);
+      await _oauthSignInService.signOut();
 
       emit(AuthAccountDeleted());
     } on HeliumException catch (e) {
@@ -623,7 +697,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -648,7 +722,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -674,7 +748,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     } on HeliumException catch (e) {
       emit(_authorizationError(e));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
@@ -688,19 +762,22 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       final redirectUri = await authRepository.decideAuthorization(
         event.query,
         allow: event.allow,
+        scopes: event.scopes,
       );
 
       emit(AuthAuthorizationDecided(redirectUri: redirectUri));
     } on HeliumException catch (e) {
       emit(_authorizationError(e));
     } catch (e) {
-      emit(AuthError(message: HeliumException.unexpectedError));
+      emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }
 
   AuthState _authorizationError(HeliumException e) {
     final details = e.details;
-    if (e is! ValidationException || details is! Map<String, dynamic>) {
+    if (e is! ValidationException ||
+        details is! Map<String, dynamic> ||
+        details['error'] is! String) {
       return AuthError(
         message: e.displayMessage,
         code: e.code,

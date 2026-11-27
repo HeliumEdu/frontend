@@ -59,11 +59,6 @@ abstract class CourseRemoteDataSource extends BaseDataSource {
     int courseId,
     List<DateTime> exceptions,
   );
-
-  Future<CourseGroupModel> updateCourseGroupExceptions(
-    int groupId,
-    List<DateTime> exceptions,
-  );
 }
 
 class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
@@ -112,12 +107,12 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
           return courses;
         } else {
           throw ServerException(
-            message: 'Invalid response format.',
+            message: HeliumException.unexpectedErrorMessage,
             code: '200',
           );
         }
       } else {
-        throw unexpectedStatus(response, 'Failed to fetch classes.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -125,7 +120,7 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -143,15 +138,15 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
         _log.info('... Course $courseId fetched');
         return CourseModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to fetch class details.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
-      throw handleDioError(e, s, notFoundEntity: 'Class');
+      throw handleDioError(e, s);
     } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -174,15 +169,15 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
         unawaited(AnalyticsService().logEvent(name: AnalyticsEvent.courseCreate, parameters: {'category': AnalyticsCategory.featureInteraction.value}));
         return course;
       } else {
-        throw unexpectedStatus(response, 'Failed to create class.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
-      throw handleDioError(e, s, notFoundEntity: 'Group');
+      throw handleDioError(e, s);
     } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -207,15 +202,15 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
         await dioClient.cacheService.invalidateAll();
         return CourseModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to update class.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
-      throw handleDioError(e, s, notFoundEntity: 'Class');
+      throw handleDioError(e, s);
     } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -232,15 +227,15 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
         await dioClient.cacheService.invalidateAll();
         return;
       } else {
-        throw unexpectedStatus(response, 'Failed to delete class.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
-      throw handleDioError(e, s, notFoundEntity: 'Class');
+      throw handleDioError(e, s);
     } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -273,12 +268,12 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
           return groups;
         } else {
           throw ServerException(
-            message: 'Invalid response format.',
+            message: HeliumException.unexpectedErrorMessage,
             code: '200',
           );
         }
       } else {
-        throw unexpectedStatus(response, 'Failed to fetch groups.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -286,7 +281,7 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -303,15 +298,15 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
         _log.info('... CourseGroup $id fetched');
         return CourseGroupModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to fetch group.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
-      throw handleDioError(e, s, notFoundEntity: 'Group');
+      throw handleDioError(e, s);
     } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -339,7 +334,7 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
         ));
         return group;
       } else {
-        throw unexpectedStatus(response, 'Failed to create group.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
       throw handleDioError(e, s);
@@ -347,7 +342,7 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -370,15 +365,15 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
         await dioClient.cacheService.invalidateAll();
         return CourseGroupModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to update group.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
-      throw handleDioError(e, s, notFoundEntity: 'Group');
+      throw handleDioError(e, s);
     } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -395,15 +390,15 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
         await dioClient.cacheService.invalidateAll();
         return;
       } else {
-        throw unexpectedStatus(response, 'Failed to delete group.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
-      throw handleDioError(e, s, notFoundEntity: 'Group');
+      throw handleDioError(e, s);
     } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 
@@ -426,45 +421,15 @@ class CourseRemoteDataSourceImpl extends CourseRemoteDataSource {
         await dioClient.cacheService.invalidateAll();
         return CourseModel.fromJson(response.data);
       } else {
-        throw unexpectedStatus(response, 'Failed to update exceptions.');
+        throw unexpectedStatus(response);
       }
     } on DioException catch (e, s) {
-      throw handleDioError(e, s, notFoundEntity: 'Class');
+      throw handleDioError(e, s);
     } on HeliumException {
       rethrow;
     } catch (e, s) {
       _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
-    }
-  }
-
-  @override
-  Future<CourseGroupModel> updateCourseGroupExceptions(
-    int groupId,
-    List<DateTime> exceptions,
-  ) async {
-    try {
-      _log.info('Updating exceptions for CourseGroup $groupId ...');
-
-      final response = await dioClient.dio.patch(
-        ApiUrl.plannerCourseGroupsDetailsUrl(groupId),
-        data: {'exceptions': CourseExceptionHelpers.formatExceptionsCsv(exceptions)},
-      );
-
-      if (response.statusCode == 200) {
-        _log.info('... exceptions for CourseGroup $groupId updated');
-        await dioClient.cacheService.invalidateAll();
-        return CourseGroupModel.fromJson(response.data);
-      } else {
-        throw unexpectedStatus(response, 'Failed to update group exceptions.');
-      }
-    } on DioException catch (e, s) {
-      throw handleDioError(e, s, notFoundEntity: 'Group');
-    } on HeliumException {
-      rethrow;
-    } catch (e, s) {
-      _log.severe('An unexpected error occurred', e, s);
-      throw HeliumException(message: HeliumException.unexpectedError);
+      throw HeliumException(message: HeliumException.unexpectedErrorMessage);
     }
   }
 }

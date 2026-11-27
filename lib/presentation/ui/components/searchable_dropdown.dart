@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/data/models/drop_down_item.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/utils/app_style.dart';
+import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/search_helpers.dart';
+import 'package:heliumapp/utils/tab_moves_focus_formatter.dart';
 
 class SearchableDropdown<T> extends StatefulWidget {
   final String? label;
@@ -201,7 +204,7 @@ class _SearchableDropdownState<T> extends State<SearchableDropdown<T>> {
                     color: isDisabled
                         ? context.theme.scaffoldBackgroundColor
                         : context.colorScheme.surface,
-                    borderRadius: BorderRadius.circular(8.0),
+                    borderRadius: BorderRadius.circular(AppStyles.formFieldBorderRadius),
                   ),
                   child: Semantics(
                     label: widget.label,
@@ -212,14 +215,23 @@ class _SearchableDropdownState<T> extends State<SearchableDropdown<T>> {
                       mouseCursor: isDisabled
                           ? SystemMouseCursors.basic
                           : SystemMouseCursors.click,
-                      style: AppStyles.formText(context),
+                      style: isDisabled
+                          ? AppStyles.formText(context).copyWith(
+                              color: context.colorScheme.onSurface.withValues(alpha: 0.38),
+                            )
+                          : AppStyles.formText(context),
                       onFieldSubmitted: (_) => _commitSingleMatchOrRevert(),
                       onTapOutside: (_) => focusNode.unfocus(),
-                      decoration: InputDecoration(
+                      inputFormatters: [
+                        if (PlatformBehavior.typesTabAsText)
+                          const TabMovesFocusFormatter(),
+                      ],
+                      decoration: AppStyles.formFieldDecoration(context).copyWith(
                         suffixIcon: IconButton(
                           icon: Icon(
                             Icons.keyboard_arrow_down,
                             color: iconColor,
+                            semanticLabel: AppLocalizations.of(context).dropdownShowOptionsLabel,
                           ),
                           mouseCursor: SystemMouseCursors.basic,
                           hoverColor: Colors.transparent,
@@ -240,25 +252,6 @@ class _SearchableDropdownState<T> extends State<SearchableDropdown<T>> {
                                     focusNode.requestFocus();
                                   }
                                 },
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8.0),
-                          borderSide: BorderSide(
-                            color: context.colorScheme.outline.withValues(
-                              alpha: 0.2,
-                            ),
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8.0),
-                          borderSide: BorderSide(
-                            color: context.colorScheme.outline.withValues(
-                              alpha: 0.2,
-                            ),
-                          ),
                         ),
                       ),
                     ),

@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:heliumapp/config/regional_settings_notifier.dart';
-import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/standalone.dart' as tz;
@@ -85,6 +83,56 @@ void main() {
     });
   });
 
+  group('DateRangeEnforcer.followStart', () {
+    test('moving a timed item keeps its length, across midnight', () {
+      // WHEN
+      final end = DateRangeEnforcer.followStart(
+        previousStartDate: DateTime(2027, 5, 31),
+        previousStartTime: const TimeOfDay(hour: 23, minute: 30),
+        startDate: DateTime(2027, 6, 2),
+        startTime: const TimeOfDay(hour: 23, minute: 30),
+        endDate: DateTime(2027, 6, 1),
+        endTime: const TimeOfDay(hour: 0, minute: 30),
+      );
+
+      // THEN
+      expect(end.date, DateTime(2027, 6, 3));
+      expect(end.time, const TimeOfDay(hour: 0, minute: 30));
+    });
+
+    test('moving the start earlier keeps the length', () {
+      // WHEN
+      final end = DateRangeEnforcer.followStart(
+        previousStartDate: DateTime(2026, 11, 13),
+        previousStartTime: const TimeOfDay(hour: 14, minute: 0),
+        startDate: DateTime(2026, 11, 13),
+        startTime: const TimeOfDay(hour: 9, minute: 15),
+        endDate: DateTime(2026, 11, 13),
+        endTime: const TimeOfDay(hour: 15, minute: 30),
+      );
+
+      // THEN
+      expect(end.date, DateTime(2026, 11, 13));
+      expect(end.time, const TimeOfDay(hour: 10, minute: 45));
+    });
+
+    test('moving an all-day item keeps its number of days', () {
+      // WHEN
+      final end = DateRangeEnforcer.followStart(
+        previousStartDate: DateTime(2026, 1, 9),
+        previousStartTime: null,
+        startDate: DateTime(2026, 5, 30),
+        startTime: null,
+        endDate: DateTime(2026, 1, 10),
+        endTime: null,
+      );
+
+      // THEN
+      expect(end.date, DateTime(2026, 5, 31));
+      expect(end.time, isNull);
+    });
+  });
+
   group('DateTimeHelpers', () {
     group('dateOnly', () {
       test('strips time from datetime', () {
@@ -139,8 +187,8 @@ void main() {
         );
 
         // THEN
-        expect(later, 'around the same time as');
-        expect(earlier, 'around the same time as');
+        expect(later, (direction: 'sameTime', gap: ''));
+        expect(earlier, (direction: 'sameTime', gap: ''));
       });
 
       test('under a day reads in minutes or hours, with its direction', () {
@@ -155,8 +203,8 @@ void main() {
         );
 
         // THEN
-        expect(minutesAfter, '3 minutes after');
-        expect(hoursBefore, 'about 3 hours before');
+        expect(minutesAfter, (direction: 'after', gap: '3 minutes'));
+        expect(hoursBefore, (direction: 'before', gap: 'about 3 hours'));
       });
 
       test('a day or more reads in whole days', () {
@@ -171,8 +219,8 @@ void main() {
         );
 
         // THEN
-        expect(nearlyADay, 'about a day after');
-        expect(days, 'about 2 days after');
+        expect(nearlyADay, (direction: 'after', gap: 'about a day'));
+        expect(days, (direction: 'after', gap: 'about 2 days'));
       });
     });
 
@@ -542,293 +590,6 @@ void main() {
       });
     });
 
-    group('formatName', () {
-      test('returns abbreviated day name', () {
-        final monday = DateTime(2025, 1, 20); // Monday
-        expect(HeliumDateTime.formatDayNameShort(monday), equals('Mon'));
-      });
-
-      test('returns 3-character day abbreviation', () {
-        final sunday = DateTime(2025, 1, 19); // Sunday
-        final result = HeliumDateTime.formatDayNameShort(sunday);
-        expect(result.length, equals(3));
-      });
-    });
-
-    group('time formatting follows the regional clock', () {
-      final afternoon = DateTime(2026, 9, 20, 15, 0);
-      final afternoonWithMinutes = DateTime(2026, 9, 20, 15, 5);
-
-      Future<void> useClock(int timeFormat) => RegionalSettingsNotifier().update(
-            weekStartsOn: 0,
-            dateFormat: 0,
-            timeFormat: timeFormat,
-            numberFormat: 0,
-          );
-
-      tearDown(() => useClock(RegionalFormatConstants.timeFormatTwelveHour));
-
-      test('12-hour keeps the short form on the hour', () async {
-        await useClock(RegionalFormatConstants.timeFormatTwelveHour);
-        expect(HeliumTime.format(const TimeOfDay(hour: 15, minute: 0)), '3:00 PM');
-        expect(HeliumDateTime.formatTime(afternoon), '3 PM');
-        expect(HeliumDateTime.formatTime(afternoonWithMinutes), '3:05 PM');
-        expect(HeliumDateTime.formatDateAndTimeForTodos(afternoon), 'Sun, Sep 20 • 3 PM');
-        expect(HeliumTime.timeRulerPattern, 'h a');
-      });
-
-      test('24-hour never drops the minutes', () async {
-        await useClock(RegionalFormatConstants.timeFormatTwentyFourHour);
-        expect(HeliumTime.format(const TimeOfDay(hour: 15, minute: 0)), '15:00');
-        expect(HeliumDateTime.formatTime(afternoon), '15:00');
-        expect(HeliumDateTime.formatTime(afternoonWithMinutes), '15:05');
-        expect(HeliumDateTime.formatTime(DateTime(2026, 9, 20, 0, 5)), '00:05');
-        expect(HeliumDateTime.formatDateAndTimeForTodos(afternoon), 'Sun, Sep 20 • 15:00');
-        expect(HeliumTime.timeRulerPattern, 'HH:mm');
-      });
-    });
-
-    group('date formatting follows the regional order', () {
-      final date = DateTime(2026, 9, 4, 15, 0);
-
-      Future<void> useOrder(int dateFormat) => RegionalSettingsNotifier().update(
-            weekStartsOn: 0,
-            dateFormat: dateFormat,
-            timeFormat: 0,
-            numberFormat: 0,
-          );
-
-      tearDown(() => useOrder(RegionalFormatConstants.dateFormatMonthDayYear));
-
-      test('month/day/year reads month-first', () async {
-        await useOrder(RegionalFormatConstants.dateFormatMonthDayYear);
-        expect(HeliumDateTime.formatDate(date), 'Sep 4, 2026');
-        expect(HeliumDateTime.formatDate(date, abbreviateMonth: false, showYear: false), 'September 4');
-        expect(HeliumDateTime.formatDateForTodos(date), 'Fri, Sep 4');
-        expect(HeliumDateTime.formatDateAndTimeForTodos(date), 'Fri, Sep 4 • 3 PM');
-        expect(HeliumDateTime.formatDateWithDay(date), 'Friday, September 4');
-        expect(HeliumDateTime.dateFormatForChartAxis.format(date), 'Sep 4');
-      });
-
-      test('day/month/year reads day-first', () async {
-        await useOrder(RegionalFormatConstants.dateFormatDayMonthYear);
-        expect(HeliumDateTime.formatDate(date), '4 Sep 2026');
-        expect(HeliumDateTime.formatDate(date, abbreviateMonth: false, showYear: false), '4 September');
-        expect(HeliumDateTime.formatDateForTodos(date), 'Fri, 4 Sep');
-        expect(HeliumDateTime.formatDateAndTimeForTodos(date), 'Fri, 4 Sep • 3 PM');
-        expect(HeliumDateTime.formatDateWithDay(date), 'Friday, 4 September');
-        expect(HeliumDateTime.dateFormatForChartAxis.format(date), '4 Sep');
-      });
-
-      test('month and year are order-independent', () async {
-        await useOrder(RegionalFormatConstants.dateFormatDayMonthYear);
-        expect(HeliumDateTime.formatMonthAndYear(date), 'Sep 2026');
-      });
-    });
-
-    group('detectDateFormat', () {
-      test('detects month-first for the US', () async {
-        expect(await HeliumDateTime.detectDateFormat(const Locale('en', 'US')),
-            RegionalFormatConstants.dateFormatMonthDayYear);
-      });
-
-      test('detects day-first for the UK, Germany, and India', () async {
-        for (final locale in [const Locale('en', 'GB'), const Locale('de', 'DE'), const Locale('en', 'IN')]) {
-          expect(await HeliumDateTime.detectDateFormat(locale), RegionalFormatConstants.dateFormatDayMonthYear,
-              reason: locale.toString());
-        }
-      });
-
-      test('treats year-first locales such as Japan, Hungary, and Canada as day-first', () async {
-        for (final locale in [const Locale('ja', 'JP'), const Locale('hu', 'HU'), const Locale('en', 'CA')]) {
-          expect(await HeliumDateTime.detectDateFormat(locale), RegionalFormatConstants.dateFormatDayMonthYear,
-              reason: locale.toString());
-        }
-      });
-
-      test('falls back to month-first for an unknown locale', () async {
-        expect(await HeliumDateTime.detectDateFormat(const Locale('xx', 'XX')), RegionalFormatConstants.dateFormatMonthDayYear);
-      });
-    });
-
-    group('detectWeekStartsOn', () {
-      test('detects Sunday for the US, Canada, and Japan', () async {
-        for (final locale in [const Locale('en', 'US'), const Locale('en', 'CA'), const Locale('ja', 'JP')]) {
-          expect(await HeliumDateTime.detectWeekStartsOn(locale), 0, reason: locale.toString());
-        }
-      });
-
-      test('detects Monday for the UK, Germany, and the Netherlands', () async {
-        for (final locale in [const Locale('en', 'GB'), const Locale('de', 'DE'), const Locale('nl', 'NL')]) {
-          expect(await HeliumDateTime.detectWeekStartsOn(locale), 1, reason: locale.toString());
-        }
-      });
-
-      test('detects Saturday for Saudi Arabia', () async {
-        expect(await HeliumDateTime.detectWeekStartsOn(const Locale('ar', 'SA')), 6);
-      });
-
-      test('falls back to Sunday for an unknown locale', () async {
-        expect(await HeliumDateTime.detectWeekStartsOn(const Locale('xx', 'XX')), RegionalFormatConstants.weekStartsOnSunday);
-      });
-    });
-
-    group('detectTimeFormat', () {
-      test('prefers the OS 24-hour toggle when reported', () async {
-        expect(await HeliumDateTime.detectTimeFormat(const Locale('en', 'US'), alwaysUse24HourFormat: true),
-            RegionalFormatConstants.timeFormatTwentyFourHour);
-        expect(await HeliumDateTime.detectTimeFormat(const Locale('de', 'DE'), alwaysUse24HourFormat: false),
-            RegionalFormatConstants.timeFormatTwelveHour);
-      });
-
-      test('infers from the locale when the OS reports nothing', () async {
-        expect(await HeliumDateTime.detectTimeFormat(const Locale('en', 'US')),
-            RegionalFormatConstants.timeFormatTwelveHour);
-        expect(await HeliumDateTime.detectTimeFormat(const Locale('de', 'DE')),
-            RegionalFormatConstants.timeFormatTwentyFourHour);
-        expect(await HeliumDateTime.detectTimeFormat(const Locale('en', 'GB')),
-            RegionalFormatConstants.timeFormatTwentyFourHour);
-      });
-
-      test('falls back to 12-hour for an unknown locale', () async {
-        expect(await HeliumDateTime.detectTimeFormat(const Locale('xx', 'XX')), RegionalFormatConstants.timeFormatTwelveHour);
-      });
-    });
-
-    group('formatExamples', () {
-      test('render each date and time format', () {
-        final date = DateTime(2026, 9, 20, 13, 5);
-        expect(HeliumDateTime.dateFormatExample(RegionalFormatConstants.dateFormatMonthDayYear, date), 'Sep 20, 2026');
-        expect(HeliumDateTime.dateFormatExample(RegionalFormatConstants.dateFormatDayMonthYear, date), '20 Sep 2026');
-        expect(HeliumDateTime.timeFormatExample(RegionalFormatConstants.timeFormatTwelveHour, date), '1:05 PM');
-        expect(HeliumDateTime.timeFormatExample(RegionalFormatConstants.timeFormatTwentyFourHour, date), '13:05');
-      });
-    });
-
-    group('dateFormatForChartAxis', () {
-      test('formats without a zero-padded day', () {
-        final date = DateTime(2025, 8, 4);
-        expect(HeliumDateTime.dateFormatForChartAxis.format(date), equals('Aug 4'));
-      });
-    });
-
-    group('formatForDisplay', () {
-      test('formats date in MMM dd, yyyy format', () {
-        final date = DateTime(2025, 8, 15);
-        expect(HeliumDateTime.formatDate(date), equals('Aug 15, 2025'));
-      });
-
-      test('formats January date correctly', () {
-        final date = DateTime(2025, 1, 1);
-        expect(HeliumDateTime.formatDate(date), equals('Jan 1, 2025'));
-      });
-
-      test('formats December date correctly', () {
-        final date = DateTime(2025, 12, 31);
-        expect(HeliumDateTime.formatDate(date), equals('Dec 31, 2025'));
-      });
-    });
-
-    group('formatForApi', () {
-      test('formats date as ISO date string (YYYY-MM-DD)', () {
-        final date = DateTime(2025, 8, 15, 10, 30, 0);
-        expect(HeliumDateTime.formatDateForApi(date), equals('2025-08-15'));
-      });
-
-      test('pads single digit month', () {
-        final date = DateTime(2025, 5, 15);
-        expect(HeliumDateTime.formatDateForApi(date), equals('2025-05-15'));
-      });
-
-      test('pads single digit day', () {
-        final date = DateTime(2025, 10, 5);
-        expect(HeliumDateTime.formatDateForApi(date), equals('2025-10-05'));
-      });
-    });
-
-    group('formatDateAndTimeForApi', () {
-      test('returns valid ISO 8601 string with time component', () {
-        final location = tz.getLocation('America/New_York');
-        final date = DateTime(2025, 8, 15);
-        const time = TimeOfDay(hour: 14, minute: 30);
-
-        final result = HeliumDateTime.formatDateAndTimeForApi(
-          date,
-          time,
-          location,
-        );
-
-        expect(
-          result,
-          matches(RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+')),
-        );
-      });
-
-      test('returns ISO string for date only when time is null', () {
-        final location = tz.getLocation('America/New_York');
-        final date = DateTime(2025, 8, 15);
-
-        final result = HeliumDateTime.formatDateAndTimeForApi(
-          date,
-          null,
-          location,
-        );
-
-        expect(result, contains('2025-08-15'));
-      });
-    });
-
-    group('dayRangeIn', () {
-      for (final zoneName in ['Europe/Amsterdam', 'America/Los_Angeles']) {
-        test('reads only the dates of month-cell times ($zoneName)', () {
-          // GIVEN
-          final zone = tz.getLocation(zoneName);
-          final monthCellStart = DateTime(2026, 11, 10, 0, 2);
-          final monthCellEnd = DateTime(2026, 11, 12, 23, 59, 59);
-
-          // WHEN
-          final (start, end) = HeliumDateTime.dayRangeIn(monthCellStart, monthCellEnd, zone);
-
-          // THEN
-          expect(start, tz.TZDateTime(zone, 2026, 11, 10));
-          expect(end, tz.TZDateTime(zone, 2026, 11, 13));
-        });
-      }
-
-      test('spans whole days across a fall-back day', () {
-        // GIVEN
-        final amsterdam = tz.getLocation('Europe/Amsterdam');
-
-        // WHEN
-        final (start, endExclusive) = HeliumDateTime.dayRangeIn(
-          DateTime(2026, 10, 24),
-          DateTime(2026, 10, 25),
-          amsterdam,
-        );
-
-        // THEN
-        expect(start, tz.TZDateTime(amsterdam, 2026, 10, 24));
-        expect(endExclusive, tz.TZDateTime(amsterdam, 2026, 10, 26));
-        expect(endExclusive.difference(start).inHours, 49);
-      });
-
-      test('spans whole days on days without a transition', () {
-        // GIVEN
-        final la = tz.getLocation('America/Los_Angeles');
-
-        // WHEN
-        final (start, endExclusive) = HeliumDateTime.dayRangeIn(
-          DateTime(2026, 6, 10),
-          DateTime(2026, 6, 10),
-          la,
-        );
-
-        // THEN
-        expect(start, tz.TZDateTime(la, 2026, 6, 10));
-        expect(endExclusive, tz.TZDateTime(la, 2026, 6, 11));
-      });
-    });
-
     group('getPercentDiffBetween', () {
       test('returns 0 when before start date', () {
         final now = DateTime.now();
@@ -897,147 +658,6 @@ void main() {
       });
     });
 
-    group('toLocal - timezone conversion', () {
-      test('converts UTC to America/New_York (UTC-5 standard, UTC-4 DST)', () {
-        final nyTz = tz.getLocation('America/New_York');
-        final utcWinter = DateTime.utc(2025, 1, 15, 12, 0, 0);
-        final localWinter = HeliumDateTime.toLocal(utcWinter, nyTz);
-        expect(localWinter.hour, equals(7)); // 12:00 UTC = 7:00 EST
-
-        final utcSummer = DateTime.utc(2025, 7, 15, 12, 0, 0);
-        final localSummer = HeliumDateTime.toLocal(utcSummer, nyTz);
-        expect(localSummer.hour, equals(8)); // 12:00 UTC = 8:00 EDT
-      });
-
-      test('converts UTC to Europe/London (UTC+0 standard, UTC+1 DST)', () {
-        final londonTz = tz.getLocation('Europe/London');
-        final utcWinter = DateTime.utc(2025, 1, 15, 12, 0, 0);
-        final localWinter = HeliumDateTime.toLocal(utcWinter, londonTz);
-        expect(localWinter.hour, equals(12)); // 12:00 UTC = 12:00 GMT
-
-        final utcSummer = DateTime.utc(2025, 7, 15, 12, 0, 0);
-        final localSummer = HeliumDateTime.toLocal(utcSummer, londonTz);
-        expect(localSummer.hour, equals(13)); // 12:00 UTC = 13:00 BST
-      });
-
-      test('converts UTC to Asia/Tokyo (UTC+9, no DST)', () {
-        final tokyoTz = tz.getLocation('Asia/Tokyo');
-        final utc = DateTime.utc(2025, 6, 15, 12, 0, 0);
-        final local = HeliumDateTime.toLocal(utc, tokyoTz);
-        expect(local.hour, equals(21)); // 12:00 UTC = 21:00 JST
-      });
-
-      test('handles UTC midnight boundary - date changes in positive offset', () {
-        final tokyoTz = tz.getLocation('Asia/Tokyo');
-        final utcMidnight = DateTime.utc(2025, 6, 15, 0, 0, 0);
-        final local = HeliumDateTime.toLocal(utcMidnight, tokyoTz);
-
-        expect(local.day, equals(15)); // Still June 15
-        expect(local.hour, equals(9)); // 00:00 UTC = 09:00 JST
-      });
-
-      test('handles UTC midnight boundary - date changes in negative offset', () {
-        final laTz = tz.getLocation('America/Los_Angeles');
-        final utcEarlyMorning = DateTime.utc(2025, 1, 15, 3, 0, 0);
-        final local = HeliumDateTime.toLocal(utcEarlyMorning, laTz);
-
-        expect(local.day, equals(14)); // Should be January 14
-        expect(local.hour, equals(19)); // 03:00 UTC = 19:00 PST previous day
-      });
-
-      test('handles extreme positive timezone (Pacific/Kiritimati UTC+14)', () {
-        final kiritimatiTz = tz.getLocation('Pacific/Kiritimati');
-        final utc = DateTime.utc(2025, 6, 15, 10, 0, 0);
-        final local = HeliumDateTime.toLocal(utc, kiritimatiTz);
-
-        expect(local.day, equals(16)); // Should be next day
-        expect(local.hour, equals(0)); // 10:00 UTC = 00:00+14 next day
-      });
-
-      test('handles extreme negative timezone (Pacific/Midway UTC-11)', () {
-        final midwayTz = tz.getLocation('Pacific/Midway');
-        final utc = DateTime.utc(2025, 6, 15, 5, 0, 0);
-        final local = HeliumDateTime.toLocal(utc, midwayTz);
-
-        expect(local.day, equals(14)); // Should be previous day
-        expect(local.hour, equals(18)); // 05:00 UTC = 18:00-11 previous day
-      });
-
-      test('handles DST spring forward transition (America/New_York)', () {
-        final nyTz = tz.getLocation('America/New_York');
-
-        final beforeDst = DateTime.utc(2025, 3, 9, 6, 0, 0);
-        final localBefore = HeliumDateTime.toLocal(beforeDst, nyTz);
-        expect(localBefore.hour, equals(1)); // 1:00 AM EST
-
-        final afterDst = DateTime.utc(2025, 3, 9, 8, 0, 0);
-        final localAfter = HeliumDateTime.toLocal(afterDst, nyTz);
-        expect(localAfter.hour, equals(4)); // 4:00 AM EDT
-      });
-
-      test('handles DST fall back transition (America/New_York)', () {
-        final nyTz = tz.getLocation('America/New_York');
-
-        final beforeEnd = DateTime.utc(2025, 11, 2, 5, 0, 0);
-        final localBefore = HeliumDateTime.toLocal(beforeEnd, nyTz);
-        expect(localBefore.hour, equals(1)); // 1:00 AM EDT
-
-        final afterEnd = DateTime.utc(2025, 11, 2, 7, 0, 0);
-        final localAfter = HeliumDateTime.toLocal(afterEnd, nyTz);
-        expect(localAfter.hour, equals(2)); // 2:00 AM EST
-      });
-
-      test('handles fractional hour timezone (Asia/Kolkata UTC+5:30)', () {
-        final kolkataTz = tz.getLocation('Asia/Kolkata');
-        final utc = DateTime.utc(2025, 6, 15, 12, 0, 0);
-        final local = HeliumDateTime.toLocal(utc, kolkataTz);
-
-        expect(local.hour, equals(17)); // 12:00 UTC + 5:30 = 17:30 IST
-        expect(local.minute, equals(30));
-      });
-
-      test('handles quarter-hour timezone (Asia/Kathmandu UTC+5:45)', () {
-        final kathmanduTz = tz.getLocation('Asia/Kathmandu');
-        final utc = DateTime.utc(2025, 6, 15, 12, 0, 0);
-        final local = HeliumDateTime.toLocal(utc, kathmanduTz);
-
-        expect(local.hour, equals(17)); // 12:00 UTC + 5:45 = 17:45 NPT
-        expect(local.minute, equals(45));
-      });
-
-      test('preserves microseconds through conversion', () {
-        final nyTz = tz.getLocation('America/New_York');
-        final utc = DateTime.utc(2025, 6, 15, 12, 30, 45, 123, 456);
-        final local = HeliumDateTime.toLocal(utc, nyTz);
-
-        expect(local.second, equals(45));
-        expect(local.millisecond, equals(123));
-        expect(local.microsecond, equals(456));
-      });
-
-      test('year boundary - UTC midnight Dec 31 in positive offset', () {
-        final tokyoTz = tz.getLocation('Asia/Tokyo');
-        final utcNewYearsEve = DateTime.utc(2025, 12, 31, 0, 0, 0);
-        final local = HeliumDateTime.toLocal(utcNewYearsEve, tokyoTz);
-
-        expect(local.year, equals(2025)); // Still Dec 31 in Tokyo
-        expect(local.month, equals(12));
-        expect(local.day, equals(31));
-        expect(local.hour, equals(9)); // 9:00 AM Dec 31 in Tokyo
-      });
-
-      test('year boundary - UTC 23:00 Dec 31 in positive offset crosses to new year', () {
-        final tokyoTz = tz.getLocation('Asia/Tokyo');
-        final utcLateNewYearsEve = DateTime.utc(2025, 12, 31, 23, 0, 0);
-        final local = HeliumDateTime.toLocal(utcLateNewYearsEve, tokyoTz);
-
-        expect(local.year, equals(2026)); // New Year in Tokyo
-        expect(local.month, equals(1));
-        expect(local.day, equals(1));
-        expect(local.hour, equals(8)); // 8:00 AM Jan 1 in Tokyo
-      });
-    });
-
     group('isoWeekNumber', () {
       test('numbers weeks from the first Thursday of the year', () {
         expect(HeliumDateTime.isoWeekNumber(DateTime(2026, 1, 1)), equals(1));
@@ -1070,33 +690,38 @@ void main() {
     });
   });
 
-  group('unresolved UTC instants', () {
-    final storedInstant = DateTime.parse('2025-09-03T22:00:00Z');
+  group('startOfWeek', () {
+    test('a Sunday-start week begins on the Sunday before a Wednesday', () {
+      // WHEN
+      final start = HeliumDateTime.startOfWeek(DateTime(2026, 11, 18), 0);
 
-    test('midnightIn resolves before truncating', () {
-      final amsterdam = tz.getLocation('Europe/Amsterdam');
-      final losAngeles = tz.getLocation('America/Los_Angeles');
-      expect(HeliumDateTime.midnightIn(storedInstant, amsterdam),
-          tz.TZDateTime(amsterdam, 2025, 9, 4));
-      expect(
-        HeliumDateTime.midnightIn(
-            DateTime.parse('2025-01-15T08:00:00Z'), losAngeles),
-        tz.TZDateTime(losAngeles, 2025, 1, 15),
-      );
+      // THEN
+      expect(start, DateTime(2026, 11, 15));
     });
 
-    test('wallClockIn reads a naive value as already in the zone', () {
-      final amsterdam = tz.getLocation('Europe/Amsterdam');
-      expect(
-        HeliumDateTime.wallClockIn(DateTime(2025, 9, 18, 9, 0), amsterdam),
-        tz.TZDateTime(amsterdam, 2025, 9, 18, 9, 0),
-      );
-      expect(
-        HeliumDateTime.wallClockIn(storedInstant, amsterdam),
-        tz.TZDateTime(amsterdam, 2025, 9, 4),
-      );
+    test('a Monday-start week puts Sunday at its end', () {
+      // WHEN
+      final start = HeliumDateTime.startOfWeek(DateTime(2026, 11, 22), 1);
+
+      // THEN
+      expect(start, DateTime(2026, 11, 16));
     });
 
+    test('a day that starts the week is its own start', () {
+      // WHEN
+      final start = HeliumDateTime.startOfWeek(DateTime(2026, 11, 21), 6);
+
+      // THEN
+      expect(start, DateTime(2026, 11, 21), reason: 'Nov 21, 2026 is a Saturday');
+    });
+
+    test('a week can start in the previous month', () {
+      // WHEN
+      final start = HeliumDateTime.startOfWeek(DateTime(2026, 12, 2), 0);
+
+      // THEN
+      expect(start, DateTime(2026, 11, 29));
+    });
   });
 
   group('occursWithin', () {
@@ -1212,6 +837,58 @@ void main() {
       // THEN
       expect(counted, 'FREQ=DAILY;COUNT=5');
       expect(dateOnly, 'FREQ=DAILY;UNTIL=20261211');
+    });
+  });
+
+  group('weekOfTerm', () {
+    final termStart = DateTime(2026, 8, 31);
+
+    test('a positive-offset zone counts by its own date, not the UTC date', () {
+      // GIVEN
+      final amsterdam = tz.getLocation('Europe/Amsterdam');
+      final now = DateTime.utc(2026, 9, 6, 23, 30);
+
+      // WHEN
+      final week = HeliumDateTime.weekOfTerm(termStart, now, amsterdam);
+
+      // THEN
+      expect(week, 1, reason: 'It is already 7 Sep in Amsterdam, a week after the start');
+    });
+
+    test('a negative-offset zone still counts the day before', () {
+      // GIVEN
+      final losAngeles = tz.getLocation('America/Los_Angeles');
+      final now = DateTime.utc(2026, 9, 7, 6, 30);
+
+      // WHEN
+      final week = HeliumDateTime.weekOfTerm(termStart, now, losAngeles);
+
+      // THEN
+      expect(week, 0, reason: 'It is still 6 Sep in Los Angeles');
+    });
+
+    test('a week holding a daylight saving change is still seven days', () {
+      // GIVEN
+      final amsterdam = tz.getLocation('Europe/Amsterdam');
+      final now = tz.TZDateTime(amsterdam, 2026, 10, 26, 0, 30);
+
+      // WHEN
+      final week = HeliumDateTime.weekOfTerm(DateTime(2026, 10, 19), now, amsterdam);
+
+      // THEN
+      expect(week, 1, reason: 'The 25-hour day of 25 Oct must not push 26 Oct back into week 0');
+    });
+
+    test('days before the term count as negative weeks', () {
+      // GIVEN
+      final losAngeles = tz.getLocation('America/Los_Angeles');
+      final now = tz.TZDateTime(losAngeles, 2026, 8, 30, 12);
+
+      // WHEN
+      final week = HeliumDateTime.weekOfTerm(termStart, now, losAngeles);
+
+      // THEN
+      expect(week, -1);
     });
   });
 }

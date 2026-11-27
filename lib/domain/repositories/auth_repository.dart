@@ -56,6 +56,10 @@ abstract class AuthRepository {
 
   Future<void> revokeApiToken();
 
+  Future<void> syncOAuthProviders(String firebaseIdToken);
+
+  Future<void> removeOAuthProvider(String provider);
+
   Future<NoContentResponseModel> forgotPassword(
     ForgotPasswordRequestModel request,
   );
@@ -68,5 +72,9 @@ abstract class AuthRepository {
 
   Future<OAuthAuthorizationModel> describeAuthorization(String query);
 
-  Future<String> decideAuthorization(String query, {required bool allow});
+  Future<String> decideAuthorization(
+    String query, {
+    required bool allow,
+    List<String>? scopes,
+  });
 }

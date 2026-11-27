@@ -32,10 +32,13 @@ enum SettingsPrefKey {
   calendarEventLimit('calendar_event_limit'),
   atRiskThreshold('at_risk_threshold'),
   onTrackTolerance('on_track_tolerance'),
+  priorCredits('prior_credits'),
+  priorGpa('prior_gpa'),
   showWeekNumbers('show_week_numbers'),
   dateFormat('date_format'),
   timeFormat('time_format'),
   numberFormat('number_format'),
+  language('language'),
   promptForReview('prompt_for_review'),
   gettingStartedLastPage('getting_started_last_page');
 
@@ -48,8 +51,7 @@ enum SettingsPrefKey {
 
 enum ScreensDropdownFilterPrefKey {
   resourcesGroupId('saved_resources_group_id'),
-  coursesGroupId('saved_courses_group_id'),
-  gradesGroupId('saved_grades_group_id');
+  courseGroupId('saved_courses_group_id');
 
   const ScreensDropdownFilterPrefKey(this.key);
 
@@ -58,18 +60,32 @@ enum ScreensDropdownFilterPrefKey {
   static Iterable<String> get allKeys => values.map((v) => v.key);
 }
 
+/// Everything "Remember filter selections" keeps, with
+/// [ScreensDropdownFilterPrefKey]; turning it off clears all of [allKeys].
+enum FilterStatePrefKey {
+  plannerFilters('saved_filter_state'),
+  rowsPerPage('saved_rows_per_page'),
+  notebookFilters('saved_notebook_filter_state'),
+  gradesGraph('saved_grades_graph_settings');
+
+  const FilterStatePrefKey(this.key);
+
+  final String key;
+
+  static Iterable<String> get allKeys => [
+    ...values.map((v) => v.key),
+    ...ScreensDropdownFilterPrefKey.allKeys,
+  ];
+}
+
 /// Every key `PrefService`'s shared-prefs side manages, so `clear()` can't
 /// reach keys owned by other storage (e.g. `GoogleAccountStore`) that
 /// happens to share the same underlying storage on web. New ad-hoc
 /// `PrefService().set*` keys must be added here or they'll throw on first use.
 Set<String> get _sharedPrefsAllowList => {
   ...SettingsPrefKey.allKeys,
-  ...ScreensDropdownFilterPrefKey.allKeys,
-  'saved_filter_state',
-  'saved_rows_per_page',
+  ...FilterStatePrefKey.allKeys,
   'mobile_web_continue',
-  'saved_grades_graph_settings',
-  'saved_notebook_filter_state',
   'saved_notebook_toolbar_state',
   'feedback_session_ended_clean',
   'feedback_clean_session_count',
@@ -176,13 +192,29 @@ class PrefService {
     try {
       return await _secureStorage.read(key: key);
     } on PlatformException catch (e) {
-      if (e.message?.contains('-25308') == true) {
+      if (_isKeychainLocked(e)) {
         _log.warning('Keychain unavailable for key=$key (${e.message})');
         return null;
       }
       rethrow;
     }
   }
+
+  /// Whether secure storage can't be read right now because the device is
+  /// locked, so a missing token there doesn't mean the user signed out.
+  Future<bool> isSecureStorageLocked() async {
+    try {
+      await _secureStorage.read(key: 'access_token');
+      return false;
+    } on PlatformException catch (e) {
+      return _isKeychainLocked(e);
+    }
+  }
+
+  /// errSecInteractionNotAllowed: the keychain refuses reads while the device
+  /// is locked.
+  bool _isKeychainLocked(PlatformException e) =>
+      e.message?.contains('-25308') == true;
 
   Future<void> setSecure(String key, String value) async {
     try {

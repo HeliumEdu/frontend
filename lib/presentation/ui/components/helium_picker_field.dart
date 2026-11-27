@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:heliumapp/config/app_theme.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
@@ -25,7 +26,7 @@ class HeliumDateField extends StatelessWidget {
     return _PickerFieldBox(
       label: label,
       valueText: date != null ? HeliumDateTime.formatDate(date!) : '',
-      icon: Icons.calendar_today,
+      icon: Icons.calendar_today_outlined,
       backgroundColor: backgroundColor,
       onTap: onTap,
     );
@@ -51,13 +52,13 @@ class HeliumDateRangeFields extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fromField = HeliumDateField(
-      label: 'From',
+      label: AppLocalizations.of(context).pickerFromLabel,
       date: from,
       backgroundColor: backgroundColor,
       onTap: onFromTap,
     );
     final toField = HeliumDateField(
-      label: 'To',
+      label: AppLocalizations.of(context).pickerToLabel,
       date: to,
       backgroundColor: backgroundColor,
       onTap: onToTap,
@@ -133,15 +134,9 @@ class _PickerFieldBox extends StatelessWidget {
           Feedback.forTap(context);
           onTap();
         },
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(
-              color: context.colorScheme.outline.withValues(alpha: 0.2),
-            ),
-            color: backgroundColor ?? context.colorScheme.surface,
-          ),
+        child: InputDecorator(
+          textAlignVertical: TextAlignVertical.center,
+          decoration: AppStyles.formFieldDecoration(context).copyWith(fillColor: backgroundColor),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [

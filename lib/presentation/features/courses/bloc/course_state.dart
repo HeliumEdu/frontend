@@ -39,11 +39,13 @@ class CoursesLoading extends CourseState {
 
 class CoursesError extends CourseState {
   final LinkedNoteSave? linkedNoteSave;
+  final bool background;
 
   CoursesError({
     required super.origin,
     required super.message,
     this.linkedNoteSave,
+    this.background = false,
   });
 }
 
@@ -186,6 +188,19 @@ class CourseSchedulesFetched extends CourseState {
   CourseSchedulesFetched({required super.origin, required this.schedules});
 }
 
+class CourseScheduleScreenDataFetched extends CourseState {
+  final CourseGroupModel courseGroup;
+  final CourseModel course;
+  final List<CourseScheduleModel> schedules;
+
+  CourseScheduleScreenDataFetched({
+    required super.origin,
+    required this.courseGroup,
+    required this.course,
+    required this.schedules,
+  });
+}
+
 class CourseScheduleCreated extends CourseState {
   final CourseScheduleModel schedule;
 
@@ -198,16 +213,16 @@ class CourseScheduleDeleted extends CourseState {
   CourseScheduleDeleted({required super.origin, required this.id});
 }
 
-class CourseGroupExceptionsUpdated extends CourseState {
-  final CourseGroupModel courseGroup;
-
-  CourseGroupExceptionsUpdated({required super.origin, required this.courseGroup});
-}
-
 class CourseExceptionsUpdated extends CourseState {
   final CourseModel course;
 
   CourseExceptionsUpdated({required super.origin, required this.course});
+}
+
+class CourseScheduleExceptionsUpdated extends CourseState {
+  final CourseScheduleModel schedule;
+
+  CourseScheduleExceptionsUpdated({required super.origin, required this.schedule});
 }
 
 class CourseGroupConflict extends CourseState {

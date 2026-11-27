@@ -12,6 +12,7 @@ import 'package:heliumapp/data/models/planner/category_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/data/models/planner/homework_model.dart';
 import 'package:heliumapp/data/sources/planner_item_data_source.dart';
+import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/planner/widgets/planner_item_meta_row.dart';
 import 'package:heliumapp/presentation/ui/components/category_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
@@ -35,7 +36,7 @@ import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/config/app_route.dart';
-import 'package:heliumapp/config/regional_settings_notifier.dart';
+import 'package:heliumapp/config/locale_notifier.dart';
 import 'package:heliumapp/utils/deep_link_helpers.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
@@ -49,55 +50,50 @@ final _log = Logger('presentation.widgets');
 
 /// Column definitions with responsive visibility breakpoints
 enum TodosColumn {
-  completed(label: '', mobileWidth: 44, fixedWidth: 48, isCheckbox: true),
-  title(label: 'Title', mobileWidth: 70, desktopWidth: 95),
-  due(label: 'Due', mobileWidth: 154, slimMobileWidth: 124, desktopWidth: 166),
-  className(label: 'Class', minViewportWidth: 625, fixedWidth: 120),
-  category(label: 'Category', minViewportWidth: 950, fixedWidth: 129),
-  priority(label: 'Priority', minViewportWidth: 1150, fixedWidth: 116),
-  grade(
-    label: 'Grade',
-    mobileWidth: 98,
-    tabletWidth: 110,
-    desktopWidth: 113,
-    minViewportWidth: 850,
-    showWhenActionsHidden: true,
-  ),
-  meta(label: '', minViewportWidth: 1050, fixedWidth: 108);
+  completed(mobileWidth: 44, fixedWidth: 48, isCheckbox: true),
+  title(mobileWidth: 70, desktopWidth: 95),
+  due(mobileWidth: 154, slimMobileWidth: 124, desktopWidth: 166),
+  className(minViewportWidth: 650, fixedWidth: 120),
+  category(minViewportWidth: 950, fixedWidth: 129),
+  priority(minViewportWidth: 1150, fixedWidth: 116),
+  grade(mobileWidth: 98, fixedWidth: 106),
+  meta(minViewportWidth: 1050, fixedWidth: 108);
 
   const TodosColumn({
-    required this.label,
     this.fixedWidth,
     this.mobileWidth,
     this.slimMobileWidth,
-    this.tabletWidth,
     this.desktopWidth,
     this.minViewportWidth,
-    this.showWhenActionsHidden = false,
     this.isCheckbox = false,
   });
 
-  final String label;
   final double? fixedWidth;
   final double? mobileWidth;
   final double? slimMobileWidth;
-  final double? tabletWidth;
   final double? desktopWidth;
   final double? minViewportWidth;
-  final bool showWhenActionsHidden;
   final bool isCheckbox;
 
   double? widthForLayout({
     required bool isMobile,
-    required bool isTablet,
     bool isSlimMobile = false,
   }) {
     if (isSlimMobile && slimMobileWidth != null) return slimMobileWidth;
     if (isMobile && mobileWidth != null) return mobileWidth;
-    if (isTablet && tabletWidth != null) return tabletWidth;
     if (desktopWidth != null) return desktopWidth;
     return fixedWidth;
   }
+
+  String get label => switch (this) {
+    completed || meta => '',
+    title => LocaleNotifier().localizations.todosTitleColumn,
+    due => LocaleNotifier().localizations.todosDueColumn,
+    className => LocaleNotifier().localizations.todosClassColumn,
+    category => LocaleNotifier().localizations.todosCategoryColumn,
+    priority => LocaleNotifier().localizations.todosPriorityColumn,
+    grade => LocaleNotifier().localizations.todosGradeColumn,
+  };
 }
 
 class TodosDataGrid extends StatefulWidget {
@@ -196,21 +192,15 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
         : (startIndex + effectiveItemsPerPage).clamp(0, totalItems);
 
     final isMobile = Responsive.isMobile(context);
-    final isTablet = Responsive.isTablet(context);
     final isTouchDevice = PlatformBehavior.usesTouchInteractions;
     final isCompact = Responsive.isCompact(context);
     final isCapturing = PrintableArea.capturing.value;
-    final showActions = !(isTouchDevice || isCapturing || isMobile);
+    final showActions = !(isTouchDevice || isCapturing || isCompact);
 
     final headerColor =
         context.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5);
 
-    final columns = _buildColumns(
-      isMobile,
-      isTablet,
-      showActions,
-      isCompact,
-    );
+    final columns = _buildColumns(isMobile, showActions);
     _dataSource.visibleColumnNames = {
       for (final column in columns) column.columnName,
     };
@@ -272,8 +262,8 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
                               SnackBarHelper.show(
                                 context,
                                 result.saved
-                                    ? 'Exported ${export.filename}'
-                                    : result.errorMessage ?? 'Nothing exported',
+                                    ? AppLocalizations.of(context).todosExportedMessage(export.filename)
+                                    : result.errorMessage ?? AppLocalizations.of(context).todosNothingExportedMessage,
                                 type: result.saved
                                     ? SnackType.success
                                     : SnackType.error,
@@ -304,7 +294,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
                         maintainAnimation: true,
                         maintainState: true,
                         child: Text(
-                          'Export CSV',
+                          AppLocalizations.of(context).todosExportCsvButton,
                           style: AppStyles.smallSecondaryText(context).copyWith(
                             color: isDisabled
                                 ? context.colorScheme.onSurface.withValues(alpha: 0.38)
@@ -346,9 +336,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
   }
 
   ({Uint8List bytes, String filename}) buildExportCsv() {
-    final homeworks = List<HomeworkModel>.from(
-      widget.dataSource.filteredHomeworks,
-    )..sort((a, b) => a.start.compareTo(b.start));
+    final homeworks = _dataSource.homeworksInSortOrder;
     final courses = widget.dataSource.courses ?? [];
     final categoriesMap = widget.dataSource.categoriesMap ?? {};
     final userSettings = widget.dataSource.userSettings;
@@ -361,8 +349,8 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
 
     final buffer = StringBuffer();
     buffer.writeln(_csvRow([
-      'Completed', 'Title', 'Due', 'Class', 'Category', 'Priority', 'Grade',
-      if (hasResources) 'Resources',
+      AppLocalizations.of(context).todosCompletedColumn, AppLocalizations.of(context).todosTitleColumn, AppLocalizations.of(context).todosDueColumn, AppLocalizations.of(context).todosClassColumn, AppLocalizations.of(context).todosCategoryColumn, AppLocalizations.of(context).todosPriorityColumn, AppLocalizations.of(context).todosGradeColumn,
+      if (hasResources) AppLocalizations.of(context).todosResourcesColumn,
     ]));
 
     for (final homework in homeworks) {
@@ -379,11 +367,11 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
       final gradeValue = GradeHelper.parseGrade(homework.currentGrade);
 
       buffer.writeln(_csvRow([
-        isCompleted ? 'Yes' : 'No',
+        isCompleted ? AppLocalizations.of(context).todosCsvYes : AppLocalizations.of(context).todosCsvNo,
         homework.title,
         dateText,
         course?.title ?? '',
-        category?.title ?? '',
+        category?.displayTitle ?? '',
         homework.priority > 0 ? (homework.priority / 10).round().toString() : '',
         isCompleted && gradeValue != null
             ? HeliumNumber.format(gradeValue, fractionDigits: 2)
@@ -400,7 +388,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
 
     return (
       bytes: Uint8List.fromList(utf8.encode(buffer.toString())),
-      filename: 'Helium_todos_$date.csv',
+      filename: LocaleNotifier().localizations.todosCsvFilename(date),
     );
   }
 
@@ -464,12 +452,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
     _syncPagerAndRefresh(markInitialized: isInitialLoad);
   }
 
-  List<GridColumn> _buildColumns(
-    bool isMobile,
-    bool isTablet,
-    bool showActions,
-    bool isCompact,
-  ) {
+  List<GridColumn> _buildColumns(bool isMobile, bool showActions) {
     final isSlimMobile = Responsive.isSlimMobile(context);
     final columns = <GridColumn>[];
 
@@ -477,65 +460,62 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
       columns.add(GridColumn(
         columnName: 'completed',
         label: _buildHeaderCell(TodosColumn.completed),
-        width: TodosColumn.completed.widthForLayout(isMobile: isMobile, isTablet: isTablet)!,
+        width: TodosColumn.completed.widthForLayout(isMobile: isMobile)!,
       ));
     }
 
     columns.add(GridColumn(
       columnName: 'title',
       label: _buildHeaderCell(TodosColumn.title),
-      minimumWidth: TodosColumn.title.widthForLayout(isMobile: isMobile, isTablet: isTablet)!,
+      minimumWidth: TodosColumn.title.widthForLayout(isMobile: isMobile)!,
     ));
 
     columns.add(GridColumn(
       columnName: 'due',
       label: _buildHeaderCell(TodosColumn.due),
-      width: RegionalSettingsNotifier().uses24HourClock
+      width: LocaleNotifier().uses24HourClock
           ? (isSlimMobile ? 104 : isMobile ? 136 : 146)
           : TodosColumn.due.widthForLayout(
               isMobile: isMobile,
-              isTablet: isTablet,
               isSlimMobile: isSlimMobile,
             )!,
     ));
 
-    if (_shouldShowColumn(TodosColumn.className, showActions)) {
+    if (_shouldShowColumn(TodosColumn.className)) {
       columns.add(GridColumn(
         columnName: 'className',
         label: _buildHeaderCell(TodosColumn.className),
-        minimumWidth: TodosColumn.className.widthForLayout(isMobile: isMobile, isTablet: isTablet)!,
+        minimumWidth: TodosColumn.className.widthForLayout(isMobile: isMobile)!,
       ));
     }
 
-    if (_shouldShowColumn(TodosColumn.category, showActions)) {
+    if (_shouldShowColumn(TodosColumn.category)) {
       columns.add(GridColumn(
         columnName: 'category',
         label: _buildHeaderCell(TodosColumn.category),
-        minimumWidth: TodosColumn.category.widthForLayout(isMobile: isMobile, isTablet: isTablet)!,
+        minimumWidth: TodosColumn.category.widthForLayout(isMobile: isMobile)!,
       ));
     }
 
-    if (_shouldShowColumn(TodosColumn.priority, showActions)) {
+    if (_shouldShowColumn(TodosColumn.priority)) {
       columns.add(GridColumn(
         columnName: 'priority',
         label: _buildHeaderCell(TodosColumn.priority),
-        width: TodosColumn.priority.widthForLayout(isMobile: isMobile, isTablet: isTablet)!,
+        width: TodosColumn.priority.widthForLayout(isMobile: isMobile)!,
       ));
     }
 
-    if (_shouldShowColumn(TodosColumn.grade, showActions)) {
-      columns.add(GridColumn(
-        columnName: 'grade',
-        label: _buildHeaderCell(TodosColumn.grade),
-        width: TodosColumn.grade.widthForLayout(isMobile: isMobile, isTablet: isTablet)!,
-      ));
-    }
+    columns.add(GridColumn(
+      columnName: 'grade',
+      label: _buildHeaderCell(TodosColumn.grade),
+      width: TodosColumn.grade.widthForLayout(isMobile: isMobile)!,
+    ));
 
-    if (_shouldShowColumn(TodosColumn.meta, showActions)) {
+    if (_shouldShowColumn(TodosColumn.meta)) {
       columns.add(GridColumn(
         columnName: 'meta',
         label: const SizedBox.shrink(),
-        width: TodosColumn.meta.widthForLayout(isMobile: isMobile, isTablet: isTablet)!,
+        width: TodosColumn.meta.widthForLayout(isMobile: isMobile)!,
         allowSorting: false,
       ));
     }
@@ -544,7 +524,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
       columns.add(GridColumn(
         columnName: 'actions',
         label: const SizedBox.shrink(),
-        width: isCompact ? 42 : 140,
+        width: 140,
         allowSorting: false,
       ));
     }
@@ -569,7 +549,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
           child: Icon(
             Icons.check_box_outline_blank,
             size: _headerCheckboxIconSize,
-            semanticLabel: 'Completed',
+            semanticLabel: AppLocalizations.of(context).todosCompletedColumn,
             color: context.colorScheme.onSurface.withValues(alpha: 0.6),
           ),
         ),
@@ -597,11 +577,11 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
     final hasAssignments = widget.dataSource.allHomeworks.isNotEmpty;
 
     if (!hasAssignments) {
-      return const EmptyCard(
+      return EmptyCard(
         expanded: false,
         icon: Icons.assignment_outlined,
-        title: "You haven't added any assignments yet",
-        message: 'Click "+" to get started',
+        title: AppLocalizations.of(context).todosEmptyTitle,
+        message: AppLocalizations.of(context).commonAddToGetStartedMessage,
       );
     }
 
@@ -616,7 +596,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
           ),
           const SizedBox(height: 16),
           Text(
-            'No assignments match the applied filters or search',
+            AppLocalizations.of(context).todosNoMatchesMessage,
             style: AppStyles.standardBodyTextLight(context).copyWith(
               color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
             ),
@@ -671,7 +651,7 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
         endSwipeActionsBuilder: (context, row, rowIndex) {
           final homework = _dataSource.getHomeworkFromRow(row);
           return Semantics(
-            label: 'Delete',
+            label: AppLocalizations.of(context).commonDeleteLabel,
             button: true,
             child: GestureDetector(
               onTap: () => unawaited(
@@ -826,10 +806,9 @@ class TodosDataGridState extends BaseDataGridState<TodosDataGrid> {
     });
   }
 
-  bool _shouldShowColumn(TodosColumn column, bool showActions) {
+  bool _shouldShowColumn(TodosColumn column) {
     if (column.minViewportWidth == null) return true;
-    return MediaQuery.of(context).size.width >= column.minViewportWidth! ||
-        (column.showWhenActionsHidden && !showActions);
+    return MediaQuery.of(context).size.width >= column.minViewportWidth!;
   }
 
 }
@@ -843,8 +822,6 @@ class TodosDataSource extends BaseDataGridSource {
   PlannerItemDataSource _dataSource;
   Function(HomeworkModel) _onTap;
   Function(HomeworkModel, bool) _onToggleCompleted;
-
-  Map<int, HomeworkModel> _homeworksById = {};
 
   TodosDataSource({
     required List<HomeworkModel> homeworks,
@@ -867,13 +844,18 @@ class TodosDataSource extends BaseDataGridSource {
   }
 
   @override
+  void sortDataGridRows(List<DataGridRow> rows) {
+    super.sortDataGridRows(rows);
+    if (sortedColumns.firstOrNull?.name != 'category') return;
+    final uncategorized = rows.where(_isUncategorized).toList();
+    rows.removeWhere(_isUncategorized);
+    rows.addAll(uncategorized);
+  }
+
+  @override
   DataGridRowAdapter? buildRow(DataGridRow row) {
     try {
-      final homeworkId = row
-          .getCells()
-          .firstWhere((c) => c.columnName == '_homeworkId')
-          .value as int;
-      final homework = _homeworksById[homeworkId];
+      final homework = getHomeworkFromRow(row);
       if (homework == null) return null;
 
       final courseColor = row
@@ -941,21 +923,27 @@ class TodosDataSource extends BaseDataGridSource {
     notifyListeners();
   }
 
+  List<HomeworkModel> get homeworksInSortOrder => [
+    for (final row in dataGridRows) ?getHomeworkFromRow(row),
+  ];
+
   HomeworkModel? getHomeworkFromRow(DataGridRow row) {
-    final homeworkId = row
+    final index = row
         .getCells()
-        .firstWhere((c) => c.columnName == '_homeworkId')
+        .firstWhere((c) => c.columnName == '_homeworkIndex')
         .value as int;
-    return _homeworksById[homeworkId];
+    return _homeworks.elementAtOrNull(index);
   }
 
+  static bool _isUncategorized(DataGridRow row) =>
+      row.getCells().firstWhere((c) => c.columnName == '_categoryUncategorized').value == true;
+
   void _rebuildRows() {
-    _homeworksById = {for (var hw in _homeworks) hw.id: hw};
     final courses = _dataSource.courses ?? [];
     final categoriesMap = _dataSource.categoriesMap ?? {};
 
     final rows = <DataGridRow>[];
-    for (final homework in _homeworks) {
+    for (final (index, homework) in _homeworks.indexed) {
       try {
         final course = courses.firstWhere(
           (c) => c.id == homework.course.id,
@@ -976,7 +964,7 @@ class TodosDataSource extends BaseDataGridSource {
         }
 
         final courseTitle = course.title.toLowerCase();
-        final categoryTitle = category?.title.toLowerCase() ?? '';
+        final categoryTitle = category?.displayTitle.toLowerCase() ?? '';
 
         rows.add(DataGridRow(cells: [
           DataGridCell<int>(columnName: 'completed', value: isCompleted ? 1 : 0),
@@ -993,11 +981,12 @@ class TodosDataSource extends BaseDataGridSource {
                 (homework.notes.isNotEmpty ? 1 : 0),
           ),
           DataGridCell<int>(columnName: 'actions', value: homework.id),
-          DataGridCell<int>(columnName: '_homeworkId', value: homework.id),
+          DataGridCell<int>(columnName: '_homeworkIndex', value: index),
           DataGridCell<int>(columnName: '_courseId', value: course.id),
           DataGridCell<Color>(columnName: '_courseColor', value: course.color),
           DataGridCell<int?>(columnName: '_categoryId', value: category?.id),
           DataGridCell<Color?>(columnName: '_categoryColor', value: category?.color),
+          DataGridCell<bool>(columnName: '_categoryUncategorized', value: category?.isUncategorized ?? false),
         ]));
       } catch (e, st) {
         ErrorHelpers.logAndReport(
@@ -1015,7 +1004,7 @@ class TodosDataSource extends BaseDataGridSource {
   CourseModel _fallbackCourse() {
     return CourseModel(
       id: 0,
-      title: 'Unknown',
+      title: LocaleNotifier().localizations.todosUnknownClassLabel,
       color: FallbackConstants.fallbackColor,
       room: '',
       website: null,
@@ -1086,7 +1075,7 @@ class TodosDataSource extends BaseDataGridSource {
           (c) => c.id == homework.course.id,
           orElse: () => courses.isNotEmpty ? courses.first : _fallbackCourse(),
         );
-        return _buildActionsCell(homework, course, isCompact);
+        return _buildActionsCell(homework, course);
 
       default:
         return const SizedBox.shrink();
@@ -1124,7 +1113,7 @@ class TodosDataSource extends BaseDataGridSource {
         child: Checkbox(
           value: isCompleted,
           onChanged: (_) => _toggleCompleted(homework),
-          semanticLabel: 'Complete ${homework.title}',
+          semanticLabel: LocaleNotifier().localizations.plannerCompleteItemLabel(homework.title),
           materialTapTargetSize: isTouch ? MaterialTapTargetSize.padded : MaterialTapTargetSize.shrinkWrap,
           visualDensity: isTouch ? VisualDensity.standard : VisualDensity.compact,
           activeColor: checkColor,
@@ -1208,9 +1197,8 @@ class TodosDataSource extends BaseDataGridSource {
             )
           : dateWidget,
     );
-    return hasReminders ? Tooltip(message: 'Has reminders', child: cell) : cell;
+    return hasReminders ? Tooltip(message: LocaleNotifier().localizations.todosHasRemindersTooltip, child: cell) : cell;
   }
-
 
   Widget _buildClassCell(CourseModel course) {
     return Container(
@@ -1236,7 +1224,7 @@ class TodosDataSource extends BaseDataGridSource {
       ),
       alignment: Alignment.centerLeft,
       child: CategoryTitleLabel(
-        title: category.title,
+        title: category.displayTitle,
         color: category.color,
         compact: true,
       ),
@@ -1347,50 +1335,45 @@ class TodosDataSource extends BaseDataGridSource {
     );
   }
 
-  Widget _buildActionsCell(
-    HomeworkModel homework,
-    CourseModel course,
-    bool isCompact,
-  ) {
+  Widget _buildActionsCell(HomeworkModel homework, CourseModel course) {
     final buttons = <Widget>[];
 
-    if (!isCompact) {
-      if (course.teacherEmail.isNotEmpty) {
-        buttons.add(
-          HeliumIconButton(
-            onPressed: () {
-              UrlHelpers.launchMailUrl(course.teacherEmail);
-            },
-            tooltip: 'Email teacher',
-            icon: Icons.email_outlined,
-            color: _context.colorScheme.onSurface,
-          ),
-        );
-      }
+    if (course.teacherEmail.isNotEmpty) {
+      buttons.add(
+        HeliumIconButton(
+          onPressed: () {
+            UrlHelpers.launchMailUrl(course.teacherEmail);
+          },
+          label: LocaleNotifier().localizations.plannerEmailTeacherLabel,
+          icon: Icons.email_outlined,
+          color: _context.colorScheme.onSurface,
+        ),
+      );
+    }
 
-      if (course.website != null) {
-        buttons.add(
-          HeliumIconButton(
-            onPressed: () {
-              UrlHelpers.launchWebUrl(course.website.toString());
-            },
-            tooltip: 'Launch class website',
-            icon: Icons.launch_outlined,
-            color: _context.colorScheme.onSurface,
-          ),
-        );
-      }
+    if (course.website != null) {
+      buttons.add(
+        HeliumIconButton(
+          onPressed: () {
+            UrlHelpers.launchWebUrl(course.website.toString());
+          },
+          label: LocaleNotifier().localizations.plannerLaunchClassWebsiteLabel,
+          icon: Icons.launch_outlined,
+          color: _context.colorScheme.onSurface,
+        ),
+      );
+    }
 
-      if (PlannerHelper.shouldShowEditButtonForPlannerItem(_context, homework)) {
-        buttons.add(
-          HeliumIconButton(
-            onPressed: () => _onTap(homework),
-            icon: Icons.edit_outlined,
-            semanticLabel: 'Edit',
-            color: _context.colorScheme.onSurface,
-          ),
-        );
-      }
+    if (PlannerHelper.shouldShowEditButtonForPlannerItem(_context, homework)) {
+      buttons.add(
+        HeliumIconButton(
+          onPressed: () => _onTap(homework),
+          icon: Icons.edit_outlined,
+          showTooltip: false,
+          label: LocaleNotifier().localizations.commonEditLabel,
+          color: _context.colorScheme.onSurface,
+        ),
+      );
     }
 
     return Container(
