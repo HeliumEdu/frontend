@@ -22,9 +22,9 @@
 
 # Helium Frontend
 
-[![Build](https://img.shields.io/github/actions/workflow/status/HeliumEdu/frontend/build.yml)](https://github.com/HeliumEdu/frontend/actions/workflows/build.yml)
-[![Code Quality](https://app.codacy.com/project/badge/Grade/89c62152871f424e8d619be7a4d9ab50)](https://app.codacy.com/gh/HeliumEdu/frontend/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade)
-![GitHub License](https://img.shields.io/github/license/heliumedu/frontend)
+[![Build](https://img.shields.io/github/actions/workflow/status/inertlabs/frontend/build.yml)](https://github.com/inertlabs/frontend/actions/workflows/build.yml)
+[![Code Quality](https://app.codacy.com/project/badge/Grade/89c62152871f424e8d619be7a4d9ab50)](https://app.codacy.com/gh/inertlabs/frontend/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade)
+![GitHub License](https://img.shields.io/github/license/inertlabs/frontend)
 
 The `frontend` for Helium - Student Planner, including mobile and web deployments.
 
@@ -65,7 +65,7 @@ disabled.
 
 ### Platform API
 
-The backend `platform` API is served from a separate repository and can be found [here](https://github.com/HeliumEdu/platform#readme).
+The backend `platform` API is served from a separate repository and can be found [here](https://github.com/inertlabs/platform#readme).
 If `platform` has been provisioned and is running locally, and you would like to run the frontend against the local
 backend instead of production, run with `--dart-define PROJECT_API_HOST=http://localhost:8000`, or use `PROJECT_API_HOST=http://localhost:8000 make run-devserver`.
 

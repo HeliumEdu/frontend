@@ -118,7 +118,7 @@ jobs:
         with:
           client-id: ${{ secrets.HELIUM_BOT_APP_ID }}
           private-key: ${{ secrets.HELIUM_BOT_PRIVATE_KEY }}
-          owner: HeliumEdu
+          owner: ${{ github.repository_owner }}
           skip-token-revoke: true
 
       - name: Find the latest release candidate
@@ -179,7 +179,7 @@ jobs:
         with:
           client-id: ${{ secrets.HELIUM_BOT_APP_ID }}
           private-key: ${{ secrets.HELIUM_BOT_PRIVATE_KEY }}
-          owner: HeliumEdu
+          owner: ${{ github.repository_owner }}
           skip-token-revoke: true
 
       - uses: actions/checkout@v6
@@ -302,7 +302,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           gh workflow run canary.yml \
-            --repo HeliumEdu/frontend \
+            --repo "$GITHUB_REPOSITORY" \
             -f environment=prod
 
       - name: Deployment summary

@@ -2,7 +2,7 @@
 #
 # Stop the frontend container.
 # Can be fetched and run remotely:
-#   curl -fsSL "https://raw.githubusercontent.com/HeliumEdu/frontend/main/bin/stop-frontend.sh" | bash
+#   curl -fsSL "https://raw.githubusercontent.com/inertlabs/frontend/main/bin/stop-frontend.sh" | bash
 #
 
 set -euo pipefail

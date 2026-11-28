@@ -12,7 +12,7 @@ class AppConstants {
   static const iosUrl = 'https://apps.apple.com/app/app-name/id6758323154';
   static const androidUrl = 'https://play.google.com/store/apps/details?id=com.heliumedu.heliumapp';
   static const patreonUrl = 'https://www.patreon.com/alexdlaird/membership';
-  static const githubUrl = 'https://github.com/HeliumEdu';
+  static const githubUrl = 'https://github.com/inertlabs';
   static const termsUrl = '$_heliumBaseUrl/terms';
   static const privacyUrl = '$_heliumBaseUrl/privacy';
   static const supportPortalUrl = '$_heliumBaseUrl/support';
@@ -58,6 +58,9 @@ class AppConstants {
   /// Cell edge to content in every table column, so the first and last
   /// columns' content also sits this far from the table's border.
   static const tableCellInset = 8.0;
+
+  static const textFitMinimumScale = 0.85;
+  static const textFitMinimumFontSize = 11.0;
 
   static const dialogContentPadding = EdgeInsets.fromLTRB(
     unboxedContentInset,

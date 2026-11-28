@@ -54,7 +54,7 @@ jobs:
     with:
       version_pattern: 's/^version: .*/version: ${VERSION}/'
       version_file: pubspec.yaml
-      repo_slug: HeliumEdu/frontend
+      repo_slug: ${{ github.repository }}
     secrets:
       bot_app_id: ${{ secrets.HELIUM_BOT_APP_ID }}
       bot_private_key: ${{ secrets.HELIUM_BOT_PRIVATE_KEY }}
@@ -154,7 +154,7 @@ jobs:
       consolidate_history: ${{ inputs.consolidate_history == true || inputs.consolidate_history == 'true' }}
       version_file: pubspec.yaml
       version_pattern: 's/^version: .*/version: ${VERSION}/'
-      repo_slug: HeliumEdu/frontend
+      repo_slug: ${{ github.repository }}
     secrets:
       bot_app_id: ${{ secrets.HELIUM_BOT_APP_ID }}
       bot_private_key: ${{ secrets.HELIUM_BOT_PRIVATE_KEY }}

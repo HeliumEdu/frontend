@@ -74,6 +74,7 @@ jobs:
           ruby-version: '3.3'
           bundler: 'Gemfile.lock'
           bundler-cache: false
+          working-directory: ios
 
       - name: Cache pub dependencies
         uses: actions/cache@v5
@@ -89,10 +90,10 @@ jobs:
         run: |
           flutter pub get
           cd ios
-          bundle install
+          bundle update --conservative fastlane-plugin-bosun
           ${{ inputs.pod_update && 'bundle exec pod update' || 'bundle exec pod install' }}
           cd ../android
-          bundle install
+          bundle update --conservative fastlane-plugin-bosun
 
       - name: Get GitHub App bot user ID
         id: get-bot-user-id

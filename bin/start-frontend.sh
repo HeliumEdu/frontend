@@ -2,7 +2,7 @@
 #
 # Start the frontend container for integration testing.
 # Can be fetched and run remotely:
-#   curl -fsSL "https://raw.githubusercontent.com/HeliumEdu/frontend/main/bin/start-frontend.sh" | bash
+#   curl -fsSL "https://raw.githubusercontent.com/inertlabs/frontend/main/bin/start-frontend.sh" | bash
 #
 # Environment variables:
 #   REGISTRY_PREFIX - Registry prefix (e.g., "public.ecr.aws/heliumedu/") - auto-detected if not set
