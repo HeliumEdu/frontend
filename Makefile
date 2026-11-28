@@ -274,7 +274,7 @@ start-platform:
 		echo "Platform already running"; \
 	else \
 		echo "Starting platform ..."; \
-		curl -fsSL "https://raw.githubusercontent.com/HeliumEdu/platform/main/bin/start-platform.sh?$$(date +%s)" | bash; \
+		curl -fsSL "https://raw.githubusercontent.com/inertlabs/platform/main/bin/start-platform.sh?$$(date +%s)" | bash; \
 	fi
 	@if [ -n "$$PLATFORM_EMAIL_HOST_USER" ] && [ -n "$$PLATFORM_EMAIL_HOST_PASSWORD" ]; then \
 		WORK_DIR=$${TMPDIR:-/tmp}/helium-platform; \
@@ -287,7 +287,7 @@ start-platform:
 	fi
 
 stop-platform:
-	@curl -fsSL "https://raw.githubusercontent.com/HeliumEdu/platform/main/bin/stop-platform.sh?$$(date +%s)" | bash
+	@curl -fsSL "https://raw.githubusercontent.com/inertlabs/platform/main/bin/stop-platform.sh?$$(date +%s)" | bash
 
 install-chromedriver:
 	npm install -g chromedriver

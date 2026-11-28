@@ -361,9 +361,9 @@ class HeliumDateTime {
   }
 
   static String dateFormatExample(int dateFormat, DateTime date) {
-    return dateFormat == RegionalFormatConstants.dateFormatDayMonthYear
+    return asStandaloneLabel(dateFormat == RegionalFormatConstants.dateFormatDayMonthYear
         ? DateFormat('d MMM yyyy').format(date)
-        : DateFormat('MMM d, yyyy').format(date);
+        : DateFormat('MMM d, yyyy').format(date));
   }
 
   static String timeFormatExample(int timeFormat, DateTime date) {
@@ -372,16 +372,22 @@ class HeliumDateTime {
         : DateFormat('h:mm a').format(date);
   }
 
-  static List<String> get weekdayNames => DateFormat().dateSymbols.STANDALONEWEEKDAYS;
+  /// [text] capitalized as a label on its own; languages such as Spanish
+  /// lowercase day and month names everywhere else.
+  static String asStandaloneLabel(String text) => toBeginningOfSentenceCase(text, Intl.getCurrentLocale());
 
-  static List<String> get weekdayNamesShort => DateFormat().dateSymbols.STANDALONESHORTWEEKDAYS;
+  static List<String> get weekdayNames =>
+      DateFormat().dateSymbols.STANDALONEWEEKDAYS.map(asStandaloneLabel).toList();
+
+  static List<String> get weekdayNamesShort =>
+      DateFormat().dateSymbols.STANDALONESHORTWEEKDAYS.map(asStandaloneLabel).toList();
 
   static String formatDayNameShort(DateTime date) {
     return DateFormat(dayNameShortPattern).format(date);
   }
 
   static String formatDayName(DateTime date) {
-    return DateFormat('EEEE').format(date);
+    return asStandaloneLabel(DateFormat('EEEE').format(date));
   }
 
   static DateFormat get dateFormatForChartAxis => DateFormat(_ordered('MMM d', 'd MMM'));
@@ -391,35 +397,41 @@ class HeliumDateTime {
     bool abbreviateMonth = true,
   }) {
     final format = abbreviateMonth ? 'MMM yyyy' : 'MMMM yyyy';
-    return DateFormat(format).format(date);
+    return asStandaloneLabel(DateFormat(format).format(date));
   }
 
   static String formatDateWithDay(DateTime date) {
-    return DateFormat(_ordered('EEEE, MMMM d', 'EEEE, d MMMM')).format(date);
+    return asStandaloneLabel(DateFormat(_ordered('EEEE, MMMM d', 'EEEE, d MMMM')).format(date));
   }
 
   static String formatDate(
     DateTime date, {
     bool abbreviateMonth = true,
     bool showYear = true,
+    bool inSentence = false,
   }) {
     final month = abbreviateMonth ? 'MMM' : 'MMMM';
     final format = showYear
         ? _ordered('$month d, yyyy', 'd $month yyyy')
         : _ordered('$month d', 'd $month');
-    return DateFormat(format).format(date);
+    return _asLabelUnless(inSentence, DateFormat(format).format(date));
   }
 
-  static String formatDateForTodos(DateTime date, {bool showWeekday = true}) {
-    return DateFormat(_todosDatePattern(showWeekday)).format(date);
+  static String formatDateForTodos(
+    DateTime date, {
+    bool showWeekday = true,
+    bool inSentence = false,
+  }) {
+    return _asLabelUnless(inSentence, DateFormat(_todosDatePattern(showWeekday)).format(date));
   }
 
   static String formatDateAndTimeForTodos(
     DateTime date, {
     bool showWeekday = true,
+    bool inSentence = false,
   }) {
     final pattern = '${_todosDatePattern(showWeekday)} • ${HeliumTime.timePattern}';
-    return HeliumTime.shortenOnTheHour(DateFormat(pattern).format(date));
+    return _asLabelUnless(inSentence, HeliumTime.shortenOnTheHour(DateFormat(pattern).format(date)));
   }
 
   static String formatTime(DateTime date) {
@@ -438,11 +450,12 @@ class HeliumDateTime {
           : formatDate(startDate);
     }
 
-    final String dateDisplay = formatDate(startDate);
+    final String dateDisplay = formatDate(startDate, inSentence: true);
     if (showEndTime && endDate.isAfter(startDate) && dateOnly(endDate) != dateOnly(startDate)) {
-      return LocaleNotifier().localizations.dateTimeMultiDayRange(dateDisplay, formatTime(startDate), formatDate(endDate), formatTime(endDate));
+      return asStandaloneLabel(LocaleNotifier().localizations.dateTimeMultiDayRange(
+          dateDisplay, formatTime(startDate), formatDate(endDate, inSentence: true), formatTime(endDate)));
     }
-    return '$dateDisplay • ${formatTimeRange(startDate, endDate, showEndTime)}';
+    return asStandaloneLabel('$dateDisplay • ${formatTimeRange(startDate, endDate, showEndTime)}');
   }
 
   /// The first day of [day]'s week, as a date, when weeks start on
@@ -461,7 +474,8 @@ class HeliumDateTime {
     if (!dateOnly(endDate).isAfter(dateOnly(startDate))) {
       return formatDate(startDate);
     }
-    return LocaleNotifier().localizations.dateTimeDateRange(formatDate(startDate), formatDate(endDate));
+    return asStandaloneLabel(LocaleNotifier().localizations.dateTimeDateRange(
+        formatDate(startDate, inSentence: true), formatDate(endDate, inSentence: true)));
   }
 
   static String formatTimeRange(
@@ -586,7 +600,7 @@ class HeliumDateTime {
     if (daysAgo < DateTime.daysPerWeek) {
       return l10n.dateTimeOnWeekdayAtTime(formatDayNameShort(local), time);
     }
-    return l10n.dateTimeOnDateAtTime(formatDate(local, showYear: local.year != today.year), time);
+    return l10n.dateTimeOnDateAtTime(formatDate(local, showYear: local.year != today.year, inSentence: true), time);
   }
 
   static String _describeGap(Duration gap) {
@@ -601,6 +615,8 @@ class HeliumDateTime {
       LocaleNotifier().dateFormat == RegionalFormatConstants.dateFormatMonthDayYear;
 
   static String _ordered(String monthFirst, String dayFirst) => _monthFirst ? monthFirst : dayFirst;
+
+  static String _asLabelUnless(bool inSentence, String text) => inSentence ? text : asStandaloneLabel(text);
 
   static String _todosDatePattern(bool showWeekday) => showWeekday
       ? _ordered('EEE, MMM d', 'EEE, d MMM')
@@ -969,7 +985,8 @@ class HeliumRecurrence {
     if (day < 1 || date.month != month) {
       return null;
     }
-    return l10n.recurrenceOnDate(repeats, HeliumDateTime.formatDate(date, abbreviateMonth: false, showYear: false));
+    return l10n.recurrenceOnDate(
+        repeats, HeliumDateTime.formatDate(date, abbreviateMonth: false, showYear: false, inSentence: true));
   }
 
   static String? _describeMonthDay(AppLocalizations l10n, String repeats, String byMonthDay) {
@@ -992,7 +1009,7 @@ class HeliumRecurrence {
     if ((count != null && (times == null || times < 1)) || (until != null && untilDate == null)) {
       return null;
     }
-    final untilText = untilDate == null ? null : HeliumDateTime.formatDate(untilDate);
+    final untilText = untilDate == null ? null : HeliumDateTime.formatDate(untilDate, inSentence: true);
     if (times != null && untilText != null) {
       return l10n.recurrenceTimesUntil(schedule, times, untilText);
     }

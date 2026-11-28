@@ -58,7 +58,8 @@ void showCourseScheduleEventDialog({
               ? Icons.event_busy_outlined
               : Icons.block_outlined,
           label: meetsMoreThanOnce
-              ? AppLocalizations.of(context).courseScheduleSkipDayAction(HeliumDateTime.formatDate(occurrenceDate, showYear: false))
+              ? AppLocalizations.of(context).courseScheduleSkipDayAction(
+                  HeliumDateTime.formatDate(occurrenceDate, showYear: false, inSentence: true))
               : AppLocalizations.of(context).courseScheduleSkipClassAction,
           iconColor: context.colorScheme.error,
           onTap: () => actions.onSkip!(occurrenceDate),

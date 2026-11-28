@@ -1,5 +1,4 @@
 {
-  "@@locale": "en",
   "accountManageSignInMethodsLabel": "Manage sign-in methods",
   "agendaWidgetAllDay": "All day",
   "assignmentAddTitle": "Add Assignment",
@@ -197,22 +196,11 @@
     }
   },
   "commonAddToGetStartedMessage": "Click \"+\" to get started",
-  "commonBackLabel": "Back",
-  "@commonBackLabel": {
-    "description": "Spoken name of the back arrow at the top of a screen or dialog."
-  },
-  "commonCancelButton": "Cancel",
   "commonClearTooltip": "Clear",
   "@commonClearTooltip": {
     "description": "Tooltip and spoken name of the X button that empties a search field."
   },
-  "commonCloseLabel": "Close",
-  "@commonCloseLabel": {
-    "description": "Spoken name of the close (X) button at the top of a screen or dialog."
-  },
   "commonColorLabel": "Color",
-  "commonDeleteButton": "Delete",
-  "commonDeleteLabel": "Delete",
   "commonDismissLabel": "Dismiss",
   "commonDownloadLabel": "Download",
   "@commonDownloadLabel": {
@@ -244,7 +232,6 @@
   "commonReloadButton": "Reload",
   "commonRemoveLabel": "Remove",
   "commonSearchHint": "Search ...",
-  "commonSelectButton": "Select",
   "commonSupportPortalButton": "Support Portal",
   "@commonSupportPortalButton": {
     "description": "Button that opens Helium's help website. \"Support Portal\" is the name of that website."
@@ -317,6 +304,7 @@
   },
   "conflictChangedTitle": "Changed on Another Device",
   "conflictDiscardChangesButton": "Discard Changes",
+  "conflictKeepEditingButton": "Keep Editing",
   "conflictSaveChangesButton": "Save Changes",
   "connectAllowButton": "Allow",
   "connectDenyButton": "Deny",
@@ -649,10 +637,6 @@
   "feedsAssignmentsLabel": "Assignments",
   "feedsClassSchedulesCopiedMessage": "Class Schedules feed URL copied.",
   "feedsClassSchedulesLabel": "Class Schedules",
-  "feedsCopyButton": "Copy",
-  "@feedsCopyButton": {
-    "description": "Button that copies a feed's web address."
-  },
   "feedsDisableAllButton": "Disable All",
   "feedsDisableButton": "Disable",
   "feedsDisableMessage": "Disabling Feeds will break any existing integrations. Enabling again later will generate new URLs, and will not re-establish these connections. This action cannot be undone.",
@@ -667,10 +651,6 @@
   },
   "feedsSecretWarning": "Keep private feed URLs secret. Disabling and re-enabling a feed will regenerate its URL.",
   "feedsShareFailedMessage": "Failed to share link.",
-  "feedsShareLabel": "Share",
-  "@feedsShareLabel": {
-    "description": "Spoken name of the button that shares a feed's web address."
-  },
   "forgotPasswordCheckEmailMessage": "Check your email for a link to reset your password.",
   "forgotPasswordInstructions": "Enter the email associated with your account and we'll send you a password reset link.",
   "forgotPasswordSendButton": "Send Reset Link",
@@ -1055,9 +1035,23 @@
   "@gradeCalculatorWhatDoINeedTab": {
     "description": "Grade Calculator tab that works out the score needed for a target."
   },
+  "gradeNotAvailableLabel": "N/A",
+  "@gradeNotAvailableLabel": {
+    "description": "Shown in place of a grade or weight that doesn't exist yet. A short abbreviation for \"not available\"."
+  },
   "gradePointLetterAndPointTooltip": "Letter grade and grade point",
   "gradePointLetterTooltip": "Letter grade",
   "gradePointPointTooltip": "Grade point",
+  "gradePointValueLabel": "{gradePoint} GP",
+  "@gradePointValueLabel": {
+    "description": "A grade point, as shown beside a class's grade. GP abbreviates grade point.",
+    "placeholders": {
+      "gradePoint": {
+        "type": "String",
+        "example": "3.30"
+      }
+    }
+  },
   "gradeProjectionAllCaughtUpMessage": "Check back again when you have ungraded work to use this feature.",
   "gradeProjectionAllCaughtUpTitle": "All caught up",
   "gradeProjectionGpaStatus": "{changes, select, changed{Projected GPA: {gpa} ({change})} other{Projected GPA: {gpa}}}",
@@ -1139,10 +1133,6 @@
   "gradeScale433PlusMinus": "4.33 with +/-",
   "@gradeScale433PlusMinus": {
     "description": "Grade scale name: the 4.33 grade point scale with plus and minus letter grades. Keep the numbers as written."
-  },
-  "gradeScaleCloseButton": "Close",
-  "@gradeScaleCloseButton": {
-    "description": "Button that closes the grade scale dialog."
   },
   "gradeScaleCustom": "Custom",
   "@gradeScaleCustom": {
@@ -1246,6 +1236,9 @@
     "description": "Grade-trend tooltip: the class grade at this point."
   },
   "gradeTrendOverallSeries": "Overall Grade",
+  "@gradeTrendOverallSeries": {
+    "description": "Legend name of the overall grade line. The legend is narrow on phones: keep it short."
+  },
   "gradeTrendTermGpaPoint": "Term GPA • {gpa}",
   "@gradeTrendTermGpaPoint": {
     "placeholders": {
@@ -1258,6 +1251,9 @@
     "description": "Grade-trend tooltip: the term GPA at this point."
   },
   "gradeTrendTermGpaSeries": "Term GPA",
+  "@gradeTrendTermGpaSeries": {
+    "description": "Legend name of the term GPA line. The legend is narrow on phones: keep it short."
+  },
   "gradesAllGpaSummary": "All {gpa}",
   "@gradesAllGpaSummary": {
     "description": "The GPA across all terms (All GPA).",
@@ -1316,7 +1312,7 @@
   "gradesGradeTrendTitle": "Grade Trend",
   "gradesGradedColumn": "Graded",
   "@gradesGradedColumn": {
-    "description": "Column for how many of the category's assignments are graded."
+    "description": "Column for how many of the category's assignments are graded. The column is narrow: an abbreviation ending in a period is fine."
   },
   "gradesGradedCount": "{count, plural, =1{1 graded} other{{count} graded}}",
   "@gradesGradedCount": {
@@ -1745,7 +1741,11 @@
   },
   "navGradesLabel": "Grades",
   "@navGradesLabel": {
-    "description": "Name of the grades tab, in the navigation bar and as that screen's title."
+    "description": "Title of the grades screen, also shown in the browser tab."
+  },
+  "navGradesTabLabel": "Grades",
+  "@navGradesTabLabel": {
+    "description": "Name of the grades tab in the navigation bar and side rail, where space is tight: an abbreviation ending in a period is fine. The screen's title uses the full name."
   },
   "navKeepHeliumFreeTooltip": "Keep Helium Free",
   "@navKeepHeliumFreeTooltip": {
@@ -1987,15 +1987,10 @@
   },
   "pageAddLabel": "Add",
   "pageNotificationsLabel": "Notifications",
-  "pageSaveLabel": "Save",
   "pagerAllOption": "All",
   "@pagerAllOption": {
     "description": "Choice in the rows-per-page dropdown that shows every row on one page."
   },
-  "pagerFirstPageLabel": "First page",
-  "pagerLastPageLabel": "Last page",
-  "pagerNextPageLabel": "Next page",
-  "pagerPreviousPageLabel": "Previous page",
   "pagerRangeLabel": "{start} to {end} of {total}",
   "@pagerRangeLabel": {
     "description": "Shorter text below a table on narrow screens, saying which rows are on the current page. Example: \"1 to 10 of 42\".",
@@ -2191,10 +2186,6 @@
     "description": "Explains, in the dialog for changing one occurrence of a repeating item, that the occurrence keeps its reminders."
   },
   "plannerLaunchClassWebsiteLabel": "Launch class website",
-  "plannerMoreActionsLabel": "More",
-  "@plannerMoreActionsLabel": {
-    "description": "Spoken name of the button that shows more actions for an item."
-  },
   "plannerMoreItemsLabel": "+{count} more",
   "@plannerMoreItemsLabel": {
     "description": "Link in a busy month-view day that shows the items that don't fit.",
@@ -2209,10 +2200,6 @@
   "plannerNextLabel": "Next",
   "plannerOnlineLabel": "Online",
   "plannerPreviousLabel": "Previous",
-  "plannerSearchLabel": "Search",
-  "@plannerSearchLabel": {
-    "description": "Name of the Planner's search icon."
-  },
   "plannerShowResourcesTooltip": "Show resources",
   "plannerTodayButton": "Today",
   "@plannerTodayButton": {
@@ -2330,10 +2317,6 @@
   "printPreviewTitle": "Preview",
   "@printPreviewTitle": {
     "description": "Title of the print preview screen."
-  },
-  "printShareTooltip": "Share",
-  "@printShareTooltip": {
-    "description": "Button that shares the PDF."
   },
   "quillSearchCloseLabel": "Close search",
   "quillSearchMatchCaseTooltip": "Match case",
@@ -2613,7 +2596,6 @@
   "recurrenceScopeMoveAssignmentTitle": "Move Repeating Assignment",
   "recurrenceScopeMoveButton": "Move",
   "recurrenceScopeMoveEventTitle": "Move Repeating Event",
-  "recurrenceScopeSaveButton": "Save",
   "recurrenceScopeThisOption": "This occurrence",
   "recurrenceTimes": "{schedule}, {count, plural, =1{once} other{{count} times}}",
   "@recurrenceTimes": {
@@ -3016,10 +2998,6 @@
   "securityConnectedAppNotUsed": "Not used yet",
   "securityConnectedAppsDescription": "Apps you've allowed to reach your Helium account",
   "securityConnectedAppsTitle": "Connected Apps",
-  "securityCopyButton": "Copy",
-  "@securityCopyButton": {
-    "description": "Button that copies the newly generated API token."
-  },
   "securityGenerateButton": "Generate",
   "securityInfo": "Manage how you sign in, and how other apps and tools reach your Helium account.",
   "securityNoApiTokenLabel": "You have no API token.",
@@ -3098,6 +3076,7 @@
   "@settingsFeedsTitle": {
     "description": "Title of the settings screen and item for publishing Helium's calendars to other apps. A feature name."
   },
+  "settingsGithubLabel": "Open Source on GitHub",
   "settingsImportExportHint": "Back up, restore, or import a schedule",
   "settingsImportExportTitle": "Import/Export",
   "settingsLearnMoreLabel": "Learn more",
@@ -3336,7 +3315,11 @@
   },
   "todosDueColumn": "Due",
   "@todosDueColumn": {
-    "description": "Todos column heading for the due date, also used in the CSV export."
+    "description": "Todos CSV export column heading for the due date."
+  },
+  "todosDueColumnHeader": "Due",
+  "@todosDueColumnHeader": {
+    "description": "Todos and Notebook table column heading for the due date. The column is narrow: keep it short."
   },
   "todosEmptyTitle": "You haven't added any assignments yet",
   "todosExportCsvButton": "Export CSV",
@@ -3351,6 +3334,13 @@
     }
   },
   "todosGradeColumn": "Grade",
+  "@todosGradeColumn": {
+    "description": "Todos CSV export column heading for the grade."
+  },
+  "todosGradeColumnHeader": "Grade",
+  "@todosGradeColumnHeader": {
+    "description": "Todos table column heading for the grade. The column is narrow: an abbreviation ending in a period is fine."
+  },
   "todosHasRemindersTooltip": "Has reminders",
   "todosNoMatchesMessage": "No assignments match the applied filters or search",
   "todosNothingExportedMessage": "Nothing exported",

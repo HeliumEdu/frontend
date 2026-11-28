@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:heliumapp/utils/app_globals.dart';
+import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/forwarding_localizations.dart';
 import 'package:intl/intl.dart';
 
@@ -76,10 +77,14 @@ class HeliumMaterialLocalizations extends ForwardingMaterialLocalizations {
   String get _compactPattern => _ordered('MM/dd/yyyy', 'dd/MM/yyyy');
 
   @override
+  String formatMonthYear(DateTime date) => HeliumDateTime.asStandaloneLabel(super.formatMonthYear(date));
+
+  @override
   String formatShortDate(DateTime date) => DateFormat(_ordered('MMM d, yyyy', 'd MMM yyyy')).format(date);
 
   @override
-  String formatMediumDate(DateTime date) => DateFormat(_ordered('EEE, MMM d', 'EEE, d MMM')).format(date);
+  String formatMediumDate(DateTime date) =>
+      HeliumDateTime.asStandaloneLabel(DateFormat(_ordered('EEE, MMM d', 'EEE, d MMM')).format(date));
 
   @override
   String formatFullDate(DateTime date) =>

@@ -45,7 +45,7 @@ permissions:
 # The release bot's version bump changes nothing but the version, so its push still tests and keeps the web artifact
 # but promotes nothing to the CI preview, TestFlight or Play Internal
 env:
-  IS_VERSION_BUMP: ${{ github.event_name == 'push' && github.actor == 'heliumedu-bot[bot]' && startsWith(github.event.head_commit.message, 'Bump version to ') }}
+  IS_VERSION_BUMP: ${{ github.event_name == 'push' && github.actor == 'inertlabs-bot[bot]' && startsWith(github.event.head_commit.message, 'Bump version to ') }}
 
 jobs:
   test:
@@ -462,7 +462,7 @@ jobs:
       contains(fromJSON('["success", "skipped"]'), needs['integration-test'].result) &&
       github.ref != 'refs/heads/main' &&
       ((github.event_name == 'push' &&
-      !(github.actor == 'heliumedu-bot[bot]' && startsWith(github.event.head_commit.message, 'Bump version to '))) ||
+      !(github.actor == 'inertlabs-bot[bot]' && startsWith(github.event.head_commit.message, 'Bump version to '))) ||
       (github.event_name == 'workflow_dispatch' && contains(fromJSON('["ios", "all"]'), inputs.deploy_candidates))) }}
     uses: alexdlaird/.github/.github/workflows/flutter-ios-candidate.yml@main
     with:
@@ -488,7 +488,7 @@ jobs:
       contains(fromJSON('["success", "skipped"]'), needs['integration-test'].result) &&
       github.ref != 'refs/heads/main' &&
       ((github.event_name == 'push' &&
-      !(github.actor == 'heliumedu-bot[bot]' && startsWith(github.event.head_commit.message, 'Bump version to '))) ||
+      !(github.actor == 'inertlabs-bot[bot]' && startsWith(github.event.head_commit.message, 'Bump version to '))) ||
       (github.event_name == 'workflow_dispatch' && contains(fromJSON('["android", "all"]'), inputs.deploy_candidates))) }}
     uses: alexdlaird/.github/.github/workflows/flutter-android-candidate.yml@main
     with:
