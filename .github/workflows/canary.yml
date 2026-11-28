@@ -114,7 +114,7 @@ jobs:
 
       - name: Report result to Datadog
         if: always() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure')
-        uses: HeliumEdu/.github/actions/datadog-metric@main
+        uses: inertlabs/.github/actions/datadog-metric@main
         with:
           api-key: ${{ secrets.PROJECT_DATADOG_API_KEY }}
           metric: helium.canary.failed
