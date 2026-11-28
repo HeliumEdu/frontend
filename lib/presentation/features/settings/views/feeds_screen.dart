@@ -270,7 +270,11 @@ class _FeedsScreenState extends State<FeedsScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            Text(AppLocalizations.of(context).feedsDisabledMessage, style: AppStyles.headingText(context)),
+            Text(
+              AppLocalizations.of(context).feedsDisabledMessage,
+              style: AppStyles.headingText(context),
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 25),
 
             HeliumElevatedButton(

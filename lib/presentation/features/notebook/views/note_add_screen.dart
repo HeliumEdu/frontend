@@ -1832,8 +1832,8 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
                   userSettings.timeZone,
                 );
                 final formatted = item.allDay
-                    ? HeliumDateTime.formatDateForTodos(localDate)
-                    : HeliumDateTime.formatDateAndTimeForTodos(localDate);
+                    ? HeliumDateTime.formatDateForTodos(localDate, inSentence: item.repeats)
+                    : HeliumDateTime.formatDateAndTimeForTodos(localDate, inSentence: item.repeats);
                 return item.repeats ? AppLocalizations.of(context).noteLinkRepeatsFromDate(formatted) : formatted;
               }()
             : null;

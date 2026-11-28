@@ -245,9 +245,9 @@ class CourseScheduleModel extends BaseModel {
       return HeliumDateTime.formatDateRange(startDate!, endDate!);
     }
     if (startDate != null) {
-      return LocaleNotifier().localizations.courseScheduleFromDateLabel(HeliumDateTime.formatDate(startDate!));
+      return LocaleNotifier().localizations.courseScheduleFromDateLabel(HeliumDateTime.formatDate(startDate!, inSentence: true));
     }
-    return LocaleNotifier().localizations.courseScheduleUntilDateLabel(HeliumDateTime.formatDate(endDate!));
+    return LocaleNotifier().localizations.courseScheduleUntilDateLabel(HeliumDateTime.formatDate(endDate!, inSentence: true));
   }
 
   Map<String, List<String>> _cycleGroupsByTime() {

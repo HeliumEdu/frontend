@@ -781,7 +781,7 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen>
       from: windowStart,
     );
     final dates = weeks
-        .map((monday) => HeliumDateTime.formatDate(monday, showYear: false))
+        .map((monday) => HeliumDateTime.formatDate(monday, showYear: false, inSentence: true))
         .join(', ');
 
     return Padding(

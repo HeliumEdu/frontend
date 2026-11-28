@@ -1598,6 +1598,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                 minimum: xAxisRange.min,
                 maximum: xAxisRange.max,
                 dateFormat: HeliumDateTime.dateFormatForChartAxis,
+                axisLabelFormatter: _formatDateAxisLabel,
                 intervalType: charts.DateTimeIntervalType.days,
                 majorGridLines: charts.MajorGridLines(
                   width: 0.35,
@@ -1834,6 +1835,10 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       majorTickLines: const charts.MajorTickLines(size: 0),
     );
   }
+
+  charts.ChartAxisLabel _formatDateAxisLabel(
+    charts.AxisLabelRenderDetails details,
+  ) => charts.ChartAxisLabel(HeliumDateTime.asStandaloneLabel(details.text), details.textStyle);
 
   charts.ChartAxisLabel _formatGpaAxisLabel(
     charts.AxisLabelRenderDetails details,

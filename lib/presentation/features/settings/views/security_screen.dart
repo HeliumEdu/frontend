@@ -329,6 +329,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
 
     final createdOn = HeliumDateTime.formatDate(
       HeliumDateTime.toLocal(createdAt, user.settings.timeZone),
+      inSentence: true,
     );
     return AppLocalizations.of(context).securityApiTokenCreatedOn(createdOn);
   }
@@ -506,6 +507,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
 
     final lastUsedOn = HeliumDateTime.formatDate(
       HeliumDateTime.toLocal(lastUsedAt, widget.user.settings.timeZone),
+      inSentence: true,
     );
     return AppLocalizations.of(context).securityConnectedAppLastUsed(lastUsedOn);
   }
