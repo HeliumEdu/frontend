@@ -690,7 +690,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     try {
       final response = await _dioClient.dio.get<Uint8List>(
         ApiUrl.importExportExportUrl,
-        options: _dioClient.cacheService.forceRefreshOptions().copyWith(
+        options: _dioClient.cacheService.noCacheOptions().copyWith(
           responseType: ResponseType.bytes,
         ),
       );

@@ -8,6 +8,8 @@ import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart
 import 'package:heliumapp/presentation/features/planner/bloc/reminder_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/reminder_event.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/reminder_state.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/reminder_form_controller.dart';
@@ -100,6 +102,11 @@ class _ReminderWidgetState extends BaseDialogState<_ReminderProvidedWidget> {
 
   @override
   Widget buildMainArea(BuildContext context) {
+    // Rendered only once InfoLoaded, so this read is safe.
+    final typeItems = ReminderConstants.typeItemsFor(
+      (context.read<InfoBloc>().state as InfoLoaded).info.reminderTypes,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -115,10 +122,11 @@ class _ReminderWidgetState extends BaseDialogState<_ReminderProvidedWidget> {
         ),
         const SizedBox(height: 14),
         DropDown(
-          initialValue: ReminderConstants.typeItems.firstWhere(
+          initialValue: typeItems.firstWhere(
             (rt) => rt.id == _formController.reminderType,
+            orElse: () => typeItems.first,
           ),
-          items: ReminderConstants.typeItems,
+          items: typeItems,
           onChanged: (value) {
             _formController.markChanged();
             setState(() {

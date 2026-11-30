@@ -13,6 +13,10 @@ class ReminderConstants {
   static int typeForValue(String value) =>
       typeItems.firstWhere((t) => t.value == value).id;
 
+  /// The dropdown items for the reminder types the platform delivers.
+  static List<DropDownItem<String>> typeItemsFor(List<int> available) =>
+      typeItems.where((t) => available.contains(t.id)).toList();
+
   static List<DropDownItem<String>> get typeItems => [
     DropDownItem(
       id: 1,

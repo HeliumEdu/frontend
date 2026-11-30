@@ -10,6 +10,8 @@ InfoLoaded _infoRequiring(String minimumSupportedVersion) => InfoLoaded(
   info: InfoModel(
     maxUploadSize: 1,
     importFileTypes: const [],
+    oauthProviders: const [],
+    reminderTypes: const [],
     minimumSupportedVersion: minimumSupportedVersion,
   ),
 );

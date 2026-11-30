@@ -226,10 +226,11 @@ class CacheService with WidgetsBindingObserver {
     );
   }
 
-  /// Returns options that force a refresh from the network.
+  /// Returns options that force a refresh from the network and store the
+  /// response, replacing the cached copy that later cached reads return.
   /// Use this for pull-to-refresh functionality.
   Options forceRefreshOptions() {
-    return _options.copyWith(policy: CachePolicy.refresh).toOptions();
+    return _options.copyWith(policy: CachePolicy.refreshForceCache).toOptions();
   }
 
   /// Returns options that skip the cache entirely — the request always hits the
