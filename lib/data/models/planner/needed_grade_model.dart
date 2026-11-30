@@ -6,7 +6,6 @@ enum NeededGradeState {
   aboveTarget,
   unachievable,
   targetCategoryHasNoWeight,
-  invalidTotalWeight,
   gpaUnreachable;
 
   static NeededGradeState fromJson(String value) {
@@ -16,7 +15,6 @@ enum NeededGradeState {
       'unachievable' => NeededGradeState.unachievable,
       'target_category_has_no_weight' =>
         NeededGradeState.targetCategoryHasNoWeight,
-      'invalid_total_weight' => NeededGradeState.invalidTotalWeight,
       'gpa_unreachable' => NeededGradeState.gpaUnreachable,
       _ => throw ArgumentError('Unknown needed grade state: $value'),
     };
@@ -53,7 +51,6 @@ class NeededGradeModel {
   final double neededGrade;
   final bool weighted;
   final NeededGradeAssignmentModel? assignment;
-  final double? totalWeightAccountedFor;
   final GradeScaleBandModel? gradeBand;
 
   NeededGradeModel({
@@ -61,7 +58,6 @@ class NeededGradeModel {
     required this.neededGrade,
     required this.weighted,
     this.assignment,
-    this.totalWeightAccountedFor,
     this.gradeBand,
   });
 
@@ -79,8 +75,6 @@ class NeededGradeModel {
           : NeededGradeAssignmentModel.fromJson(
               json['assignment'] as Map<String, dynamic>,
             ),
-      totalWeightAccountedFor: (json['total_weight_accounted_for'] as num?)
-          ?.toDouble(),
       gradeBand: json['grade_band'] == null
           ? null
           : GradeScaleBandModel.fromJson(

@@ -22,6 +22,8 @@ platform :android do
     UI.user_error!("version is required") unless version
     UI.user_error!("version_code is required") unless version_code
 
+    copy_spanish_listing_to_spain
+
     bosun_submit_play_production(
       version: version,
       version_code: version_code,
@@ -30,5 +32,12 @@ platform :android do
       push_store_assets: options[:push_store_assets].to_s == "true",
       replace_in_review: options[:replace_pending_review].to_s == "true"
     )
+  end
+
+  # Spain's store listing reads es-ES, not es-419; Spanish is one neutral translation, so Spain gets the same listing.
+  def copy_spanish_listing_to_spain
+    target = File.expand_path("metadata/android/es-ES")
+    FileUtils.rm_rf(target)
+    FileUtils.cp_r(File.expand_path("metadata/android/es-419"), target)
   end
 end

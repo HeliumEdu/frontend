@@ -29,15 +29,18 @@ typedef GpaAcrossTermsPoint = ({
 });
 
 class GradeHelper {
+  /// Identifies one occurrence: a repeating assignment's occurrences share their series [HomeworkSeriesItemModel.id].
+  static (int, DateTime) projectionKey(HomeworkSeriesItemModel item) => (item.id, item.start);
+
   /// Projects an overall grade given hypothetical scores for ungraded assignments.
-  /// [projections] maps assignment ID to a hypothetical score as a percentage (0-100).
+  /// [projections] maps each occurrence's [projectionKey] to a hypothetical score as a percentage (0-100).
   ///
   /// Returns the projected grade as a percentage (0-100), or -1 when there is
   /// insufficient data to compute a result (no assignments, no weight).
   static double calculateProjectedGrade({
     required List<GradeCategoryModel> categories,
     required List<HomeworkSeriesItemModel> ungradedAssignments,
-    required Map<int, double> projections,
+    required Map<(int, DateTime), double> projections,
     required double pointsEarned,
     required double pointsPossible,
   }) {
@@ -50,7 +53,7 @@ class GradeHelper {
   static double _projectedWeighted(
     List<GradeCategoryModel> categories,
     List<HomeworkSeriesItemModel> ungradedAssignments,
-    Map<int, double> projections,
+    Map<(int, DateTime), double> projections,
   ) {
     double totalContribution = 0.0;
     double totalWeight = 0.0;
@@ -73,7 +76,7 @@ class GradeHelper {
       } else {
         final earnedFromUngraded = catUngraded.fold(
           0.0,
-          (sum, item) => sum + (projections[item.id] ?? 0) / 100.0 * (item.pointsPossible ?? 0),
+          (sum, item) => sum + (projections[projectionKey(item)] ?? 0) / 100.0 * (item.pointsPossible ?? 0),
         );
 
         if (hasActualGrade) {
@@ -97,7 +100,7 @@ class GradeHelper {
 
   static double _projectedPoints(
     List<HomeworkSeriesItemModel> ungradedAssignments,
-    Map<int, double> projections,
+    Map<(int, DateTime), double> projections,
     double pointsEarned,
     double pointsPossible,
   ) {
@@ -107,7 +110,7 @@ class GradeHelper {
     for (final item in ungradedAssignments) {
       final pp = item.pointsPossible ?? 0;
       if (pp <= 0) continue;
-      totalEarned += (projections[item.id] ?? 0) / 100.0 * pp;
+      totalEarned += (projections[projectionKey(item)] ?? 0) / 100.0 * pp;
       totalPossible += pp;
     }
 
@@ -288,6 +291,14 @@ class GradeHelper {
 
   static String gradePointForDisplay(double gradePoint) =>
       HeliumNumber.format(gradePoint, fractionDigits: 2);
+
+  static String? gpaChangeForDisplay(double? current, double projected) {
+    if (current == null) return null;
+    final change = displayedGpa(projected) - displayedGpa(current);
+    if (change == 0) return null;
+    final amount = gradePointForDisplay(change.abs());
+    return change > 0 ? '+$amount' : '-$amount';
+  }
 
   static String minGradeForDisplay(double minGrade) =>
       '${HeliumNumber.formatPercent(minGrade, trimZeros: true)}+';

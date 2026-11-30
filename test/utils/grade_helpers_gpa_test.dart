@@ -280,6 +280,40 @@ void main() {
           reason: 'the Prior point stays, as it always has a GPA');
     });
   });
+
+  group('GradeHelper.gpaChangeForDisplay', () {
+    test('a higher projected GPA shows as a signed gain', () {
+      // WHEN
+      final change = GradeHelper.gpaChangeForDisplay(3.0, 3.5);
+
+      // THEN
+      expect(change, '+0.50');
+    });
+
+    test('a lower projected GPA shows as a signed drop', () {
+      // WHEN
+      final change = GradeHelper.gpaChangeForDisplay(3.25, 3.0);
+
+      // THEN
+      expect(change, '-0.25');
+    });
+
+    test('a change too small to display shows nothing', () {
+      // WHEN
+      final change = GradeHelper.gpaChangeForDisplay(3.0, 3.004);
+
+      // THEN
+      expect(change, isNull, reason: 'both display as 3.00');
+    });
+
+    test('no current GPA shows nothing', () {
+      // WHEN
+      final change = GradeHelper.gpaChangeForDisplay(null, 3.5);
+
+      // THEN
+      expect(change, isNull);
+    });
+  });
 }
 
 GradeCourseGroupModel _term(

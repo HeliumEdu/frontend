@@ -25,4 +25,4 @@ Clase, categoría, prioridad, recordatorios, archivos adjuntos como rúbricas, n
 Recordatorios antes de tareas, clases, exámenes o eventos: notificaciones push o correo electrónico, si lo prefieres.
 
 🎓 DISEÑADO PARA ESTUDIANTES
-Secundaria, bachillerato, universidad, posgrado, educación en casa: Helium ayuda a todo tipo de estudiantes a mantenerse organizados y a tener éxito académico. Conecta las aplicaciones y herramientas que ya utilizas, o crea las tuyas propias con la API abierta de Helium. Crea hoy tu cuenta gratuita en línea y toma el control de tu vida estudiantil.
+Secundaria, bachillerato, universidad, posgrado, educación en casa: Helium ayuda a todo tipo de estudiantes a mantenerse organizados y a tener éxito académico. Disponible en varios idiomas, con formatos adaptados a tu región. Conecta las aplicaciones y herramientas que ya utilizas, o crea las tuyas propias con la API abierta de Helium. Crea hoy tu cuenta gratuita en línea y toma el control de tu vida estudiantil.

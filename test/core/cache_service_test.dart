@@ -1,6 +1,33 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:heliumapp/core/cache_service.dart';
+
+class _VersionedServer implements HttpClientAdapter {
+  int requests = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests++;
+    return ResponseBody.fromString(
+      jsonEncode({'version': requests}),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -163,5 +190,33 @@ void main() {
         expect(clockedQuickResumes, 2);
       },
     );
+  });
+
+  group('CacheService forced refresh', () {
+    test('a forced refresh replaces the cached response', () async {
+      // GIVEN
+      final server = _VersionedServer();
+      final dio = Dio()
+        ..httpClientAdapter = server
+        ..interceptors.add(cacheService.interceptor);
+      Future<int> fetch([Options? options]) async =>
+          (await dio.get('https://api.example.com/planner/courses/', options: options))
+                  .data['version']
+              as int;
+      await fetch();
+
+      // WHEN
+      final refreshed = await fetch(cacheService.forceRefreshOptions());
+      final remounted = await fetch();
+
+      // THEN
+      expect(refreshed, 2);
+      expect(
+        remounted,
+        2,
+        reason: 'A later cached read returns the refreshed data, not the copy from before the refresh',
+      );
+      expect(server.requests, 2, reason: 'The later read is served from the cache');
+    });
   });
 }

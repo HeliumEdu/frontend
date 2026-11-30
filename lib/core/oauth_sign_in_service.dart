@@ -22,6 +22,13 @@ enum OAuthProvider {
   final String label;
 
   const OAuthProvider(this.label);
+
+  /// The providers to offer for sign-in: those in [enabledNames] (all when
+  /// null, before the platform has said), except Apple on Android.
+  static List<OAuthProvider> offered(List<String>? enabledNames) => values
+      .where((provider) => enabledNames == null || enabledNames.contains(provider.name))
+      .where((provider) => provider != apple || kIsWeb || !Platform.isAndroid)
+      .toList();
 }
 
 class OAuthSignInService {

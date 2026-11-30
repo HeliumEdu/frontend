@@ -24,6 +24,8 @@ import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
 import 'package:heliumapp/presentation/ui/components/color_selector.dart';
 import 'package:heliumapp/presentation/features/planner/constants/reminder_constants.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
@@ -149,6 +151,11 @@ class PreferencesScreenState extends State<PreferencesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Rendered only once InfoLoaded, so this read is safe.
+    final reminderTypeItems = ReminderConstants.typeItemsFor(
+      (context.read<InfoBloc>().state as InfoLoaded).info.reminderTypes,
+    );
+
     return MultiBlocListener(
       listeners: [
         BlocListener<CourseBloc, CourseState>(
@@ -424,10 +431,11 @@ class PreferencesScreenState extends State<PreferencesScreen> {
             _buildSectionHeader(AppLocalizations.of(context).preferencesRemindersSection),
             DropDown(
               label: AppLocalizations.of(context).preferencesDefaultReminderLabel,
-              initialValue: ReminderConstants.typeItems.firstWhere(
+              initialValue: reminderTypeItems.firstWhere(
                 (rt) => rt.value == _selectedReminderType,
+                orElse: () => reminderTypeItems.first,
               ),
-              items: ReminderConstants.typeItems,
+              items: reminderTypeItems,
               onChanged: (value) {
                 // Delay state update to avoid layout exception when items list changes
                 WidgetsBinding.instance.addPostFrameCallback((_) {

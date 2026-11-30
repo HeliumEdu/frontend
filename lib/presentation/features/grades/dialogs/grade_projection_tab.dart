@@ -59,8 +59,8 @@ class GradeProjectionTab extends StatefulWidget {
 }
 
 class _GradeProjectionTabState extends State<GradeProjectionTab> {
-  /// Hypothetical score as a percentage (0-100) per assignment ID.
-  late Map<int, double> _projections;
+  /// Hypothetical score as a percentage (0-100) per occurrence ([GradeHelper.projectionKey]).
+  late Map<(int, DateTime), double> _projections;
   bool _useLogged = false;
 
   bool get _hasWeightedGrading => widget.categories.any((c) => c.weight > 0);
@@ -71,8 +71,8 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
     _projections = _defaultProjections();
   }
 
-  Map<int, double> _defaultProjections() {
-    final result = <int, double>{};
+  Map<(int, DateTime), double> _defaultProjections() {
+    final result = <(int, DateTime), double>{};
     for (final item in widget.ungradedAssignments) {
       final pp = item.pointsPossible ?? 0;
       if (pp <= 0) continue;
@@ -80,7 +80,7 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
           ? _categoryFor(item.categoryId)?.overallGrade ?? -1.0
           : -1.0;
       final grade = categoryAverage >= 0 ? categoryAverage : widget.currentOverallGrade;
-      result[item.id] = grade >= 0 ? grade.clamp(0, 100) : 100.0;
+      result[GradeHelper.projectionKey(item)] = grade >= 0 ? grade.clamp(0, 100) : 100.0;
     }
     return result;
   }
@@ -122,7 +122,7 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
     return orderedCategories.map((c) => c.id).toList();
   }
 
-  void _onSliderChanged(int assignmentId, double rawScore, double pointsPossible) {
+  void _onSliderChanged(HomeworkSeriesItemModel item, double rawScore, double pointsPossible) {
     if (!_useLogged) {
       _useLogged = true;
       unawaited(
@@ -138,7 +138,7 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
       );
     }
     setState(() {
-      _projections[assignmentId] = pointsPossible > 0 ? rawScore / pointsPossible * 100 : 0;
+      _projections[GradeHelper.projectionKey(item)] = pointsPossible > 0 ? rawScore / pointsPossible * 100 : 0;
     });
   }
 
@@ -226,7 +226,7 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
 
   Widget _buildAssignmentRow(BuildContext context, HomeworkSeriesItemModel item) {
     final pp = item.pointsPossible ?? 0;
-    final projectedPct = _projections[item.id] ?? 100.0;
+    final projectedPct = _projections[GradeHelper.projectionKey(item)] ?? 100.0;
     final rawScore = (projectedPct / 100.0 * pp).clamp(0.0, pp);
 
     return Padding(
@@ -272,7 +272,7 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
                         min: 0,
                         max: pp,
                         divisions: pp.round().clamp(1, 1000),
-                        onChanged: (v) => _onSliderChanged(item.id, v, pp),
+                        onChanged: (v) => _onSliderChanged(item, v, pp),
                       ),
                     ),
                   ),
@@ -313,7 +313,8 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
     GradeCalculatorGpa gpa,
     double grade,
   ) {
-    final gradePoint = GradeHelper.gradePointFor(grade, gpa.gradeScale)!;
+    final band = GradeHelper.gradeBandFor(grade, gpa.gradeScale)!;
+    final gradePoint = band.gradePoint;
     final termGpa = gpa.termGpaWith(gradePoint)!;
     final cumulativeGpa = Responsive.isNarrowMobile(context)
         ? null
@@ -321,25 +322,33 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
 
     final l10n = AppLocalizations.of(context);
     final termText = GradeHelper.gradePointForDisplay(termGpa);
-    final termChange = _gpaChange(gpa.termGpa, termGpa);
+    final letter = band.label;
+    final termChange = GradeHelper.gpaChangeForDisplay(gpa.termGpa, termGpa);
     final String text;
     if (cumulativeGpa == null) {
-      text = l10n.gradeProjectionGpaStatus(termChange == null ? 'none' : 'changed', termText, termChange ?? '');
+      final changes = termChange == null ? 'none' : 'changed';
+      text = letter.isEmpty
+          ? l10n.gradeProjectionGpaStatus(changes, termText, termChange ?? '')
+          : l10n.gradeProjectionGpaLetterStatus(changes, letter, termText, termChange ?? '');
     } else {
-      final allChange = _gpaChange(gpa.cumulativeGpa, cumulativeGpa);
+      final allChange = GradeHelper.gpaChangeForDisplay(gpa.cumulativeGpa, cumulativeGpa);
       final changes = switch ((termChange != null, allChange != null)) {
         (true, true) => 'both',
         (true, false) => 'term',
         (false, true) => 'all',
         (false, false) => 'none',
       };
-      text = l10n.gradeProjectionGpaWithAllStatus(
-        changes,
-        termText,
-        termChange ?? '',
-        GradeHelper.gradePointForDisplay(cumulativeGpa),
-        allChange ?? '',
-      );
+      final allText = GradeHelper.gradePointForDisplay(cumulativeGpa);
+      text = letter.isEmpty
+          ? l10n.gradeProjectionGpaWithAllStatus(changes, termText, termChange ?? '', allText, allChange ?? '')
+          : l10n.gradeProjectionGpaLetterWithAllStatus(
+              changes,
+              letter,
+              termText,
+              termChange ?? '',
+              allText,
+              allChange ?? '',
+            );
     }
 
     final currentGpa = gpa.termGpa;
@@ -349,13 +358,5 @@ class _GradeProjectionTabState extends State<GradeProjectionTab> {
           GradeHelper.displayedGpa(termGpa),
         );
     return holdsOrImproves ? SuccessContainer(text: text) : WarningContainer(text: text);
-  }
-
-  String? _gpaChange(double? current, double projected) {
-    if (current == null) return null;
-    final change = GradeHelper.displayedGpa(projected) - GradeHelper.displayedGpa(current);
-    if (change == 0) return null;
-    final amount = GradeHelper.gradePointForDisplay(change.abs());
-    return change > 0 ? '+$amount' : '-$amount';
   }
 }

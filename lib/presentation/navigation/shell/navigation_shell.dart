@@ -40,6 +40,7 @@ import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/deep_link_helpers.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
+import 'package:heliumapp/utils/print_service.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:logging/logging.dart';
 import 'package:heliumapp/utils/url_helpers.dart';
@@ -235,6 +236,11 @@ class _NavigationShellState extends State<NavigationShell> {
 
   void _refreshInfo() => context.read<InfoBloc>().add(LoadInfoEvent());
 
+  void _print() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(PrintService().printCurrent());
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentPage = NavigationPage.values[widget.navigationShell.currentIndex];
@@ -310,6 +316,7 @@ class _NavigationShellState extends State<NavigationShell> {
                               inheritableProviders:
                                   _inheritableProvidersNotifier.providers,
                               helpUrl: currentPage.helpUrl,
+                              onPrint: _print,
                             ),
                           ),
                           Expanded(

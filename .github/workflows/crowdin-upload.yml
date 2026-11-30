@@ -1,0 +1,31 @@
+name: "Crowdin Upload"
+
+run-name: "Crowdin Upload"
+
+on:
+  push:
+    branches: [ develop ]
+    paths:
+      - 'lib/l10n/app_*.arb'
+      - 'android/app/src/main/res/values-*/agenda_widget_strings.xml'
+      - 'ios/HeliumWidget/Localizable.xcstrings'
+      - 'ios/Runner/InfoPlist.xcstrings'
+      - 'ios/fastlane/metadata/**'
+      - 'android/fastlane/metadata/android/**'
+      - 'bin/screenshot-captions.*.csv'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crowdin-upload
+
+jobs:
+  upload:
+    name: Upload
+    uses: inertlabs/.github/.github/workflows/crowdin-upload.yml@main
+    with:
+      crowdin_branch: '[HeliumEdu.frontend] develop'
+    secrets:
+      crowdin_api_key: ${{ secrets.CROWDIN_API_KEY }}

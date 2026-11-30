@@ -34,18 +34,16 @@ The `frontend` for Helium - Student Planner, including mobile and web deployment
 - Android or iOS Emulator
 - ChromeDriver (for Integration Tests)
 
-## Getting Started
-
 ## Development
 
-To build a development versions of the app for Android and iOS, execute:
+To build development versions of the app for Android and iOS, execute:
 
 ```sh
 make build-android
 make build-ios
 ```
 
-Tun run a development version of the app for `web`, executing:
+To run a development version of the app for `web`, execute:
 
 ```sh
 make run-devserver
@@ -70,6 +68,38 @@ If `platform` has been provisioned and is running locally, and you would like to
 backend instead of production, run with `--dart-define PROJECT_API_HOST=http://localhost:8000`, or use `PROJECT_API_HOST=http://localhost:8000 make run-devserver`.
 
 Note that to reach `localhost` from within an Android emulator, use `10.0.2.2` instead.
+
+## Building Against Your Own Platform
+
+Build variables are passed to Flutter by the [`Makefile`](Makefile) (`RELEASE_ARGS`). The `platform` the app talks
+to is set at build time, with `PROJECT_API_HOST`. To serve the web app against your own
+[`platform`](https://github.com/inertlabs/platform#self-hosting), pass its URL when building:
+
+```sh
+make build-web PROJECT_API_HOST=https://helium-api.example.edu
+```
+
+Or, for the Docker image, `--build-arg PROJECT_API_HOST=https://helium-api.example.edu`. Without it, the Docker
+image derives the API host from its own by replacing `app.` with `api.`, so a host without `app.` (like
+`helium.example.edu`) would call itself; `make build-web` without it targets `http://localhost:8000`.
+
+Google, Apple, and Microsoft sign-in go through Firebase. To offer them:
+
+- Create your own Firebase project and regenerate `lib/firebase_options.dart` with
+  `flutterfire configure --project=<your-project>` (`make firebase-config` targets Helium's)
+- Set the same project's service account on your `platform`
+- Update the Firebase config in `web/firebase-messaging-sw.js` (web push)
+- Set `FIREBASE_AUTH_DOMAIN` when building; otherwise the web app derives it by replacing `app.` with `auth.` in
+  its own host, and the mobile apps use Helium's
+
+The sign-in and sign-up screens only show the providers your `platform` lists in `/info/`, so without Firebase only
+email and password sign-in appears.
+
+The mobile apps use the same build variables, but publishing them also means your own app IDs (in place of
+`com.heliumedu.heliumapp`), Firebase config files (`ios/Runner/GoogleService-Info.plist`,
+`android/app/google-services.json`), app-link domains (`ios/Runner/Runner.entitlements`,
+`android/app/src/main/AndroidManifest.xml`) and their verification files (`web/.well-known/`), signing, and store
+accounts.
 
 ## Local Docker (Web)
 

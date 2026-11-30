@@ -229,11 +229,14 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
   }
 
   @override
-  void loadScreenData({required bool forceRefresh, bool keepPlace = false}) {
-    // A profile fetch flips the app-wide AuthBloc to loading, which spins this
-    // page, so in-place refreshes leave the profile to the long-absence reload.
+  void loadScreenData({
+    required bool forceRefresh,
+    bool keepPlace = false,
+    bool background = false,
+  }) {
+    // In-place refreshes leave the profile to the long-absence reload.
     if (keepPlace) return;
-    context.read<AuthBloc>().add(FetchProfileEvent());
+    context.read<AuthBloc>().add(FetchProfileEvent(background: background));
   }
 
   @override

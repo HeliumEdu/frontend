@@ -18,6 +18,8 @@ void main() {
   InfoModel givenInfo({int maxUploadSize = 10485760}) => InfoModel(
         maxUploadSize: maxUploadSize,
         importFileTypes: const ['json'],
+        oauthProviders: const ['google'],
+        reminderTypes: const [1, 3],
       );
 
   group('InfoRepositoryImpl', () {

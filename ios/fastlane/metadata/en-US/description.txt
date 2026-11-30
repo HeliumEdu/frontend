@@ -23,4 +23,4 @@ REMINDERS
 Reminders before assignments, classes, exams, or events — push notifications, or email if that's your style.
 
 BUILT FOR STUDENTS
-Middle school, high school, college, university, grad school, homeschool — Helium helps every kind of student stay organized and succeed academically. Connect the apps and tools you already use, or build your own with Helium's open API. Create your free online account today, and take control of your student life.
+Middle school, high school, college, university, grad school, homeschool — Helium helps every kind of student stay organized and succeed academically. Available in multiple languages, with formats for your region. Connect the apps and tools you already use, or build your own with Helium's open API. Create your free online account today, and take control of your student life.

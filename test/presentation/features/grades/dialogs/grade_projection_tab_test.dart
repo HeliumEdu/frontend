@@ -88,10 +88,10 @@ void main() {
 
       // THEN
       expect(
-        find.text('Projected GPA: 2.85'),
+        find.text('Projected: B- in this class, GPA 2.85'),
         findsOneWidget,
-        reason: 'the final starts at the class\'s current 80%, so the class stays a B- (2.7) and the term GPA '
-            'stays (2.7 + 3.0) / 2 = 2.85, with no change shown',
+        reason: 'the final starts at the class\'s current 80%, so the class stays a B- (2.7), shown with its letter, '
+            'and the term GPA stays (2.7 + 3.0) / 2 = 2.85, with no change shown',
       );
       expect(
         find.textContaining('Projected grade'),

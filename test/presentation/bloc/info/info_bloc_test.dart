@@ -35,6 +35,8 @@ void main() {
             (_) async => InfoModel(
               maxUploadSize: 10485760,
               importFileTypes: const ['json'],
+              oauthProviders: const ['google'],
+              reminderTypes: const [1, 3],
             ),
           );
           return infoBloc;
@@ -68,13 +70,22 @@ void main() {
         'refreshing loaded info keeps it on screen until the new result arrives',
         build: () {
           when(() => mockInfoRepository.getInfo()).thenAnswer(
-            (_) async =>
-                InfoModel(maxUploadSize: 2, importFileTypes: const ['json']),
+            (_) async => InfoModel(
+              maxUploadSize: 2,
+              importFileTypes: const ['json'],
+              oauthProviders: const ['google'],
+              reminderTypes: const [1, 3],
+            ),
           );
           return infoBloc;
         },
         seed: () => InfoLoaded(
-          info: InfoModel(maxUploadSize: 1, importFileTypes: const ['json']),
+          info: InfoModel(
+            maxUploadSize: 1,
+            importFileTypes: const ['json'],
+            oauthProviders: const ['google'],
+            reminderTypes: const [1, 3],
+          ),
         ),
         act: (bloc) => bloc.add(LoadInfoEvent()),
         expect: () => [
@@ -94,7 +105,12 @@ void main() {
           return infoBloc;
         },
         seed: () => InfoLoaded(
-          info: InfoModel(maxUploadSize: 1, importFileTypes: const ['json']),
+          info: InfoModel(
+            maxUploadSize: 1,
+            importFileTypes: const ['json'],
+            oauthProviders: const ['google'],
+            reminderTypes: const [1, 3],
+          ),
         ),
         act: (bloc) => bloc.add(LoadInfoEvent()),
         expect: () => <InfoState>[],
