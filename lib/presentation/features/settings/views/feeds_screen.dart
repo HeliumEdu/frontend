@@ -42,6 +42,7 @@ class _FeedsScreenState extends State<FeedsScreen> {
                 '${ApiUrl.baseUrl}/feed/private/$slug/homework.ics',
             courseSchedulesPrivateUrl:
                 '${ApiUrl.baseUrl}/feed/private/$slug/courseschedules.ics',
+            allPrivateUrl: '${ApiUrl.baseUrl}/feed/private/$slug/all.ics',
           )
         : null;
   }
@@ -80,6 +81,7 @@ class _FeedsScreenState extends State<FeedsScreen> {
               if (feedUrls != null) {
                 return Expanded(
                   child: _buildFeedsEnabledArea(
+                    feedUrls.allPrivateUrl,
                     feedUrls.homeworkPrivateUrl,
                     feedUrls.eventsPrivateUrl,
                     feedUrls.courseSchedulesPrivateUrl,
@@ -306,6 +308,7 @@ class _FeedsScreenState extends State<FeedsScreen> {
   }
 
   Widget _buildFeedsEnabledArea(
+    String allUrl,
     String homeworkUrl,
     String eventsUrl,
     String courseScheduleUrl,
@@ -320,6 +323,15 @@ class _FeedsScreenState extends State<FeedsScreen> {
           ),
 
           const SizedBox(height: 12),
+
+          _buildFeedCard(
+            context: context,
+            icon: Icons.calendar_month_outlined,
+            color: context.colorScheme.primary,
+            url: allUrl,
+            label: AppLocalizations.of(context).feedsEverythingLabel,
+            copiedMessage: AppLocalizations.of(context).feedsEverythingCopiedMessage,
+          ),
 
           _buildFeedCard(
             context: context,

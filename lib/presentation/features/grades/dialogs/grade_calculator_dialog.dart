@@ -83,7 +83,10 @@ class _GradeCalculatorDialogState extends State<GradeCalculatorDialog> {
     return eligible;
   }
 
-  List<HomeworkSeriesItemModel> get _eligibleTargetAssignments => widget.ungradedAssignments;
+  List<HomeworkSeriesItemModel> get _eligibleTargetAssignments {
+    final seenIds = <int>{};
+    return [for (final item in widget.ungradedAssignments) if (seenIds.add(item.id)) item];
+  }
 
   List<int> get _eligibleTargetIds => _hasExplicitWeights
       ? _eligibleTargetCategories.map((category) => category.id).toList()
@@ -235,8 +238,7 @@ class _GradeCalculatorDialogState extends State<GradeCalculatorDialog> {
   }
 
   bool _isWeightError(NeededGradeModel result) =>
-      result.state == NeededGradeState.targetCategoryHasNoWeight ||
-      result.state == NeededGradeState.invalidTotalWeight;
+      result.state == NeededGradeState.targetCategoryHasNoWeight;
 
   String _resultMessage(NeededGradeModel result) {
     if (result.gradeBand != null && !_isWeightError(result)) {
@@ -259,8 +261,6 @@ class _GradeCalculatorDialogState extends State<GradeCalculatorDialog> {
             'Grade calculator reached impossible no-weight state for category: $targetCategoryTitle',
             level: SentryLevel.error);
         return AppLocalizations.of(context).gradeCalculatorNoWeightMessage;
-      case NeededGradeState.invalidTotalWeight:
-        return AppLocalizations.of(context).gradeCalculatorInvalidWeightsMessage;
       case NeededGradeState.aboveTarget:
         return AppLocalizations.of(context).gradeCalculatorCategoryAboveTargetMessage;
       case NeededGradeState.unachievable:
@@ -277,47 +277,49 @@ class _GradeCalculatorDialogState extends State<GradeCalculatorDialog> {
     NeededGradeAssignmentModel assignment,
   ) {
     final desiredGrade = HeliumNumber.parse(_desiredGradeController.text) ?? 0;
-    final points = _pointsLabel(assignment);
+    final score = _scoreText(result.neededGrade, assignment);
 
     switch (result.state) {
       case NeededGradeState.aboveTarget:
         return AppLocalizations.of(context).gradeCalculatorAssignmentAboveTargetMessage;
       case NeededGradeState.unachievable:
-        return AppLocalizations.of(context).gradeCalculatorAssignmentUnachievableMessage(HeliumNumber.formatPercent(result.neededGrade, fractionDigits: 1), points);
+        return AppLocalizations.of(context).gradeCalculatorAssignmentUnachievableMessage(score);
       case NeededGradeState.achievable:
-        return AppLocalizations.of(context).gradeCalculatorAssignmentAchievableMessage(HeliumNumber.formatPercent(result.neededGrade, fractionDigits: 1), points, assignment.title, HeliumNumber.formatPercent(desiredGrade, fractionDigits: 1));
+        return AppLocalizations.of(context).gradeCalculatorAssignmentAchievableMessage(score, assignment.title, HeliumNumber.formatPercent(desiredGrade, fractionDigits: 1));
       case NeededGradeState.targetCategoryHasNoWeight:
-      case NeededGradeState.invalidTotalWeight:
       case NeededGradeState.gpaUnreachable:
         throw StateError('Assignment result reached state ${result.state}');
     }
   }
 
   String _gpaResultMessage(NeededGradeModel result, GradeScaleBandModel band) {
-    final gpa = GradeHelper.gradePointForDisplay(HeliumNumber.parse(_desiredGradeController.text) ?? 0);
+    final desiredGpa = GradeHelper.gradePointForDisplay(HeliumNumber.parse(_desiredGradeController.text) ?? 0);
     final from = GradeHelper.minGradeForDisplay(band.minGrade);
     final bandText = band.label.isEmpty
         ? AppLocalizations.of(context).gradeCalculatorBandWithPoint(from, GradeHelper.gradePointForDisplay(band.gradePoint))
         : AppLocalizations.of(context).gradeCalculatorBandWithLetter(band.label, from);
-    final assignment = result.assignment;
-    final score = HeliumNumber.formatPercent(result.neededGrade, fractionDigits: 1);
-    final scoreWithPoints = assignment == null ? score : AppLocalizations.of(context).gradeCalculatorScoreWithPoints(score, _pointsLabel(assignment));
-    final target = assignment?.title ?? _selectedCategoryTitle;
-    final direction = widget.gpa!.isHigherBetter ? 'atLeast' : 'atMost';
+    final score = _scoreText(result.neededGrade, result.assignment);
+    final target = result.assignment?.title ?? _selectedCategoryTitle;
+    final bandGpa = GradeHelper.gradePointForDisplay(widget.gpa!.termGpaWith(band.gradePoint)!);
 
     switch (result.state) {
       case NeededGradeState.achievable:
-        return AppLocalizations.of(context).gradeCalculatorGpaAchievableMessage(scoreWithPoints, target, bandText, direction, gpa);
+        return AppLocalizations.of(context).gradeCalculatorGpaAchievableMessage(score, target, bandText, bandGpa);
       case NeededGradeState.aboveTarget:
-        return AppLocalizations.of(context).gradeCalculatorGpaAboveTargetMessage(bandText, direction, gpa);
+        return AppLocalizations.of(context).gradeCalculatorGpaAboveTargetMessage(bandText);
       case NeededGradeState.unachievable:
-        return AppLocalizations.of(context).gradeCalculatorGpaUnachievableMessage(scoreWithPoints, bandText, direction, gpa);
+        return AppLocalizations.of(context).gradeCalculatorGpaUnachievableMessage(score, bandText, bandGpa);
       case NeededGradeState.gpaUnreachable:
-        return AppLocalizations.of(context).gradeCalculatorGpaUnreachableMessage(bandText, gpa);
+        return AppLocalizations.of(context).gradeCalculatorGpaUnreachableMessage(bandText, desiredGpa);
       case NeededGradeState.targetCategoryHasNoWeight:
-      case NeededGradeState.invalidTotalWeight:
         throw StateError('A GPA result reached weight error state ${result.state}');
     }
+  }
+
+  String _scoreText(double neededGrade, NeededGradeAssignmentModel? assignment) {
+    final score = HeliumNumber.formatPercent(neededGrade, fractionDigits: 1);
+    if (assignment == null || assignment.pointsPossible == 100) return score;
+    return AppLocalizations.of(context).gradeCalculatorScoreWithPoints(score, _pointsLabel(assignment));
   }
 
   String _pointsLabel(NeededGradeAssignmentModel assignment) =>

@@ -24,7 +24,7 @@ void main() {
         final result = GradeHelper.calculateProjectedGrade(
           categories: categories,
           ungradedAssignments: ungraded,
-          projections: projections,
+          projections: _projectionsById(ungraded, projections),
           pointsEarned: 0,
           pointsPossible: 0,
         );
@@ -49,7 +49,7 @@ void main() {
         final result = GradeHelper.calculateProjectedGrade(
           categories: categories,
           ungradedAssignments: ungraded,
-          projections: projections,
+          projections: _projectionsById(ungraded, projections),
           pointsEarned: 0,
           pointsPossible: 0,
         );
@@ -79,7 +79,7 @@ void main() {
         final result = GradeHelper.calculateProjectedGrade(
           categories: categories,
           ungradedAssignments: ungraded,
-          projections: projections,
+          projections: _projectionsById(ungraded, projections),
           pointsEarned: 0,
           pointsPossible: 0,
         );
@@ -111,7 +111,7 @@ void main() {
         final result = GradeHelper.calculateProjectedGrade(
           categories: categories,
           ungradedAssignments: ungraded,
-          projections: projections,
+          projections: _projectionsById(ungraded, projections),
           pointsEarned: 160,
           pointsPossible: 200,
         );
@@ -162,7 +162,7 @@ void main() {
         final result = GradeHelper.calculateProjectedGrade(
           categories: categories,
           ungradedAssignments: ungraded,
-          projections: projections,
+          projections: _projectionsById(ungraded, projections),
           pointsEarned: 270,
           pointsPossible: 300,
         );
@@ -190,13 +190,57 @@ void main() {
         final result = GradeHelper.calculateProjectedGrade(
           categories: categories,
           ungradedAssignments: ungraded,
-          projections: projections,
+          projections: _projectionsById(ungraded, projections),
           pointsEarned: 0,
           pointsPossible: 0,
         );
 
         // THEN only the weighted category contributes
         expect(result, closeTo(70.0, 0.01));
+      });
+    });
+
+    group('repeating assignment', () {
+      test('weighted course projects each occurrence of a series on its own', () {
+        // GIVEN a weighted category whose only ungraded work is two occurrences of one repeating assignment
+        final categories = [
+          _createCategory(id: 1, title: 'Quizzes', weight: 100, grade: -1),
+        ];
+        final first = _createAssignment(id: 7, categoryId: 1, pointsPossible: 10);
+        final second = _createOccurrence(first, start: DateTime(2025, 5, 14));
+
+        // WHEN one occurrence is projected at 100% and the other at 0%
+        final result = GradeHelper.calculateProjectedGrade(
+          categories: categories,
+          ungradedAssignments: [first, second],
+          projections: {GradeHelper.projectionKey(first): 100.0, GradeHelper.projectionKey(second): 0.0},
+          pointsEarned: 0,
+          pointsPossible: 0,
+        );
+
+        // THEN both scores count, averaging 50%
+        expect(result, closeTo(50.0, 0.01));
+      });
+
+      test('non-weighted course projects each occurrence of a series on its own', () {
+        // GIVEN a points-based class with 20 of 20 points earned and two ungraded occurrences of one series
+        final categories = [
+          _createCategory(id: 1, title: 'Quizzes', weight: 0, grade: -1),
+        ];
+        final first = _createAssignment(id: 7, categoryId: 1, pointsPossible: 10);
+        final second = _createOccurrence(first, start: DateTime(2025, 5, 14));
+
+        // WHEN one occurrence is projected at 100% and the other at 0%
+        final result = GradeHelper.calculateProjectedGrade(
+          categories: categories,
+          ungradedAssignments: [first, second],
+          projections: {GradeHelper.projectionKey(first): 100.0, GradeHelper.projectionKey(second): 0.0},
+          pointsEarned: 20,
+          pointsPossible: 20,
+        );
+
+        // THEN 30 of 40 points: 75%
+        expect(result, closeTo(75.0, 0.01));
       });
     });
 
@@ -216,7 +260,7 @@ void main() {
         final result = GradeHelper.calculateProjectedGrade(
           categories: categories,
           ungradedAssignments: ungraded,
-          projections: projections,
+          projections: _projectionsById(ungraded, projections),
           pointsEarned: 0,
           pointsPossible: 0,
         );
@@ -245,7 +289,7 @@ void main() {
         final result = GradeHelper.calculateProjectedGrade(
           categories: categories,
           ungradedAssignments: ungraded,
-          projections: projections,
+          projections: _projectionsById(ungraded, projections),
           pointsEarned: 160,
           pointsPossible: 200,
         );
@@ -272,7 +316,7 @@ void main() {
         final result = GradeHelper.calculateProjectedGrade(
           categories: categories,
           ungradedAssignments: ungraded,
-          projections: projections,
+          projections: _projectionsById(ungraded, projections),
           pointsEarned: 0,
           pointsPossible: 0,
         );
@@ -338,5 +382,27 @@ HomeworkSeriesItemModel _createAssignment({
     homeworkGrade: null,
     cumulativeGrade: null,
     impactScore: null,
+  );
+}
+
+Map<(int, DateTime), double> _projectionsById(
+  List<HomeworkSeriesItemModel> assignments,
+  Map<int, double> scoresById,
+) {
+  return {
+    for (final item in assignments)
+      if (scoresById.containsKey(item.id)) GradeHelper.projectionKey(item): scoresById[item.id]!,
+  };
+}
+
+HomeworkSeriesItemModel _createOccurrence(HomeworkSeriesItemModel series, {required DateTime start}) {
+  return HomeworkSeriesItemModel(
+    id: series.id,
+    title: series.title,
+    start: start,
+    categoryId: series.categoryId,
+    courseId: series.courseId,
+    pointsPossible: series.pointsPossible,
+    graded: false,
   );
 }

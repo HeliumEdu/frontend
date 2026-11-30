@@ -58,7 +58,11 @@ class CheckAuthEvent extends AuthEvent {}
 
 class RefreshTokenEvent extends AuthEvent {}
 
-class FetchProfileEvent extends AuthEvent {}
+class FetchProfileEvent extends AuthEvent {
+  final bool background;
+
+  FetchProfileEvent({this.background = false});
+}
 
 class UpdateProfileEvent extends AuthEvent {
   final UpdateSettingsRequestModel request;

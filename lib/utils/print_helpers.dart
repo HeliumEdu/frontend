@@ -11,7 +11,6 @@ import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
-import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/print_service.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -120,6 +119,32 @@ void _logPreviewOpened(String source) {
         'source': source,
         'method': 'in_app',
       },
+    ),
+  );
+}
+
+Future<void> _addImageFittedToPage(
+  pw.Document document,
+  ui.Image image,
+  PdfPageFormat pdfPageFormat,
+) async {
+  final widthScale = pdfPageFormat.availableWidth / image.width;
+  final heightScale = pdfPageFormat.availableHeight / image.height;
+  final scale = widthScale < heightScale ? widthScale : heightScale;
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  if (data == null) throw Exception('Failed to encode page 0.');
+  document.addPage(
+    pw.Page(
+      pageFormat: pdfPageFormat,
+      build: (ctx) => pw.Align(
+        alignment: pw.Alignment.topCenter,
+        child: pw.Image(
+          pw.MemoryImage(data.buffer.asUint8List()),
+          width: image.width * scale,
+          height: image.height * scale,
+          fit: pw.BoxFit.fill,
+        ),
+      ),
     ),
   );
 }
@@ -276,6 +301,7 @@ Future<void> showPdfPreview(
   required String source,
   String title = '',
   required String filename,
+  bool fitsOnePage = false,
 }) async {
   _logPreviewOpened(source);
 
@@ -286,6 +312,7 @@ Future<void> showPdfPreview(
       captureImage: captureImage,
       title: title,
       pdfFilename: filename,
+      fitsOnePage: fitsOnePage,
     ),
   );
 }
@@ -294,11 +321,13 @@ class _PdfPreviewDialog extends StatefulWidget {
   final Future<_CaptureResult> Function() captureImage;
   final String title;
   final String pdfFilename;
+  final bool fitsOnePage;
 
   const _PdfPreviewDialog({
     required this.captureImage,
     required this.title,
     required this.pdfFilename,
+    required this.fitsOnePage,
   });
 
   @override
@@ -323,12 +352,16 @@ class _PdfPreviewDialogState extends State<_PdfPreviewDialog> {
     );
 
     final document = pw.Document();
-    await _sliceImageToPdf(
-      document,
-      _capture!.image,
-      pdfPageFormat,
-      _capture!.imageBoundaries,
-    );
+    if (widget.fitsOnePage) {
+      await _addImageFittedToPage(document, _capture!.image, pdfPageFormat);
+    } else {
+      await _sliceImageToPdf(
+        document,
+        _capture!.image,
+        pdfPageFormat,
+        _capture!.imageBoundaries,
+      );
+    }
     return document.save();
   }
 
@@ -573,9 +606,11 @@ class PrintableArea extends StatefulWidget {
 
   // ── Timing configuration ───────────────────────────────────────────────────
 
-  /// How long to wait after switching to light mode before capturing.
-  /// [AnimatedTheme] has a 200 ms crossfade; this must exceed that.
-  static const Duration themeCrossfadeSettle = Duration(milliseconds: 250);
+  /// How long to wait after switching to light mode before capturing: the
+  /// [MaterialApp] theme crossfade, then the [Material] surfaces' own color
+  /// change, which restarts on each crossfade frame.
+  static final Duration themeCrossfadeSettle =
+      kThemeAnimationDuration + kThemeChangeDuration;
 
   /// Extra settle delay on web after triggering layout changes, to allow
   /// CanvasKit to finish rasterizing before the GPU readback.
@@ -590,6 +625,8 @@ class PrintableArea extends StatefulWidget {
   /// [MainAxisSize]/[FlexFit]-switching layout, so this flag is a no-op.
   final bool flexColumn;
 
+  final bool fitsOnePage;
+
   /// Screen name included in the generated PDF filename:
   /// `Helium_<title>_<yyyy-MM-dd>.pdf`. Leave empty for a generic filename.
   final String title;
@@ -602,6 +639,7 @@ class PrintableArea extends StatefulWidget {
     required this.body,
     required this.source,
     this.flexColumn = false,
+    this.fitsOnePage = false,
     this.title = '',
   });
 
@@ -628,15 +666,13 @@ class _PrintableAreaState extends State<PrintableArea> {
   @override
   void initState() {
     super.initState();
-    if (PlatformBehavior.supportsPrintShortcut) {
-      _registeredHandler = _printArea;
-      PrintService().register(_registeredHandler);
-    }
+    _registeredHandler = _printArea;
+    PrintService().register(_registeredHandler);
   }
 
   @override
   void dispose() {
-    if (PlatformBehavior.supportsPrintShortcut) PrintService().unregister(_registeredHandler);
+    PrintService().unregister(_registeredHandler);
     super.dispose();
   }
 
@@ -677,6 +713,7 @@ class _PrintableAreaState extends State<PrintableArea> {
         source: widget.source,
         title: title,
         filename: 'Helium_${title.toLowerCase()}_$date.pdf',
+        fitsOnePage: widget.fitsOnePage,
       );
     } finally {
       PrintableArea.capturing.value = false;

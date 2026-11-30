@@ -117,7 +117,11 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
   }
 
   @override
-  void loadScreenData({required bool forceRefresh, bool keepPlace = false}) {
+  void loadScreenData({
+    required bool forceRefresh,
+    bool keepPlace = false,
+    bool background = false,
+  }) {
     if (forceRefresh &&
         !keepPlace &&
         !(settingsLoaded && userSettings.rememberFilterState)) {
@@ -130,7 +134,7 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
         origin: EventOrigin.screen,
         forceRefresh: forceRefresh,
         passive: forceRefresh,
-        background: keepPlace,
+        background: background,
       ),
     );
   }

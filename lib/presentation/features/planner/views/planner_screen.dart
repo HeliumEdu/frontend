@@ -183,6 +183,10 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
   bool get enablePrintFlexColumn => true;
 
   @override
+  bool get printFitsOnePage =>
+      Responsive.isMobile(context) && _currentView == PlannerView.month;
+
+  @override
   Widget buildHeaderArea(BuildContext context) => _buildCalendarHeader();
 
 
@@ -327,13 +331,17 @@ class _CalendarScreenState extends BasePageScreenState<_CalendarProvidedScreen> 
   }
 
   @override
-  void loadScreenData({required bool forceRefresh, bool keepPlace = false}) {
+  void loadScreenData({
+    required bool forceRefresh,
+    bool keepPlace = false,
+    bool background = false,
+  }) {
     if (forceRefresh && !keepPlace) _goToToday();
     context.read<PlannerBloc>().add(
       FetchPlannerScreenDataEvent(
         origin: EventOrigin.screen,
         forceRefresh: forceRefresh,
-        background: keepPlace,
+        background: background,
       ),
     );
   }

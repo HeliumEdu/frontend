@@ -450,7 +450,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     FetchProfileEvent event,
     Emitter<AuthState> emit,
   ) async {
-    emit(AuthLoading());
+    if (!event.background) emit(AuthLoading());
 
     try {
       final user = await authRepository.getUser();
@@ -460,6 +460,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         value: user.settings.privateSlug != null ? 'true' : 'false',
       ));
     } on HeliumException catch (e) {
+      if (event.background) return;
       emit(AuthError(
         message: e.displayMessage,
         code: e.code,
@@ -467,6 +468,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         parsedError: e.parsedError,
       ));
     } catch (e) {
+      if (event.background) return;
       emit(AuthError(message: HeliumException.unexpectedErrorMessage));
     }
   }

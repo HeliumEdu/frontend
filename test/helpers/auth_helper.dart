@@ -100,11 +100,13 @@ Map<String, dynamic> givenPrivateFeedJson({
   String homeworkPrivateUrl = 'https://api.heliumedu.com/feeds/homework/abc123',
   String courseSchedulesPrivateUrl =
       'https://api.heliumedu.com/feeds/schedules/abc123',
+  String allPrivateUrl = 'https://api.heliumedu.com/feeds/all/abc123',
 }) {
   return {
     'events_private_url': eventsPrivateUrl,
     'homework_private_url': homeworkPrivateUrl,
     'courseschedules_private_url': courseSchedulesPrivateUrl,
+    'all_private_url': allPrivateUrl,
   };
 }
 
@@ -182,4 +184,5 @@ void verifyPrivateFeedMatchesJson(
     privateFeed.courseSchedulesPrivateUrl,
     equals(json['courseschedules_private_url']),
   );
+  expect(privateFeed.allPrivateUrl, equals(json['all_private_url']));
 }

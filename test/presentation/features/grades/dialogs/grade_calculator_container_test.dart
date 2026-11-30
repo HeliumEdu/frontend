@@ -63,12 +63,12 @@ void main() {
   }
 
   group('GradeCalculatorContainer', () {
-    testWidgets('shows the class grade point beside its grade', (tester) async {
+    testWidgets('shows the class letter grade and grade point beside its grade', (tester) async {
       // GIVEN
       await pumpContainer(tester, givenCourse());
 
       // THEN
-      expect(find.text('2.70 GP'), findsOneWidget);
+      expect(find.text('B- • 2.70 GP'), findsOneWidget);
     });
 
     testWidgets('switches to Term GPA', (tester) async {
@@ -82,7 +82,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // THEN
-      expect(find.textContaining('Projected GPA:'), findsOneWidget);
+      expect(find.textContaining('in this class, GPA'), findsOneWidget);
     });
 
     testWidgets('disables Term GPA and says why when the class has no credits', (tester) async {

@@ -26,6 +26,7 @@ import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart'
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text.dart';
 import 'package:heliumapp/presentation/ui/feedback/info_container.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
@@ -65,6 +66,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
   String? _importedFileName;
   bool _isImporting = false;
   bool _isExporting = false;
+  _ExportFormat _exportFormat = _ExportFormat.heliumFile;
   bool _isImportingExample = false;
 
   // Populated only while a file is selected — the target picker's options.
@@ -192,14 +194,24 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     );
   }
 
-  Widget _buildTargetPicker(BuildContext context) {
+  InputDecoration _pickerDecoration(BuildContext context) {
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(8),
       borderSide: BorderSide(
         color: context.colorScheme.outline.withValues(alpha: 0.2),
       ),
     );
+    return InputDecoration(
+      contentPadding: const EdgeInsets.only(left: 12),
+      filled: true,
+      fillColor: context.colorScheme.surface,
+      enabledBorder: border,
+      focusedBorder: border,
+      disabledBorder: border,
+    );
+  }
 
+  Widget _buildTargetPicker(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 16),
       child: Column(
@@ -217,14 +229,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
               AppLocalizations.of(context).importExportDestinationHint,
               style: AppStyles.formText(context),
             ),
-            decoration: InputDecoration(
-              contentPadding: const EdgeInsets.only(left: 12),
-              filled: true,
-              fillColor: context.colorScheme.surface,
-              enabledBorder: border,
-              focusedBorder: border,
-              disabledBorder: border,
-            ),
+            decoration: _pickerDecoration(context),
             icon: _isLoadingTargets
                 ? const SizedBox.square(
                     dimension: 24,
@@ -379,6 +384,22 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
           style: AppStyles.standardBodyTextLight(context),
         ),
         const SizedBox(height: 16),
+        Text(AppLocalizations.of(context).importExportExportAsLabel, style: AppStyles.formLabel(context)),
+        const SizedBox(height: 9),
+        DropdownButtonFormField<_ExportFormat>(
+          initialValue: _exportFormat,
+          isExpanded: true,
+          decoration: _pickerDecoration(context),
+          icon: Icon(Icons.keyboard_arrow_down, color: context.colorScheme.primary),
+          dropdownColor: context.colorScheme.surface,
+          style: AppStyles.formText(context),
+          items: _buildExportItems(context),
+          onChanged: (format) {
+            if (format == null) return;
+            setState(() => _exportFormat = format);
+          },
+        ),
+        const SizedBox(height: 16),
         HeliumElevatedButton(
           onPressed: _exportData,
           buttonText: AppLocalizations.of(context).importExportExportButton,
@@ -387,6 +408,34 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
           enabled: !_isExporting,
         ),
       ],
+    );
+  }
+
+  List<DropdownMenuItem<_ExportFormat>> _buildExportItems(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return [
+      DropdownMenuItem(
+        value: _ExportFormat.heliumFile,
+        child: HeliumText(l10n.importExportHeliumFileOption, style: AppStyles.formText(context)),
+      ),
+      DropdownMenuItem(
+        enabled: false,
+        child: HeliumText(l10n.importExportCalendarHeader, style: AppStyles.formLabel(context)),
+      ),
+      _calendarExportItem(context, _ExportFormat.everything, l10n.importExportCalendarEverythingOption),
+      _calendarExportItem(context, _ExportFormat.assignments, l10n.importExportCalendarAssignmentsOption),
+      _calendarExportItem(context, _ExportFormat.classSchedules, l10n.importExportCalendarClassSchedulesOption),
+      _calendarExportItem(context, _ExportFormat.events, l10n.importExportCalendarEventsOption),
+    ];
+  }
+
+  DropdownMenuItem<_ExportFormat> _calendarExportItem(BuildContext context, _ExportFormat format, String label) {
+    return DropdownMenuItem(
+      value: format,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 12),
+        child: HeliumText(label, style: AppStyles.formText(context)),
+      ),
     );
   }
 
@@ -687,9 +736,12 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     });
     widget.onActionStarted?.call();
 
+    final format = _exportFormat;
+    final calendar = format.calendar;
     try {
       final response = await _dioClient.dio.get<Uint8List>(
-        ApiUrl.importExportExportUrl,
+        calendar == null ? ApiUrl.importExportExportUrl : ApiUrl.importExportExportIcsUrl,
+        queryParameters: calendar == null ? null : {'calendar': calendar},
         options: _dioClient.cacheService.noCacheOptions().copyWith(
           responseType: ResponseType.bytes,
         ),
@@ -703,13 +755,14 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
             name: AnalyticsEvent.exportTrigger,
             parameters: {
               'category': AnalyticsCategory.featureInteraction.value,
+              'format': format.name,
             },
           ),
         );
         final contentDisposition = response.headers.value(
           'content-disposition',
         );
-        String filename = 'Helium_backup.json';
+        String filename = calendar == null ? 'Helium_backup.json' : 'Helium.ics';
         if (contentDisposition != null) {
           final match = RegExp(r'filename=(.+)').firstMatch(contentDisposition);
           if (match != null) {
@@ -817,6 +870,18 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       }
     }
   }
+}
+
+enum _ExportFormat {
+  heliumFile(null),
+  everything('all'),
+  assignments('homework'),
+  classSchedules('courseschedules'),
+  events('events');
+
+  const _ExportFormat(this.calendar);
+
+  final String? calendar;
 }
 
 /// Where an import lands. An `.ics` goes to a class or Events (`header` is a non-selectable
