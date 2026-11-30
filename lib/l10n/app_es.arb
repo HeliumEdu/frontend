@@ -645,6 +645,11 @@
   "feedsEnableButton": "Activar",
   "feedsEventsCopiedMessage": "Se copió el enlace del calendario de eventos.",
   "feedsEventsLabel": "Eventos",
+  "feedsEverythingCopiedMessage": "Se copió el enlace del calendario completo.",
+  "feedsEverythingLabel": "Todo",
+  "@feedsEverythingLabel": {
+    "description": "Name of the feed holding all of the user's assignments, class schedules and events in one calendar."
+  },
   "feedsInfo": "Los enlaces de calendario te permiten llevar los calendarios de Helium a otros lugares.",
   "@feedsInfo": {
     "description": "Explains the Feeds settings screen. Feeds is a feature name."
@@ -741,18 +746,13 @@
   },
   "googleAccountUseDifferentButton": "¿No eres tú? Usa otra cuenta",
   "gradeCalculatorAssignmentAboveTargetMessage": "Ya estás por encima de tu objetivo según tus puntos actuales.",
-  "gradeCalculatorAssignmentAchievableMessage": "Necesitas obtener {score} ({points}) en \"{assignment}\" para alcanzar {target} en esta clase.",
+  "gradeCalculatorAssignmentAchievableMessage": "Necesitas obtener {score} en \"{assignment}\" para alcanzar {target} en esta clase.",
   "@gradeCalculatorAssignmentAchievableMessage": {
     "placeholders": {
       "score": {
         "type": "String",
-        "example": "85%",
-        "description": "The grade needed."
-      },
-      "points": {
-        "type": "String",
-        "example": "17 / 20 points",
-        "description": "The points that grade means."
+        "example": "85% (17 / 20 points)",
+        "description": "The needed score, with its points when the assignment isn't out of 100."
       },
       "assignment": {
         "type": "String",
@@ -783,18 +783,13 @@
       }
     }
   },
-  "gradeCalculatorAssignmentUnachievableMessage": "Necesitarías obtener {score} ({points}) para alcanzar tu objetivo.",
+  "gradeCalculatorAssignmentUnachievableMessage": "Necesitarías obtener {score} para alcanzar tu objetivo.",
   "@gradeCalculatorAssignmentUnachievableMessage": {
     "placeholders": {
       "score": {
         "type": "String",
-        "example": "85%",
-        "description": "The grade needed."
-      },
-      "points": {
-        "type": "String",
-        "example": "17 / 20 points",
-        "description": "The points that grade means."
+        "example": "85% (17 / 20 points)",
+        "description": "The needed score, with its points when the assignment isn't out of 100."
       }
     }
   },
@@ -871,7 +866,7 @@
   "gradeCalculatorComeBackLaterTitle": "Vuelve más tarde",
   "gradeCalculatorDesiredGpaLabel": "Promedio deseado del periodo",
   "gradeCalculatorDesiredGradeLabel": "Calificación deseada en la clase (%)",
-  "gradeCalculatorGpaAboveTargetMessage": "Ya estás por encima de tu objetivo: esta clase se mantiene en {band} o más, para un promedio del periodo de {direction, select, atLeast{al menos} other{como máximo}} {gpa}.",
+  "gradeCalculatorGpaAboveTargetMessage": "Ya estás por encima de tu objetivo: mantén esta clase en {band} o mejor.",
   "@gradeCalculatorGpaAboveTargetMessage": {
     "description": "Grade Calculator result when the class is already above the band the target GPA needs.",
     "placeholders": {
@@ -879,27 +874,17 @@
         "type": "String",
         "example": "B+ (87%+)",
         "description": "The grade band to reach: its letter and lowest percent."
-      },
-      "direction": {
-        "type": "String",
-        "example": "atLeast",
-        "description": "atLeast when a higher GPA is better, otherwise atMost."
-      },
-      "gpa": {
-        "type": "String",
-        "example": "3.5",
-        "description": "The term GPA."
       }
     }
   },
-  "gradeCalculatorGpaAchievableMessage": "Necesitas obtener {score} en \"{item}\" para alcanzar {band} en esta clase, para un promedio del periodo de {direction, select, atLeast{al menos} other{como máximo}} {gpa}.",
+  "gradeCalculatorGpaAchievableMessage": "Necesitas obtener {score} en \"{item}\" para alcanzar {band} en esta clase, para un promedio del periodo de {gpa}.",
   "@gradeCalculatorGpaAchievableMessage": {
     "description": "Grade Calculator result when a score on the assignment or category reaches the target GPA.",
     "placeholders": {
       "score": {
         "type": "String",
         "example": "85% (17 / 20 points)",
-        "description": "The needed score, with its points when the item has them."
+        "description": "The needed score, with its points when the assignment isn't out of 100."
       },
       "item": {
         "type": "String",
@@ -911,42 +896,32 @@
         "example": "B+ (87%+)",
         "description": "The grade band to reach: its letter and lowest percent."
       },
-      "direction": {
-        "type": "String",
-        "example": "atLeast",
-        "description": "atLeast when a higher GPA is better, otherwise atMost."
-      },
       "gpa": {
         "type": "String",
-        "example": "3.5",
-        "description": "The term GPA."
+        "example": "3.33",
+        "description": "The term GPA that band gives this class."
       }
     }
   },
   "gradeCalculatorGpaNeedsCreditsHint": "Agrega créditos a esta clase para usar el promedio.",
-  "gradeCalculatorGpaUnachievableMessage": "Necesitarías obtener {score} para alcanzar {band} en esta clase, para un promedio del periodo de {direction, select, atLeast{al menos} other{como máximo}} {gpa}.",
+  "gradeCalculatorGpaUnachievableMessage": "Necesitarías obtener {score} para alcanzar {band} en esta clase, para un promedio del periodo de {gpa}.",
   "@gradeCalculatorGpaUnachievableMessage": {
     "description": "Grade Calculator result when the score needed for the target GPA isn't possible.",
     "placeholders": {
       "score": {
         "type": "String",
         "example": "85% (17 / 20 points)",
-        "description": "The needed score, with its points when the item has them."
+        "description": "The needed score, with its points when the assignment isn't out of 100."
       },
       "band": {
         "type": "String",
         "example": "B+ (87%+)",
         "description": "The grade band to reach: its letter and lowest percent."
       },
-      "direction": {
-        "type": "String",
-        "example": "atLeast",
-        "description": "atLeast when a higher GPA is better, otherwise atMost."
-      },
       "gpa": {
         "type": "String",
-        "example": "3.5",
-        "description": "The term GPA."
+        "example": "3.33",
+        "description": "The term GPA that band gives this class."
       }
     }
   },
@@ -981,7 +956,6 @@
     }
   },
   "gradeCalculatorInvalidGradeError": "Escribe una calificación válida entre 0 y 100",
-  "gradeCalculatorInvalidWeightsMessage": "Los pesos de las categorías no suman 100%, así que no podemos ayudarte a hacer predicciones precisas.",
   "gradeCalculatorNeedsLastUngradedMessage": "Vuelve a consultar cuando a una categoría solo le quede una tarea sin calificar.",
   "gradeCalculatorNeedsUngradedMessage": "Vuelve a consultar cuando esta clase tenga una tarea sin calificar.",
   "gradeCalculatorNoWeightMessage": "La categoría seleccionada no tiene peso, así que no podemos ayudarte a hacer predicciones precisas.",
@@ -1054,6 +1028,68 @@
   },
   "gradeProjectionAllCaughtUpMessage": "Vuelve a consultar cuando tengas trabajos sin calificar para usar esta función.",
   "gradeProjectionAllCaughtUpTitle": "Todo al día",
+  "gradeProjectionGpaLetterStatus": "{changes, select, changed{Proyección: {letter} en esta clase, promedio {gpa} ({change})} other{Proyección: {letter} en esta clase, promedio {gpa}}}",
+  "@gradeProjectionGpaLetterStatus": {
+    "description": "The class's projected letter grade and the projected term GPA, with how much it changes when it changes.",
+    "placeholders": {
+      "changes": {
+        "type": "String",
+        "example": "changed",
+        "description": "changed when the GPA changes, otherwise none."
+      },
+      "letter": {
+        "type": "String",
+        "example": "B+",
+        "description": "The projected letter grade in this class, from its grade scale."
+      },
+      "gpa": {
+        "type": "String",
+        "example": "3.6",
+        "description": "The projected term GPA."
+      },
+      "change": {
+        "type": "String",
+        "example": "+0.1",
+        "description": "The signed change in the term GPA."
+      }
+    }
+  },
+  "gradeProjectionGpaLetterWithAllStatus": "{changes, select, both{Proyección: {letter} en esta clase, promedio {gpa} ({change}) • Total {allGpa} ({allChange})} term{Proyección: {letter} en esta clase, promedio {gpa} ({change}) • Total {allGpa}} all{Proyección: {letter} en esta clase, promedio {gpa} • Total {allGpa} ({allChange})} other{Proyección: {letter} en esta clase, promedio {gpa} • Total {allGpa}}}",
+  "@gradeProjectionGpaLetterWithAllStatus": {
+    "description": "The class's projected letter grade and the projected term GPA and the GPA across all terms (All), each with how much it changes when it changes.",
+    "placeholders": {
+      "changes": {
+        "type": "String",
+        "example": "both",
+        "description": "Which GPAs change: both, term, all, or none."
+      },
+      "letter": {
+        "type": "String",
+        "example": "B+",
+        "description": "The projected letter grade in this class, from its grade scale."
+      },
+      "gpa": {
+        "type": "String",
+        "example": "3.6",
+        "description": "The projected term GPA."
+      },
+      "change": {
+        "type": "String",
+        "example": "+0.1",
+        "description": "The signed change in the term GPA."
+      },
+      "allGpa": {
+        "type": "String",
+        "example": "3.5",
+        "description": "The projected GPA across all terms."
+      },
+      "allChange": {
+        "type": "String",
+        "example": "+0.1",
+        "description": "The signed change in the GPA across all terms."
+      }
+    }
+  },
   "gradeProjectionGpaStatus": "{changes, select, changed{Promedio proyectado: {gpa} ({change})} other{Promedio proyectado: {gpa}}}",
   "@gradeProjectionGpaStatus": {
     "description": "The projected term GPA, with how much it changes when it changes.",
@@ -1453,6 +1489,17 @@
   "@groupAddButton": {
     "description": "Button in a group dropdown that creates a new group (a term grouping classes, or a group of resources)."
   },
+  "importExportCalendarAssignmentsOption": "Tareas",
+  "importExportCalendarClassSchedulesOption": "Horarios de clases",
+  "importExportCalendarEventsOption": "Eventos",
+  "importExportCalendarEverythingOption": "Todo",
+  "@importExportCalendarEverythingOption": {
+    "description": "Export option: one calendar file with all assignments, class schedules and events."
+  },
+  "importExportCalendarHeader": "Calendario (.ics)",
+  "@importExportCalendarHeader": {
+    "description": "Heading in the export picker above the calendar file options (.ics is the file type)."
+  },
   "importExportChooseButton": "Elegir",
   "importExportCreateClassOption": "Crear una nueva clase",
   "importExportCreateGroupsOption": "Crear nuevos grupos",
@@ -1472,12 +1519,14 @@
   "importExportExampleFailedMessage": "No se pudo importar el horario de ejemplo.",
   "importExportExampleImportedMessage": "Horario de ejemplo reimportado.",
   "importExportExampleTitle": "Horario de ejemplo",
+  "importExportExportAsLabel": "Exportar como",
   "importExportExportButton": "Exportar",
-  "importExportExportDescription": "Exporta tus datos a un archivo de Helium (sin archivos adjuntos)",
+  "importExportExportDescription": "Exporta tus datos a un archivo de Helium (sin archivos adjuntos) o a un archivo de calendario",
   "importExportExportFailedMessage": "No se pudo exportar.",
   "importExportExportTitle": "Exportar",
   "importExportFailedMessage": "No se pudo importar.",
   "importExportFileFailedMessage": "No se pudo importar el archivo.",
+  "importExportHeliumFileOption": "Archivo de Helium (copia de seguridad)",
   "importExportImportAsEventsOption": "Importar como eventos",
   "importExportImportButton": "Importar",
   "importExportImportCompleteMessage": "Importación completada.",

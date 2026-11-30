@@ -1,7 +1,8 @@
 typedef PrintHandler = Future<void> Function();
 
 /// Singleton that allows screens to register a print handler invoked when
-/// the user triggers the platform print shortcut (Cmd+P / Ctrl+P).
+/// the user prints: the page header's print entry or the Cmd+P / Ctrl+P
+/// shortcut.
 ///
 /// Handlers are managed as stacks so dialogs/overlays can push their own
 /// handler on top and pop it on dispose, automatically restoring the

@@ -150,11 +150,13 @@ class MockModels {
     String homeworkPrivateUrl = 'https://example.com/feeds/homework/abc123',
     String courseSchedulesPrivateUrl =
         'https://example.com/feeds/schedules/abc123',
+    String allPrivateUrl = 'https://example.com/feeds/all/abc123',
   }) {
     return PrivateFeedModel(
       eventsPrivateUrl: eventsPrivateUrl,
       homeworkPrivateUrl: homeworkPrivateUrl,
       courseSchedulesPrivateUrl: courseSchedulesPrivateUrl,
+      allPrivateUrl: allPrivateUrl,
     );
   }
 

@@ -118,7 +118,7 @@ class _GradeCalculatorContainerState extends State<GradeCalculatorContainer>
   Widget build(BuildContext context) {
     final dialogHeight = Responsive.isMobile(context)
         ? MediaQuery.of(context).size.height * 0.8
-        : 540.0;
+        : 640.0;
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -252,6 +252,7 @@ class _GradeCalculatorContainerState extends State<GradeCalculatorContainer>
             GradePointLabel(
               gradePoint: course.gradePoint,
               credits: course.credits,
+              letterGrade: GradeHelper.gradeBandFor(course.overallGrade, course.gradeScale)?.label,
             ),
           ],
         ),

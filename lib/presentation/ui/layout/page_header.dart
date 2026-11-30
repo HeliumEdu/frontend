@@ -33,6 +33,8 @@ class PageHeader extends StatelessWidget {
   final List<Widget> additionalRightButtons;
   final String? helpUrl;
 
+  final VoidCallback? onPrint;
+
   /// Evens the vertical padding and sets the header off from the form beneath
   /// it with a divider, for headers shown atop a dialog.
   final bool isDialog;
@@ -50,6 +52,7 @@ class PageHeader extends StatelessWidget {
     this.additionalLeftButtons = const [],
     this.additionalRightButtons = const [],
     this.helpUrl,
+    this.onPrint,
     this.isDialog = false,
   });
 
@@ -61,6 +64,27 @@ class PageHeader extends StatelessWidget {
         (PlatformBehavior.showsAppStoreLinks &&
             MediaQuery.of(context).size.height <
                 AppConstants.minHeightForTrailingNav);
+  }
+
+  Widget _buildTitle(BuildContext context, double buttonGap) {
+    final titleRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, color: context.colorScheme.primary),
+          SizedBox(width: buttonGap),
+        ],
+        Flexible(child: HeliumText(title, style: AppStyles.pageTitle(context))),
+      ],
+    );
+    if (screenType != ScreenType.page || onPrint == null || PlatformBehavior.supportsPrintShortcut) {
+      return titleRow;
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: onPrint,
+      child: titleRow,
+    );
   }
 
   Widget _buildContent(BuildContext context) {
@@ -104,18 +128,7 @@ class PageHeader extends StatelessWidget {
         else
           const Icon(Icons.space_bar, color: Colors.transparent),
 
-        Flexible(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, color: context.colorScheme.primary),
-                SizedBox(width: buttonGap),
-              ],
-              Flexible(child: HeliumText(title, style: AppStyles.pageTitle(context))),
-            ],
-          ),
-        ),
+        Flexible(child: _buildTitle(context, buttonGap)),
 
         Row(
           children: [

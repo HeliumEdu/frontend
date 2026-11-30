@@ -103,7 +103,7 @@ void main() {
       weighted: true,
       assignment: state == NeededGradeState.gpaUnreachable
           ? null
-          : NeededGradeAssignmentModel(id: 9, title: 'Final', pointsPossible: 100, neededPoints: 88),
+          : NeededGradeAssignmentModel(id: 9, title: 'Final', pointsPossible: 40, neededPoints: 35.2),
       gradeBand: band,
     );
 
@@ -125,7 +125,7 @@ void main() {
       expect(find.text('Desired term GPA'), findsOneWidget);
       verify(() => gradeRepository.getNeededGrade(courseId: 1, targetId: 2, desiredGpa: 2.95)).called(1);
       expect(
-        find.textContaining('on "Final" to reach B+ (87%+) in this class, for a term GPA of at least 2.95.'),
+        find.textContaining('(35.2 / 40 points) on "Final" to reach B+ (87%+) in this class, for a term GPA of 3.15.'),
         findsOneWidget,
       );
     });
@@ -192,10 +192,7 @@ void main() {
           desiredGrade: 85,
         ),
       ).called(1);
-      expect(
-        find.textContaining('77.5 / 100 points) on "Final"'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('score 77.5% on "Final"'), findsOneWidget);
     });
 
     testWidgets('shows the backend\'s error when the calculation fails', (
@@ -247,7 +244,7 @@ void main() {
 
         // THEN
         expect(
-          find.textContaining('77.5 / 100 points'),
+          find.textContaining('77.5%'),
           findsNothing,
           reason: 'the result answers 85%, not the 90% now entered',
         );

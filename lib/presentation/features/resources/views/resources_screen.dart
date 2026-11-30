@@ -103,7 +103,11 @@ class _ResourcesScreenState
   );
 
   @override
-  void loadScreenData({required bool forceRefresh, bool keepPlace = false}) {
+  void loadScreenData({
+    required bool forceRefresh,
+    bool keepPlace = false,
+    bool background = false,
+  }) {
     if (forceRefresh &&
         !keepPlace &&
         !(settingsLoaded && userSettings.rememberFilterState) &&
@@ -117,7 +121,7 @@ class _ResourcesScreenState
         origin: EventOrigin.screen,
         forceRefresh: forceRefresh,
         passive: forceRefresh,
-        background: keepPlace,
+        background: background,
       ),
     );
   }

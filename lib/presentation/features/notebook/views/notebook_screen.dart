@@ -120,8 +120,12 @@ class _NotebookScreenState extends BasePageScreenState<_NotebookProvidedScreen> 
   bool _isRecoveringNewNote = false;
 
   @override
-  void loadScreenData({required bool forceRefresh, bool keepPlace = false}) {
-    _fetchNotes(background: keepPlace);
+  void loadScreenData({
+    required bool forceRefresh,
+    bool keepPlace = false,
+    bool background = false,
+  }) {
+    _fetchNotes(background: background);
     unawaited(_recoverNewNoteDraft(forceRefresh: forceRefresh));
   }
 

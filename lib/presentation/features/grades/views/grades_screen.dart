@@ -128,7 +128,11 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
   }
 
   @override
-  void loadScreenData({required bool forceRefresh, bool keepPlace = false}) {
+  void loadScreenData({
+    required bool forceRefresh,
+    bool keepPlace = false,
+    bool background = false,
+  }) {
     if (forceRefresh &&
         !keepPlace &&
         !(settingsLoaded && userSettings.rememberFilterState)) {
@@ -137,7 +141,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       });
     }
     context.read<GradeBloc>().add(
-      FetchGradeScreenDataEvent(forceRefresh: forceRefresh, background: keepPlace),
+      FetchGradeScreenDataEvent(forceRefresh: forceRefresh, background: background),
     );
   }
 

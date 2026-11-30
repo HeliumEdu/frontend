@@ -37,6 +37,7 @@ void main() {
             'refresh_token_lifetime_days': 14,
             'oauth_providers': ['google', 'apple'],
             'import_file_types': ['json'],
+            'reminder_types': [1, 3],
           }),
         );
 

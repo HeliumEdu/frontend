@@ -192,7 +192,6 @@ void main() {
               'points_possible': 100.0,
               'needed_points': 76.25,
             },
-            'total_weight_accounted_for': null,
           }),
         );
 
@@ -215,7 +214,6 @@ void main() {
         expect(result.weighted, isTrue);
         expect(result.assignment!.title, 'Final');
         expect(result.assignment!.neededPoints, 76.25);
-        expect(result.totalWeightAccountedFor, isNull);
       });
 
       test('asks for a desired GPA and parses the band it needs', () async {
@@ -232,7 +230,6 @@ void main() {
             'weighted': false,
             'category': null,
             'assignment': null,
-            'total_weight_accounted_for': null,
             'grade_band': {'min_grade': 97.0, 'grade_point': 4.0, 'label': 'A+'},
           }),
         );
@@ -266,12 +263,11 @@ void main() {
           ),
         ).thenAnswer(
           (_) async => givenSuccessResponse({
-            'state': 'invalid_total_weight',
+            'state': 'target_category_has_no_weight',
             'needed_grade': 0,
             'weighted': true,
             'category': {'id': 2, 'title': 'Exams'},
             'assignment': null,
-            'total_weight_accounted_for': 80.0,
           }),
         );
 
@@ -283,10 +279,9 @@ void main() {
         );
 
         // THEN
-        expect(result.state, NeededGradeState.invalidTotalWeight);
+        expect(result.state, NeededGradeState.targetCategoryHasNoWeight);
         expect(result.isAchievable, isFalse);
         expect(result.assignment, isNull);
-        expect(result.totalWeightAccountedFor, 80.0);
       });
 
       test('throws ServerException on 500 response', () async {

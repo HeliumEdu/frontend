@@ -113,6 +113,7 @@ class LogService {
         text.contains('connection abort') ||
         text.contains('connection reset') ||
         text.contains('connection closed') ||
+        text.contains('read failed') ||
         text.contains('bad file descriptor');
   }
 

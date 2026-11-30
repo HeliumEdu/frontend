@@ -1,6 +1,3 @@
-import 'dart:io' show Platform;
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +16,8 @@ import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/auth/controllers/credentials_form_controller.dart';
 import 'package:heliumapp/presentation/features/auth/controllers/signup_form_controller.dart';
 import 'package:heliumapp/presentation/features/auth/widgets/oauth_relink_prompt.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
@@ -173,6 +172,42 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
     ];
   }
 
+  Widget _buildOAuthButton(OAuthProvider provider) {
+    return SizedBox(
+      width: _oauthButtonWidth,
+      height: _oauthButtonHeight,
+      child: IgnorePointer(
+        ignoring: _isOAuthLoading || isSubmitting,
+        child: Opacity(
+          opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
+          child: SignInButton(
+            switch (provider) {
+              OAuthProvider.google => Buttons.google,
+              OAuthProvider.apple => Buttons.apple,
+              OAuthProvider.microsoft => Buttons.microsoft,
+            },
+            onPressed: () {
+              setState(() {
+                _isOAuthLoading = true;
+              });
+              context.read<AuthBloc>().add(_oauthSignupEvent(provider));
+            },
+            text: AppLocalizations.of(context).signUpWithProviderButton(provider.label),
+          ),
+        ),
+      ),
+    );
+  }
+
+  AuthEvent _oauthSignupEvent(OAuthProvider provider) {
+    final onRelinkProvider = oauthRelinkPrompt(context, signedInWith: provider);
+    return switch (provider) {
+      OAuthProvider.google => GoogleLoginEvent(onRelinkProvider: onRelinkProvider),
+      OAuthProvider.apple => AppleLoginEvent(onRelinkProvider: onRelinkProvider),
+      OAuthProvider.microsoft => MicrosoftLoginEvent(onRelinkProvider: onRelinkProvider),
+    };
+  }
+
   @override
   Widget buildScaffold(BuildContext context) {
     return UnauthenticatedScaffold(
@@ -193,117 +228,43 @@ class _SignupScreenState extends BasePageScreenState<SignupScreen> {
 
             const SizedBox(height: 35),
 
-            SizedBox(
-              width: _oauthButtonWidth,
-              height: _oauthButtonHeight,
-              child: IgnorePointer(
-                ignoring: _isOAuthLoading || isSubmitting,
-                child: Opacity(
-                  opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
-                  child: SignInButton(
-                    Buttons.google,
-                    onPressed: () {
-                      setState(() {
-                        _isOAuthLoading = true;
-                      });
-                      context.read<AuthBloc>().add(
-                        GoogleLoginEvent(
-                          onRelinkProvider: oauthRelinkPrompt(
-                            context,
-                            signedInWith: OAuthProvider.google,
-                          ),
-                        ),
-                      );
-                    },
-                    text: AppLocalizations.of(context).signUpWithProviderButton(OAuthProvider.google.label),
-                  ),
-                ),
-              ),
-            ),
+            BlocBuilder<InfoBloc, InfoState>(
+              builder: (context, infoState) {
+                final providers = OAuthProvider.offered(infoState is InfoLoaded ? infoState.info.oauthProviders : null);
+                if (providers.isEmpty) return const SizedBox.shrink();
 
-            // Only show Apple Sign-In on iOS and web (not Android)
-            if (kIsWeb || !Platform.isAndroid) ...[
-              const SizedBox(height: 12),
-              SizedBox(
-                width: _oauthButtonWidth,
-                height: _oauthButtonHeight,
-                child: IgnorePointer(
-                  ignoring: _isOAuthLoading || isSubmitting,
-                  child: Opacity(
-                    opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
-                    child: SignInButton(
-                      Buttons.apple,
-                      onPressed: () {
-                        setState(() {
-                          _isOAuthLoading = true;
-                        });
-                        context.read<AuthBloc>().add(
-                          AppleLoginEvent(
-                            onRelinkProvider: oauthRelinkPrompt(
-                              context,
-                              signedInWith: OAuthProvider.apple,
+                return Column(
+                  children: [
+                    for (final (index, provider) in providers.indexed) ...[
+                      if (index > 0) const SizedBox(height: 12),
+                      _buildOAuthButton(provider),
+                    ],
+
+                    const SizedBox(height: 15),
+
+                    Row(
+                      children: [
+                        const Expanded(child: Divider()),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Text(
+                            AppLocalizations.of(context).authOrDivider,
+                            style: AppStyles.standardBodyText(context).copyWith(
+                              color: context.colorScheme.onSurface.withValues(
+                                alpha: 0.6,
+                              ),
                             ),
                           ),
-                        );
-                      },
-                      text: AppLocalizations.of(context).signUpWithProviderButton(OAuthProvider.apple.label),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 12),
-
-            SizedBox(
-              width: _oauthButtonWidth,
-              height: _oauthButtonHeight,
-              child: IgnorePointer(
-                ignoring: _isOAuthLoading || isSubmitting,
-                child: Opacity(
-                  opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
-                  child: SignInButton(
-                    Buttons.microsoft,
-                    onPressed: () {
-                      setState(() {
-                        _isOAuthLoading = true;
-                      });
-                      context.read<AuthBloc>().add(
-                        MicrosoftLoginEvent(
-                          onRelinkProvider: oauthRelinkPrompt(
-                            context,
-                            signedInWith: OAuthProvider.microsoft,
-                          ),
                         ),
-                      );
-                    },
-                    text: AppLocalizations.of(context).signUpWithProviderButton(OAuthProvider.microsoft.label),
-                  ),
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 15),
-
-            Row(
-              children: [
-                const Expanded(child: Divider()),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Text(
-                    AppLocalizations.of(context).authOrDivider,
-                    style: AppStyles.standardBodyText(context).copyWith(
-                      color: context.colorScheme.onSurface.withValues(
-                        alpha: 0.6,
-                      ),
+                        const Expanded(child: Divider()),
+                      ],
                     ),
-                  ),
-                ),
-                const Expanded(child: Divider()),
-              ],
-            ),
 
-            const SizedBox(height: 15),
+                    const SizedBox(height: 15),
+                  ],
+                );
+              },
+            ),
 
             LabelAndTextFormField(
               key: const Key(CredentialsFormController.emailField),

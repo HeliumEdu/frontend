@@ -110,6 +110,8 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
 
   bool get enablePrintFlexColumn => false;
 
+  bool get printFitsOnePage => false;
+
   String get screenTitle => '';
 
   IconData? get icon => null;
@@ -291,9 +293,14 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
   }
 
   /// Runs on mount, and with [forceRefresh] after a long absence, while the
-  /// screen stays mounted.
+  /// screen stays mounted. [background] refreshes without a loading state or an
+  /// error screen, keeping what is shown until the new data arrives.
   @protected
-  void loadScreenData({required bool forceRefresh, bool keepPlace = false}) {}
+  void loadScreenData({
+    required bool forceRefresh,
+    bool keepPlace = false,
+    bool background = false,
+  }) {}
 
   /// Whether an in-place refresh should wait, for an interaction it would
   /// disrupt.
@@ -545,11 +552,11 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
       _deferredRefresh = Timer(const Duration(seconds: 1), _refreshInPlace);
       return;
     }
-    loadScreenData(forceRefresh: true, keepPlace: true);
+    loadScreenData(forceRefresh: true, keepPlace: true, background: true);
   }
 
   Future<void> _onInactivityResume() async {
-    loadScreenData(forceRefresh: true);
+    loadScreenData(forceRefresh: true, background: true);
     final settings = await dioClient.getSettings();
     if (!mounted || settings == null) return;
     setState(() => userSettings = settings);
@@ -572,6 +579,7 @@ abstract class BasePageScreenState<T extends StatefulWidget> extends State<T> {
           source:
               '/${router.routerDelegate.currentConfiguration.uri.pathSegments.first}',
           flexColumn: enablePrintFlexColumn,
+          fitsOnePage: printFitsOnePage,
           header: screenError != null
               ? (_) => const SizedBox.shrink()
               : buildHeaderArea,

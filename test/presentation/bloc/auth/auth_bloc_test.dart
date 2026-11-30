@@ -432,6 +432,30 @@ void main() {
           ),
         ],
       );
+
+      blocTest<AuthBloc, AuthState>(
+        'emits [AuthProfileFetched] when a background profile fetch succeeds',
+        build: () {
+          when(
+            () => mockAuthRepository.getUser(),
+          ).thenAnswer((_) async => MockModels.createUser());
+          return authBloc;
+        },
+        act: (bloc) => bloc.add(FetchProfileEvent(background: true)),
+        expect: () => [isA<AuthProfileFetched>()],
+      );
+
+      blocTest<AuthBloc, AuthState>(
+        'emits [] when a background profile fetch fails',
+        build: () {
+          when(
+            () => mockAuthRepository.getUser(),
+          ).thenThrow(NetworkException(message: 'Offline'));
+          return authBloc;
+        },
+        act: (bloc) => bloc.add(FetchProfileEvent(background: true)),
+        expect: () => <AuthState>[],
+      );
     });
 
     group('ChangePasswordEvent', () {
