@@ -365,6 +365,7 @@ class SentryService {
         text.contains('connection refused') ||
         text.contains('connection reset') ||
         text.contains('connection closed') ||
+        text.contains('read failed') ||
         text.contains('connection timed out') ||
         text.contains('socket') ||
         text.contains('network is unreachable') ||
