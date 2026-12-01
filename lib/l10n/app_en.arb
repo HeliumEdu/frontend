@@ -745,8 +745,27 @@
     }
   },
   "googleAccountUseDifferentButton": "Not you? Use a different account",
-  "gradeCalculatorAssignmentAboveTargetMessage": "You're already above your target based on your current points.",
-  "gradeCalculatorAssignmentAchievableMessage": "You need to score {score} on \"{assignment}\" to achieve {target} in this class.",
+  "gradeCalculatorAssignmentAboveTargetMessage": "You'll reach {target} in this class even with {score} on \"{assignment}\".",
+  "@gradeCalculatorAssignmentAboveTargetMessage": {
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "90%",
+        "description": "The class grade the student wants."
+      },
+      "score": {
+        "type": "String",
+        "example": "0%",
+        "description": "Zero, as a percentage."
+      },
+      "assignment": {
+        "type": "String",
+        "example": "Essay 7",
+        "description": "The assignment's title."
+      }
+    }
+  },
+  "gradeCalculatorAssignmentAchievableMessage": "You need to score {score} on \"{assignment}\" to reach {target} in this class.",
   "@gradeCalculatorAssignmentAchievableMessage": {
     "placeholders": {
       "score": {
@@ -783,13 +802,23 @@
       }
     }
   },
-  "gradeCalculatorAssignmentUnachievableMessage": "You would need to score {score} to reach your target.",
+  "gradeCalculatorAssignmentUnachievableMessage": "You would need to score {score} on \"{assignment}\" to reach {target} in this class.",
   "@gradeCalculatorAssignmentUnachievableMessage": {
     "placeholders": {
       "score": {
         "type": "String",
         "example": "85% (17 / 20 points)",
         "description": "The needed score, with its points when the assignment isn't out of 100."
+      },
+      "assignment": {
+        "type": "String",
+        "example": "Essay 7",
+        "description": "The assignment's title."
+      },
+      "target": {
+        "type": "String",
+        "example": "90%",
+        "description": "The class grade the student wants."
       }
     }
   },
@@ -830,8 +859,27 @@
   "@gradeCalculatorCalculateForLabel": {
     "description": "Label before the choice of calculating for a class grade or a term GPA."
   },
-  "gradeCalculatorCategoryAboveTargetMessage": "You're already above your target based on current category performance.",
-  "gradeCalculatorCategoryAchievableMessage": "You need to score {score} on \"{category}\" to achieve {target} in this class.",
+  "gradeCalculatorCategoryAboveTargetMessage": "You'll reach {target} in this class even with {score} on \"{category}\".",
+  "@gradeCalculatorCategoryAboveTargetMessage": {
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "90%",
+        "description": "The class grade the student wants."
+      },
+      "score": {
+        "type": "String",
+        "example": "0%",
+        "description": "Zero, as a percentage."
+      },
+      "category": {
+        "type": "String",
+        "example": "Exams",
+        "description": "The category's title."
+      }
+    }
+  },
+  "gradeCalculatorCategoryAchievableMessage": "You need to score {score} on \"{category}\" to reach {target} in this class.",
   "@gradeCalculatorCategoryAchievableMessage": {
     "placeholders": {
       "score": {
@@ -852,13 +900,23 @@
     }
   },
   "gradeCalculatorCategoryLabel": "Category",
-  "gradeCalculatorCategoryUnachievableMessage": "You would need to score {score} to reach your target.",
+  "gradeCalculatorCategoryUnachievableMessage": "You would need to score {score} on \"{category}\" to reach {target} in this class.",
   "@gradeCalculatorCategoryUnachievableMessage": {
     "placeholders": {
       "score": {
         "type": "String",
         "example": "85%",
         "description": "The grade needed."
+      },
+      "category": {
+        "type": "String",
+        "example": "Exams",
+        "description": "The category's title."
+      },
+      "target": {
+        "type": "String",
+        "example": "90%",
+        "description": "The class grade the student wants."
       }
     }
   },
@@ -866,14 +924,23 @@
   "gradeCalculatorComeBackLaterTitle": "Come back later",
   "gradeCalculatorDesiredGpaLabel": "Desired term GPA",
   "gradeCalculatorDesiredGradeLabel": "Desired class grade (%)",
-  "gradeCalculatorGpaAboveTargetMessage": "You're already above your target: keep this class at {band} or better.",
+  "gradeCalculatorGpaAboveTargetMessage": "You'll reach a term GPA of {gpa} even with {score} on \"{item}\".",
   "@gradeCalculatorGpaAboveTargetMessage": {
-    "description": "Grade Calculator result when the class is already above the band the target GPA needs.",
     "placeholders": {
-      "band": {
+      "gpa": {
         "type": "String",
-        "example": "B+ (87%+)",
-        "description": "The grade band to reach: its letter and lowest percent."
+        "example": "3.4",
+        "description": "The target term GPA."
+      },
+      "score": {
+        "type": "String",
+        "example": "0%",
+        "description": "Zero, as a percentage."
+      },
+      "item": {
+        "type": "String",
+        "example": "Essay 7",
+        "description": "The assignment's or category's title."
       }
     }
   },
@@ -904,7 +971,7 @@
     }
   },
   "gradeCalculatorGpaNeedsCreditsHint": "Add credits to this class to use GPA.",
-  "gradeCalculatorGpaUnachievableMessage": "You would need to score {score} to reach {band} in this class, for a term GPA of {gpa}.",
+  "gradeCalculatorGpaUnachievableMessage": "You would need to score {score} on \"{item}\" to reach {band} in this class, for a term GPA of {gpa}.",
   "@gradeCalculatorGpaUnachievableMessage": {
     "description": "Grade Calculator result when the score needed for the target GPA isn't possible.",
     "placeholders": {
@@ -912,6 +979,11 @@
         "type": "String",
         "example": "85% (17 / 20 points)",
         "description": "The needed score, with its points when the assignment isn't out of 100."
+      },
+      "item": {
+        "type": "String",
+        "example": "Essay 7",
+        "description": "The assignment's or category's title."
       },
       "band": {
         "type": "String",

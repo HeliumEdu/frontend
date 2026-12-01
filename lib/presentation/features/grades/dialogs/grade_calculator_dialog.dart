@@ -248,7 +248,8 @@ class _GradeCalculatorDialogState extends State<GradeCalculatorDialog> {
       return _assignmentResultMessage(result, result.assignment!);
     }
 
-    final desiredGrade = HeliumNumber.parse(_desiredGradeController.text) ?? 0;
+    final desiredGrade = HeliumNumber.formatPercent(HeliumNumber.parse(_desiredGradeController.text) ?? 0, fractionDigits: 1, trimZeros: true);
+    final score = HeliumNumber.formatPercent(result.neededGrade, fractionDigits: 1);
     final targetCategoryTitle = _selectedCategoryTitle;
 
     switch (result.state) {
@@ -262,11 +263,11 @@ class _GradeCalculatorDialogState extends State<GradeCalculatorDialog> {
             level: SentryLevel.error);
         return AppLocalizations.of(context).gradeCalculatorNoWeightMessage;
       case NeededGradeState.aboveTarget:
-        return AppLocalizations.of(context).gradeCalculatorCategoryAboveTargetMessage;
+        return AppLocalizations.of(context).gradeCalculatorCategoryAboveTargetMessage(desiredGrade, _zeroScore, targetCategoryTitle);
       case NeededGradeState.unachievable:
-        return AppLocalizations.of(context).gradeCalculatorCategoryUnachievableMessage(HeliumNumber.formatPercent(result.neededGrade, fractionDigits: 1));
+        return AppLocalizations.of(context).gradeCalculatorCategoryUnachievableMessage(score, targetCategoryTitle, desiredGrade);
       case NeededGradeState.achievable:
-        return AppLocalizations.of(context).gradeCalculatorCategoryAchievableMessage(HeliumNumber.formatPercent(result.neededGrade, fractionDigits: 1), targetCategoryTitle, HeliumNumber.formatPercent(desiredGrade, fractionDigits: 1));
+        return AppLocalizations.of(context).gradeCalculatorCategoryAchievableMessage(score, targetCategoryTitle, desiredGrade);
       case NeededGradeState.gpaUnreachable:
         throw StateError('A grade result reached the GPA-only state ${result.state}');
     }
@@ -276,16 +277,16 @@ class _GradeCalculatorDialogState extends State<GradeCalculatorDialog> {
     NeededGradeModel result,
     NeededGradeAssignmentModel assignment,
   ) {
-    final desiredGrade = HeliumNumber.parse(_desiredGradeController.text) ?? 0;
+    final desiredGrade = HeliumNumber.formatPercent(HeliumNumber.parse(_desiredGradeController.text) ?? 0, fractionDigits: 1, trimZeros: true);
     final score = _scoreText(result.neededGrade, assignment);
 
     switch (result.state) {
       case NeededGradeState.aboveTarget:
-        return AppLocalizations.of(context).gradeCalculatorAssignmentAboveTargetMessage;
+        return AppLocalizations.of(context).gradeCalculatorAssignmentAboveTargetMessage(desiredGrade, _zeroScore, assignment.title);
       case NeededGradeState.unachievable:
-        return AppLocalizations.of(context).gradeCalculatorAssignmentUnachievableMessage(score);
+        return AppLocalizations.of(context).gradeCalculatorAssignmentUnachievableMessage(score, assignment.title, desiredGrade);
       case NeededGradeState.achievable:
-        return AppLocalizations.of(context).gradeCalculatorAssignmentAchievableMessage(score, assignment.title, HeliumNumber.formatPercent(desiredGrade, fractionDigits: 1));
+        return AppLocalizations.of(context).gradeCalculatorAssignmentAchievableMessage(score, assignment.title, desiredGrade);
       case NeededGradeState.targetCategoryHasNoWeight:
       case NeededGradeState.gpaUnreachable:
         throw StateError('Assignment result reached state ${result.state}');
@@ -306,15 +307,17 @@ class _GradeCalculatorDialogState extends State<GradeCalculatorDialog> {
       case NeededGradeState.achievable:
         return AppLocalizations.of(context).gradeCalculatorGpaAchievableMessage(score, target, bandText, bandGpa);
       case NeededGradeState.aboveTarget:
-        return AppLocalizations.of(context).gradeCalculatorGpaAboveTargetMessage(bandText);
+        return AppLocalizations.of(context).gradeCalculatorGpaAboveTargetMessage(desiredGpa, _zeroScore, target);
       case NeededGradeState.unachievable:
-        return AppLocalizations.of(context).gradeCalculatorGpaUnachievableMessage(score, bandText, bandGpa);
+        return AppLocalizations.of(context).gradeCalculatorGpaUnachievableMessage(score, target, bandText, bandGpa);
       case NeededGradeState.gpaUnreachable:
         return AppLocalizations.of(context).gradeCalculatorGpaUnreachableMessage(bandText, desiredGpa);
       case NeededGradeState.targetCategoryHasNoWeight:
         throw StateError('A GPA result reached weight error state ${result.state}');
     }
   }
+
+  String get _zeroScore => HeliumNumber.formatPercent(0, fractionDigits: 0);
 
   String _scoreText(double neededGrade, NeededGradeAssignmentModel? assignment) {
     final score = HeliumNumber.formatPercent(neededGrade, fractionDigits: 1);

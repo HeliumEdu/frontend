@@ -5,12 +5,14 @@
   "prHourlyLimit": 0,
   "rangeStrategy": "bump",
   "ignoreDeps": ["dart"],
+  "constraints": { "flutter": "3.41.9" },
   "timezone": "America/Chicago",
   "schedule": ["on monday"],
   "enabledManagers": ["pub", "bundler", "custom.regex"],
   "labels": ["renovate"],
   "rebaseWhen": "behind-base-branch",
-  "platformAutomerge": true,
+  "automerge": false,
+  "platformAutomerge": false,
   "gitIgnoredAuthors": ["272566303+inertlabs-bot[bot]@users.noreply.github.com"],
   "customManagers": [
     {
@@ -20,9 +22,38 @@
       "depNameTemplate": "flutter/flutter",
       "datasourceTemplate": "github-tags",
       "extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "fileMatch": ["^renovate\\.json$"],
+      "matchStrings": ["\"constraints\": \\{ \"flutter\": \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""],
+      "depNameTemplate": "flutter/flutter",
+      "datasourceTemplate": "github-tags",
+      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)$"
     }
   ],
   "packageRules": [
+    {
+      "matchPackageNames": ["/^firebase_/", "cloud_firestore", "cloud_functions"],
+      "groupName": "firebase"
+    },
+    {
+      "matchPackagePatterns": ["^sentry_"],
+      "groupName": "sentry"
+    },
+    {
+      "matchPackagePatterns": ["^syncfusion_"],
+      "groupName": "syncfusion"
+    },
+    {
+      "matchManagers": ["bundler"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["bundler"],
+      "matchPackageNames": ["cocoapods"],
+      "enabled": true
+    },
     {
       "matchDepTypes": ["dev_dependencies"],
       "enabled": false
@@ -35,33 +66,6 @@
       "matchDepNames": ["flutter/flutter"],
       "matchUpdateTypes": ["minor"],
       "enabled": false
-    },
-    {
-      "matchPackagePatterns": ["^firebase_"],
-      "groupName": "firebase",
-      "enabled": true
-    },
-    {
-      "matchPackagePatterns": ["^sentry_"],
-      "groupName": "sentry"
-    },
-    {
-      "matchPackagePatterns": ["^syncfusion_"],
-      "groupName": "syncfusion"
-    },
-    {
-      "matchManagers": ["pub"],
-      "automerge": true
-    },
-    {
-      "matchManagers": ["bundler"],
-      "enabled": false
-    },
-    {
-      "matchManagers": ["bundler"],
-      "matchPackageNames": ["cocoapods"],
-      "enabled": true,
-      "automerge": true
     }
   ]
 }
