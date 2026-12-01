@@ -79,7 +79,7 @@ dev_dependencies:
   flutter_launcher_icons: 0.14.4
   flutter_native_splash: 2.4.7
   flutter_lints: 6.0.0
-  firebase_core_platform_interface: 6.0.3
+  firebase_core_platform_interface: any
   bloc_test: 10.0.0
   mocktail: 1.0.4
   plugin_platform_interface: 2.1.8
