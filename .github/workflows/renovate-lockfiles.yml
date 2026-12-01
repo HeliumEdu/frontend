@@ -1,16 +1,15 @@
-name: Auto-Merge Renovate PRs
+name: Renovate Lockfiles
 
-run-name: Auto-Merge PR #${{ github.event.pull_request.number }}
+run-name: Renovate lockfiles for PR #${{ github.event.pull_request.number }}
 
 on:
   pull_request:
 
 permissions:
   contents: write
-  pull-requests: write
 
 concurrency:
-  group: helium-frontend-automerge-${{ github.event.pull_request.number }}
+  group: helium-frontend-renovate-lockfiles-${{ github.event.pull_request.number }}
 
 jobs:
   refresh-lockfiles:
@@ -39,14 +38,3 @@ jobs:
         run: |
           echo "Refresh Lockfiles: ${RESULT}"
           [ "${RESULT}" = "success" ] || [ "${RESULT}" = "skipped" ]
-
-  automerge:
-    if: false
-    needs: refresh-lockfiles
-    uses: alexdlaird/.github/.github/workflows/automerge.yml@main
-    permissions:
-      contents: write
-      pull-requests: write
-    with:
-      renovate_label: renovate
-      renovate_author: inertlabs-bot[bot]
