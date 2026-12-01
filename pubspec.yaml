@@ -34,10 +34,10 @@ dependencies:
   package_info_plus: 9.0.1
   double_feature: 2.1.0
   path_provider: 2.1.5
-  firebase_core: 4.7.0
-  firebase_analytics: 12.3.0
-  firebase_messaging: 16.2.0
-  firebase_auth: 6.4.0
+  firebase_core: 4.15.2
+  firebase_analytics: 12.6.1
+  firebase_messaging: 16.7.1
+  firebase_auth: 6.7.1
   google_sign_in: 7.2.0
   sign_in_button: 4.1.0
   font_awesome_flutter: 10.12.0
