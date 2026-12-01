@@ -23,6 +23,7 @@ jobs:
     secrets: inherit
 
   automerge:
+    if: false
     needs: refresh-lockfiles
     uses: alexdlaird/.github/.github/workflows/automerge.yml@main
     permissions:

@@ -3,7 +3,7 @@ description: "A free, color-coded online student planner for classes, homework, 
 
 publish_to: 'none'
 
-version: 3.17.1
+version: 3.17.2
 
 environment:
   sdk: ^3.11.0
@@ -41,7 +41,7 @@ dependencies:
   google_sign_in: 7.2.0
   sign_in_button: 4.1.0
   font_awesome_flutter: 10.12.0
-  timezone: 0.11.0
+  timezone: 0.11.2
   flutter_timezone: 5.0.2
   intl: 0.20.2
   flutter_local_notifications: 21.0.0
