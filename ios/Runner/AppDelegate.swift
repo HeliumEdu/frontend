@@ -97,6 +97,12 @@ import home_widget
         result(AppDelegate.systemProxy())
       case "isiOSAppOnMac":
         result(ProcessInfo.processInfo.isiOSAppOnMac)
+      case "supportsWidgetInteractivity":
+        if #available(iOS 17, *) {
+          result(true)
+        } else {
+          result(false)
+        }
       default:
         result(FlutterMethodNotImplemented)
       }

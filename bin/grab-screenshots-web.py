@@ -4,7 +4,7 @@ Captures Helium web marketing and press screenshots in a Playwright-driven
 Chrome window and writes each PNG straight into the www project:
 
   www/src/assets/img/screenshots/                (feature shots, 1880x1000)
-  www/src/assets/img/screenshots/grade-calculator-square.png   (1000x1160)
+  www/src/assets/img/screenshots/grade-calculator-square.png   (1000x1360)
   www/public/press/screenshots/web/helium-web-full-*.png       (2880x1680)
   www/src/assets/img/screenshots/frames/frame-laptop.png       (framed month view)
   www/src/assets/img/og-default.png                            (OG card, 1200x630)
@@ -55,7 +55,7 @@ FEATURE_CROP = (1880, 1000)
 
 # The calculator square is the same dialog, center-cropped with a margin of dimmed background.
 SQUARE_SCALE = 2
-SQUARE_CROP = (1000, 1160)
+SQUARE_CROP = (1000, 1360)
 
 # Press shots and the laptop frame, uncropped.
 PRESS_SIZE = (1440, 840)
@@ -77,7 +77,7 @@ FEATURE_SHOTS = [
     ("external-calendars", "/planner", 1144, 44, 19),
     ("grades-dashboard", "/grades", PAGE_VIEWPORT_WIDTH, PAGE_CROP_X, 231),
     ("grades-breakdown", "/grades", PAGE_VIEWPORT_WIDTH, PAGE_CROP_X, 24),
-    ("grade-calculator", "/grades", 1144, 88, 181),
+    ("grade-calculator", "/grades", 1354, 76, 70),
     ("class-manager", "/classes", PAGE_VIEWPORT_WIDTH, PAGE_CROP_X, 24),
     ("notebook", "/notebook", PAGE_VIEWPORT_WIDTH, PAGE_CROP_X, 24),
     ("edit-note", "/notebook", 1045, 0, 0),
@@ -94,6 +94,9 @@ SETUP_NOTES = {
 
 # Shots whose www filename differs from the name shown in the prompt.
 OUTPUT_NAMES = {"edit-assignment": "assignment-planner"}
+
+# Shots zoomed out from FEATURE_SCALE so a dialog taller than the crop fits whole.
+FEATURE_SCALES = {"grade-calculator": 1.5}
 
 # (slug, route)
 PRESS_SHOTS = [
@@ -212,7 +215,8 @@ def capture_feature(browser, slug, route, width, crop_x, crop_y):
     if not wants_shot(slug):
         return
     size = (width, FEATURE_SIZE[1])
-    browser.open(route, size, FEATURE_SCALE)
+    scale = FEATURE_SCALES.get(slug, FEATURE_SCALE)
+    browser.open(route, size, scale)
     if not confirm_capture(slug):
         return
     save(crop(browser.capture(), crop_x, crop_y, FEATURE_CROP), FEATURE_DEST / f"{OUTPUT_NAMES.get(slug, slug)}.png")
@@ -220,7 +224,7 @@ def capture_feature(browser, slug, route, width, crop_x, crop_y):
         browser.emulate(size, SQUARE_SCALE)
         time.sleep(1.5)
         save(center_crop(browser.capture(), SQUARE_CROP), FEATURE_DEST / "grade-calculator-square.png")
-        browser.emulate(size, FEATURE_SCALE)
+        browser.emulate(size, scale)
 
 
 def frame_laptop(capture):

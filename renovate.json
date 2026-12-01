@@ -1,5 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": ["Only packages an outside service or platform pushes updates on; everything else is updated by hand.", "pub.dev versions don't reliably honor semver, so nothing merges itself: every PR is reviewed."],
   "extends": ["config:recommended"],
   "dependencyDashboard": false,
   "prHourlyLimit": 0,
@@ -17,7 +18,7 @@
   "customManagers": [
     {
       "customType": "regex",
-      "fileMatch": ["^\\.flutter-version$"],
+      "managerFilePatterns": ["/^\\.flutter-version$/"],
       "matchStrings": ["(?<currentValue>\\d+\\.\\d+\\.\\d+)\\s*"],
       "depNameTemplate": "flutter/flutter",
       "datasourceTemplate": "github-tags",
@@ -25,7 +26,7 @@
     },
     {
       "customType": "regex",
-      "fileMatch": ["^renovate\\.json$"],
+      "managerFilePatterns": ["/^renovate\\.json$/"],
       "matchStrings": ["\"constraints\": \\{ \"flutter\": \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""],
       "depNameTemplate": "flutter/flutter",
       "datasourceTemplate": "github-tags",
@@ -34,22 +35,36 @@
   ],
   "packageRules": [
     {
-      "matchPackageNames": ["/^firebase_/", "cloud_firestore", "cloud_functions"],
-      "groupName": "firebase"
-    },
-    {
-      "matchPackagePatterns": ["^sentry_"],
-      "groupName": "sentry"
-    },
-    {
-      "matchPackagePatterns": ["^syncfusion_"],
-      "groupName": "syncfusion"
-    },
-    {
-      "matchManagers": ["bundler"],
+      "matchPackageNames": ["/.*/"],
       "enabled": false
     },
     {
+      "description": "Flutter SDK",
+      "matchDepNames": ["flutter/flutter"],
+      "enabled": true
+    },
+    {
+      "description": "Firebase: backend compatibility and SDK deprecations; patch and minor together, since one package's patch can need another's minor",
+      "matchManagers": ["pub"],
+      "matchPackageNames": ["/^firebase_/", "/^cloud_/"],
+      "groupName": "firebase",
+      "enabled": true
+    },
+    {
+      "description": "Sentry: keeps up with its service",
+      "matchManagers": ["pub"],
+      "matchPackageNames": ["/^sentry_/"],
+      "groupName": "sentry",
+      "enabled": true
+    },
+    {
+      "description": "Sign-in: follows Google's and Apple's requirements",
+      "matchManagers": ["pub"],
+      "matchPackageNames": ["/^google_sign_in/", "/^sign_in_with_apple/"],
+      "enabled": true
+    },
+    {
+      "description": "CocoaPods: Xcode compatibility",
       "matchManagers": ["bundler"],
       "matchPackageNames": ["cocoapods"],
       "enabled": true

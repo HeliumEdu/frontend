@@ -324,7 +324,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: alexdlaird/.github/.github/workflows/store-submit.yml@main
+    uses: inertlabs/.github/.github/workflows/store-submit.yml@main
     with:
       app_name: helium-frontend
       version: ${{ needs.resolve.outputs.version }}

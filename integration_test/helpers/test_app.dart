@@ -24,7 +24,6 @@ import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
-import 'package:timezone/timezone.dart' as tzlib;
 import 'package:web/web.dart' as web;
 
 import 'test_config.dart';
@@ -675,23 +674,12 @@ Future<void> clearPlannerFilters(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// Navigates the month-view calendar to the current month in [timezoneName],
-/// correcting for any offset between the CI device's UTC clock and the user's
-/// configured timezone.
-///
-/// The example schedule is anchored relative to the user's configured timezone,
-/// so on CI (which runs UTC) the calendar may open on a different month than
-/// where items land. Navigating here mirrors what a real user's device would
-/// show when their device and account timezone agree.
-Future<void> navigateCalendarToUserTimezone(
-  WidgetTester tester,
-  String timezoneName,
-) async {
-  final userLocation = tzlib.getLocation(timezoneName);
-  final nowInUserTz = tzlib.TZDateTime.now(userLocation);
+/// Navigates the month-view calendar from the device's current month to the
+/// month of [target].
+Future<void> navigateCalendarToMonth(WidgetTester tester, DateTime target) async {
   final deviceNow = DateTime.now();
 
-  final monthDiff = (nowInUserTz.year * 12 + nowInUserTz.month) -
+  final monthDiff = (target.year * 12 + target.month) -
       (deviceNow.year * 12 + deviceNow.month);
 
   if (monthDiff < 0) {

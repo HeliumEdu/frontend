@@ -121,6 +121,22 @@ Future<bool> _signInToGettingStartedDialog(
   return false;
 }
 
+/// Shows the month the example schedule was imported in, which its items
+/// fill: the import starts the schedule on the first Monday of the month
+/// before. Following today's date instead loses them when a run crosses into
+/// the next month.
+Future<void> _navigateCalendarToExampleScheduleMonth(
+  WidgetTester tester,
+  ApiHelper apiHelper,
+) async {
+  final courses = await apiHelper.getCourses();
+  final scheduleStart = courses!.first.startDate;
+  await navigateCalendarToMonth(
+    tester,
+    DateTime(scheduleStart.year, scheduleStart.month + 1),
+  );
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final config = TestConfig();
@@ -271,10 +287,7 @@ void main() {
       );
       expect(loggedIn, isTrue, reason: 'Should be logged in');
 
-      // Align the calendar with the user's configured timezone (America/Chicago).
-      // The CI device runs UTC, which can differ at month boundaries, causing items
-      // anchored to Chicago time to land in a month the UTC calendar doesn't show.
-      await navigateCalendarToUserTimezone(tester, 'America/Chicago');
+      await _navigateCalendarToExampleScheduleMonth(tester, apiHelper);
 
       final quizLoaded = await waitForWidget(
         tester,
@@ -325,10 +338,7 @@ void main() {
         );
         expect(loggedIn, isTrue, reason: 'Should be logged in');
 
-        // Align the calendar with the user's configured timezone (America/Chicago).
-        // The CI device runs UTC, which can differ at month boundaries, causing items
-        // anchored to Chicago time to land in a month the UTC calendar doesn't show.
-        await navigateCalendarToUserTimezone(tester, 'America/Chicago');
+        await _navigateCalendarToExampleScheduleMonth(tester, apiHelper);
 
         // --- PART 1: Desktop/Tablet (wide) - Settings opens as dialog ---
         tester.view.physicalSize = const Size(nonMobileWidth, testHeight);
@@ -1114,7 +1124,7 @@ void main() {
           testPassword,
         );
         expect(loggedIn, isTrue, reason: 'Should be logged in');
-        await navigateCalendarToUserTimezone(tester, 'America/Chicago');
+        await _navigateCalendarToExampleScheduleMonth(tester, apiHelper);
 
         final counts = PlannerCountHelper(apiHelper);
         final snap = await counts.snapshot();
@@ -1404,7 +1414,7 @@ void main() {
           testPassword,
         );
         expect(loggedIn, isTrue, reason: 'Should be logged in');
-        await navigateCalendarToUserTimezone(tester, 'America/Chicago');
+        await _navigateCalendarToExampleScheduleMonth(tester, apiHelper);
 
         final counts = PlannerCountHelper(apiHelper);
         final snap = await counts.snapshot();
@@ -1733,7 +1743,7 @@ void main() {
         testPassword,
       );
       expect(loggedIn, isTrue, reason: 'Should be logged in');
-      await navigateCalendarToUserTimezone(tester, 'America/Chicago');
+      await _navigateCalendarToExampleScheduleMonth(tester, apiHelper);
 
       final counts = PlannerCountHelper(apiHelper);
       final snap = await counts.snapshot();

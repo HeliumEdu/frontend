@@ -110,3 +110,9 @@ make
 ```
 
 The Docker image serves the built Flutter web assets on `http://localhost:8080`.
+
+## Translations
+
+Translations are done on [Crowdin](https://crowdin.com/project/heliumedu); to help, see
+[`TRANSLATING.md`](TRANSLATING.md). New UI strings go in `lib/l10n/app_en.arb`, with an `@` description only when
+the text alone doesn't make its use clear.

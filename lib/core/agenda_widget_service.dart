@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:heliumapp/config/app_router.dart';
 import 'package:heliumapp/config/locale_notifier.dart';
 import 'package:heliumapp/config/pref_service.dart';
@@ -49,6 +50,7 @@ class AgendaWidgetService {
   static const _windowDays = 7;
   static const _maxOverdue = 3;
   static const _maxAfterToday = 20;
+  static const _nativeChannel = MethodChannel('com.heliumedu.heliumapp/native');
 
   Timer? _refreshTimer;
 
@@ -64,7 +66,11 @@ class AgendaWidgetService {
     if (!_isSupported) return;
 
     await HomeWidget.setAppGroupId(appGroupId);
-    await HomeWidget.registerInteractivityCallback(agendaWidgetInteraction);
+    final supportsInteractivity = Platform.isAndroid ||
+        await _nativeChannel.invokeMethod<bool>('supportsWidgetInteractivity') == true;
+    if (supportsInteractivity) {
+      await HomeWidget.registerInteractivityCallback(agendaWidgetInteraction);
+    }
     await HomeWidget.saveWidgetData<bool>(_changedKey, false);
     DioClient().cacheService.addQuickResumeListener(_onResume);
     AppLifecycleListener(onHide: _refreshNowIfPending);
