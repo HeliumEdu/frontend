@@ -22,6 +22,24 @@ jobs:
       pod_update: true
     secrets: inherit
 
+  # The check branch protection requires. The refresh above reports under one name when it runs and another when it's
+  # skipped (a PR that isn't Renovate's), so neither can be required. This passes either way and fails if it didn't succeed.
+  lockfiles:
+    name: Lockfiles
+    needs: refresh-lockfiles
+    if: ${{ always() }}
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Require the lockfile refresh to have succeeded or not applied
+        env:
+          RESULT: ${{ needs.refresh-lockfiles.result }}
+        run: |
+          echo "Refresh Lockfiles: ${RESULT}"
+          [ "${RESULT}" = "success" ] || [ "${RESULT}" = "skipped" ]
+
   automerge:
     if: false
     needs: refresh-lockfiles
