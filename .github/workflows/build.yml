@@ -464,7 +464,7 @@ jobs:
       ((github.event_name == 'push' &&
       !(github.actor == 'inertlabs-bot[bot]' && startsWith(github.event.head_commit.message, 'Bump version to '))) ||
       (github.event_name == 'workflow_dispatch' && contains(fromJSON('["ios", "all"]'), inputs.deploy_candidates))) }}
-    uses: alexdlaird/.github/.github/workflows/flutter-ios-candidate.yml@main
+    uses: inertlabs/.github/.github/workflows/flutter-ios-candidate.yml@main
     with:
       app_name: helium-frontend
       runs_on: '"xcode-27"'
@@ -490,7 +490,7 @@ jobs:
       ((github.event_name == 'push' &&
       !(github.actor == 'inertlabs-bot[bot]' && startsWith(github.event.head_commit.message, 'Bump version to '))) ||
       (github.event_name == 'workflow_dispatch' && contains(fromJSON('["android", "all"]'), inputs.deploy_candidates))) }}
-    uses: alexdlaird/.github/.github/workflows/flutter-android-candidate.yml@main
+    uses: inertlabs/.github/.github/workflows/flutter-android-candidate.yml@main
     with:
       app_name: helium-frontend
       dotenv: ''
