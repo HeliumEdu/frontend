@@ -42,7 +42,10 @@ abstract class AuthRemoteDataSource extends BaseDataSource {
 
   Future<TokenResponseModel> loginWithGoogle(String firebaseIdToken);
 
-  Future<TokenResponseModel> loginWithApple(String firebaseIdToken);
+  Future<TokenResponseModel> loginWithApple(
+    String firebaseIdToken, {
+    String? authorizationCode,
+  });
 
   Future<TokenResponseModel> loginWithMicrosoft(String firebaseIdToken);
 
@@ -58,7 +61,10 @@ abstract class AuthRemoteDataSource extends BaseDataSource {
 
   Future<void> revokeApiToken();
 
-  Future<void> syncOAuthProviders(String firebaseIdToken);
+  Future<void> syncOAuthProviders(
+    String firebaseIdToken, {
+    String? authorizationCode,
+  });
 
   Future<void> removeOAuthProvider(String provider);
 
@@ -264,8 +270,15 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
   }
 
   @override
-  Future<TokenResponseModel> loginWithApple(String firebaseIdToken) async {
-    return _loginWithOAuth(firebaseIdToken, OAuthProvider.apple.name);
+  Future<TokenResponseModel> loginWithApple(
+    String firebaseIdToken, {
+    String? authorizationCode,
+  }) async {
+    return _loginWithOAuth(
+      firebaseIdToken,
+      OAuthProvider.apple.name,
+      authorizationCode: authorizationCode,
+    );
   }
 
   @override
@@ -275,8 +288,9 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
 
   Future<TokenResponseModel> _loginWithOAuth(
     String firebaseIdToken,
-    String provider,
-  ) async {
+    String provider, {
+    String? authorizationCode,
+  }) async {
     try {
       final locale = await HeliumLocale.detect();
       final response = await dioClient.dio.post(
@@ -286,6 +300,7 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
           'provider': provider,
           'time_zone': locale.timeZone,
           'language': locale.language,
+          'authorization_code': ?authorizationCode,
         },
       );
 
@@ -501,11 +516,17 @@ class AuthRemoteDataSourceImpl extends AuthRemoteDataSource {
   }
 
   @override
-  Future<void> syncOAuthProviders(String firebaseIdToken) async {
+  Future<void> syncOAuthProviders(
+    String firebaseIdToken, {
+    String? authorizationCode,
+  }) async {
     try {
       final response = await dioClient.dio.post(
         ApiUrl.authUserOAuthProvidersSyncUrl,
-        data: {'id_token': firebaseIdToken},
+        data: {
+          'id_token': firebaseIdToken,
+          'authorization_code': ?authorizationCode,
+        },
       );
 
       if (response.statusCode != 204) {

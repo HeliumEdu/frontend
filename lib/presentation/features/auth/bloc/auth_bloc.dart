@@ -364,7 +364,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     if (firebaseIdToken == null) return false;
 
     try {
-      await authRepository.syncOAuthProviders(firebaseIdToken);
+      await authRepository.syncOAuthProviders(
+        firebaseIdToken,
+        authorizationCode: _oauthSignInService.takeAppleAuthorizationCode(),
+      );
     } on HeliumException catch (e) {
       _log.warning(
         '${provider.label} linked, but the sync failed: ${e.runtimeType} '
@@ -397,7 +400,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     await _onOAuthLogin(
       'Apple',
       _oauthSignInService.signInWithApple,
-      authRepository.loginWithApple,
+      (firebaseIdToken) => authRepository.loginWithApple(
+        firebaseIdToken,
+        authorizationCode: _oauthSignInService.takeAppleAuthorizationCode(),
+      ),
       event.onRelinkProvider,
       emit,
     );

@@ -51,8 +51,14 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
-  Future<TokenResponseModel> loginWithApple(String firebaseIdToken) async {
-    return remoteDataSource.loginWithApple(firebaseIdToken);
+  Future<TokenResponseModel> loginWithApple(
+    String firebaseIdToken, {
+    String? authorizationCode,
+  }) async {
+    return remoteDataSource.loginWithApple(
+      firebaseIdToken,
+      authorizationCode: authorizationCode,
+    );
   }
 
   @override
@@ -122,8 +128,14 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
-  Future<void> syncOAuthProviders(String firebaseIdToken) async {
-    return remoteDataSource.syncOAuthProviders(firebaseIdToken);
+  Future<void> syncOAuthProviders(
+    String firebaseIdToken, {
+    String? authorizationCode,
+  }) async {
+    return remoteDataSource.syncOAuthProviders(
+      firebaseIdToken,
+      authorizationCode: authorizationCode,
+    );
   }
 
   @override
