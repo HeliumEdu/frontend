@@ -821,6 +821,54 @@ void main() {
       );
     });
 
+    group('Apple sign-in', () {
+      late MockOAuthSignInService mockOAuthSignInService;
+
+      setUp(() {
+        mockOAuthSignInService = MockOAuthSignInService();
+        when(
+          () => mockOAuthSignInService.takeLinkedProvider(),
+        ).thenReturn(null);
+      });
+
+      blocTest<AuthBloc, AuthState>(
+        'sends the Apple authorization code with an Apple sign-in',
+        build: () {
+          when(
+            () => mockOAuthSignInService.signInWithApple(),
+          ).thenAnswer((_) async => 'apple-firebase-token');
+          when(
+            () => mockOAuthSignInService.takeAppleAuthorizationCode(),
+          ).thenReturn('apple-code');
+          when(
+            () => mockAuthRepository.loginWithApple(
+              any(),
+              authorizationCode: any(named: 'authorizationCode'),
+            ),
+          ).thenAnswer(
+            (_) async => TokenResponseModel(access: 'access', refresh: 'refresh'),
+          );
+          return AuthBloc(
+            authRepository: mockAuthRepository,
+            dioClient: mockDioClient,
+            oauthSignInService: mockOAuthSignInService,
+          );
+        },
+        act: (bloc) => bloc.add(
+          AppleLoginEvent(onRelinkProvider: (provider, {required removed}) async => false),
+        ),
+        expect: () => [isA<AuthLoading>(), isA<AuthLoggedIn>()],
+        verify: (_) {
+          verify(
+            () => mockAuthRepository.loginWithApple(
+              'apple-firebase-token',
+              authorizationCode: 'apple-code',
+            ),
+          ).called(1);
+        },
+      );
+    });
+
     group('OAuth sign-in that unlinked a provider', () {
       late MockOAuthSignInService mockOAuthSignInService;
 
@@ -990,6 +1038,36 @@ void main() {
                 'Microsoft',
               ]),
         ],
+      );
+
+      blocTest<AuthBloc, AuthState>(
+        'syncs a re-linked Apple sign-in with its authorization code',
+        build: () {
+          when(
+            () => mockOAuthSignInService.linkProvider(OAuthProvider.apple),
+          ).thenAnswer((_) async => 'linked-firebase-token');
+          when(
+            () => mockOAuthSignInService.takeAppleAuthorizationCode(),
+          ).thenReturn('apple-code');
+          when(
+            () => mockAuthRepository.syncOAuthProviders(
+              any(),
+              authorizationCode: any(named: 'authorizationCode'),
+            ),
+          ).thenAnswer((_) async {});
+          return givenGoogleSignInUnlinks(['apple']);
+        },
+        act: (bloc) => bloc.add(
+          GoogleLoginEvent(onRelinkProvider: (provider, {required removed}) async => true),
+        ),
+        verify: (_) {
+          verify(
+            () => mockAuthRepository.syncOAuthProviders(
+              'linked-firebase-token',
+              authorizationCode: 'apple-code',
+            ),
+          ).called(1);
+        },
       );
 
       blocTest<AuthBloc, AuthState>(

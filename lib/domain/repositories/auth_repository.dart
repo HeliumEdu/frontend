@@ -26,7 +26,10 @@ abstract class AuthRepository {
 
   Future<TokenResponseModel> loginWithGoogle(String firebaseIdToken);
 
-  Future<TokenResponseModel> loginWithApple(String firebaseIdToken);
+  Future<TokenResponseModel> loginWithApple(
+    String firebaseIdToken, {
+    String? authorizationCode,
+  });
 
   Future<TokenResponseModel> loginWithMicrosoft(String firebaseIdToken);
 
@@ -56,7 +59,10 @@ abstract class AuthRepository {
 
   Future<void> revokeApiToken();
 
-  Future<void> syncOAuthProviders(String firebaseIdToken);
+  Future<void> syncOAuthProviders(
+    String firebaseIdToken, {
+    String? authorizationCode,
+  });
 
   Future<void> removeOAuthProvider(String provider);
 

@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:heliumapp/core/cache_service.dart';
 import 'package:heliumapp/core/dio_client.dart';
@@ -28,6 +29,8 @@ void main() {
   late MockDioClient mockDioClient;
   late MockDio mockDio;
   late MockCacheService mockCacheService;
+
+  TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() {
     tz_data.initializeTimeZones();
@@ -289,6 +292,66 @@ void main() {
       });
     });
 
+    group('loginWithApple', () {
+      const timezoneChannel = MethodChannel('flutter_timezone');
+
+      setUp(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(timezoneChannel, (call) async => 'America/Chicago');
+      });
+
+      tearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(timezoneChannel, null);
+      });
+
+      test('posts the Apple authorization code when given', () async {
+        // GIVEN
+        when(
+          () => mockDio.post(any(), data: any(named: 'data')),
+        ).thenThrow(givenDioException(statusCode: 401, message: 'Unauthorized'));
+
+        // WHEN
+        await expectLater(
+          dataSource.loginWithApple(
+            'firebase-id-token',
+            authorizationCode: 'apple-code',
+          ),
+          throwsA(isA<HeliumException>()),
+        );
+
+        // THEN
+        final data =
+            verify(
+                  () => mockDio.post(any(), data: captureAny(named: 'data')),
+                ).captured.single
+                as Map<String, dynamic>;
+        expect(data['provider'], 'apple');
+        expect(data['authorization_code'], 'apple-code');
+      });
+
+      test('omits the authorization code when there is none', () async {
+        // GIVEN
+        when(
+          () => mockDio.post(any(), data: any(named: 'data')),
+        ).thenThrow(givenDioException(statusCode: 401, message: 'Unauthorized'));
+
+        // WHEN
+        await expectLater(
+          dataSource.loginWithApple('firebase-id-token'),
+          throwsA(isA<HeliumException>()),
+        );
+
+        // THEN
+        final data =
+            verify(
+                  () => mockDio.post(any(), data: captureAny(named: 'data')),
+                ).captured.single
+                as Map<String, dynamic>;
+        expect(data.containsKey('authorization_code'), isFalse);
+      });
+    });
+
     group('syncOAuthProviders', () {
       test('posts the Firebase ID token', () async {
         // GIVEN
@@ -304,6 +367,30 @@ void main() {
           () => mockDio.post(
             '/auth/user/oauthproviders/sync/',
             data: {'id_token': 'firebase-id-token'},
+          ),
+        ).called(1);
+      });
+
+      test('posts the Apple authorization code when given', () async {
+        // GIVEN
+        when(
+          () => mockDio.post(any(), data: any(named: 'data')),
+        ).thenAnswer((_) async => givenSuccessResponse(null, statusCode: 204));
+
+        // WHEN
+        await dataSource.syncOAuthProviders(
+          'firebase-id-token',
+          authorizationCode: 'apple-code',
+        );
+
+        // THEN
+        verify(
+          () => mockDio.post(
+            '/auth/user/oauthproviders/sync/',
+            data: {
+              'id_token': 'firebase-id-token',
+              'authorization_code': 'apple-code',
+            },
           ),
         ).called(1);
       });

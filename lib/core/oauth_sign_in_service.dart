@@ -48,6 +48,7 @@ class OAuthSignInService {
   _PendingLink? _pendingLink;
   String? _linkedProvider;
   OAuthProvider? _failedLinkProvider;
+  String? _appleAuthorizationCode;
 
   Future<void> _ensureInitialized() async {
     if (_initialized) return;
@@ -97,6 +98,7 @@ class OAuthSignInService {
 
     _linkedProvider = null;
     _failedLinkProvider = null;
+    _appleAuthorizationCode = null;
 
     try {
       _log.info(
@@ -116,6 +118,8 @@ class OAuthSignInService {
       if (userCredential == null) {
         return null;
       }
+
+      _appleAuthorizationCode = userCredential.additionalUserInfo?.authorizationCode;
 
       final String? firebaseIdToken = await userCredential.user!.getIdToken();
 
@@ -378,6 +382,7 @@ class OAuthSignInService {
           ? await user.linkWithPopup(authProvider)
           : await user.linkWithProvider(authProvider);
       _log.info('Linked ${provider.label} to the signed-in account');
+      _appleAuthorizationCode = userCredential.additionalUserInfo?.authorizationCode;
 
       return await userCredential.user!.getIdToken(true);
     } on FirebaseAuthException catch (e) {
@@ -396,6 +401,12 @@ class OAuthSignInService {
     final failedLinkProvider = _failedLinkProvider;
     _failedLinkProvider = null;
     return failedLinkProvider;
+  }
+
+  String? takeAppleAuthorizationCode() {
+    final appleAuthorizationCode = _appleAuthorizationCode;
+    _appleAuthorizationCode = null;
+    return appleAuthorizationCode;
   }
 
   Future<void> signOut() async {
