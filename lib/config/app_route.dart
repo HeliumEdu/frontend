@@ -24,6 +24,7 @@ class AppRoute {
   static const String notificationsScreen = '/notifications';
   static const String settingScreen = '/settings';
   static const String connectScreen = '/connect';
+  static const String shareScreen = '/share';
 
   // External redirects, served by another host (mirrored in terraform's rewrites-spa.js)
   static const String statusRedirect = '/status';

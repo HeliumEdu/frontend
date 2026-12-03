@@ -181,7 +181,10 @@ class _ConnectScreenState extends BasePageScreenState<ConnectScreen> {
     } else if (_isReturning) {
       return _buildReturning(context);
     } else if (authorization == null) {
-      return [const LoadingIndicator(expanded: false)];
+      return [
+        const LoadingIndicator(expanded: false),
+        const SizedBox(height: 25 - AppConstants.containerContentInset),
+      ];
     }
     return _buildConsent(context, authorization);
   }

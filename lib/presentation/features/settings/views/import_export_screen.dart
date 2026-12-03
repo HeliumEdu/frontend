@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:archive/archive.dart';
+import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,21 +10,24 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart';
-import 'package:heliumapp/config/locale_notifier.dart';
 import 'package:heliumapp/core/analytics_service.dart';
 import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/core/dio_client.dart';
 import 'package:heliumapp/core/dio_error_mapper.dart';
 import 'package:heliumapp/core/helium_exception.dart';
 import 'package:heliumapp/data/models/auth/user_settings_model.dart';
+import 'package:heliumapp/data/models/drop_down_item.dart';
 import 'package:heliumapp/data/models/planner/course_group_model.dart';
 import 'package:heliumapp/data/models/planner/course_model.dart';
 import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_bloc.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_bloc.dart';
+import 'package:heliumapp/presentation/features/settings/import_summary.dart';
+import 'package:heliumapp/presentation/features/settings/share_scope.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
+import 'package:heliumapp/presentation/ui/components/drop_down.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_text.dart';
@@ -67,6 +71,8 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
   bool _isImporting = false;
   bool _isExporting = false;
   _ExportFormat _exportFormat = _ExportFormat.heliumFile;
+  ShareScope? _exportScope;
+  ShareableSchedule? _shareableSchedule;
   bool _isImportingExample = false;
 
   // Populated only while a file is selected — the target picker's options.
@@ -374,6 +380,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
   }
 
   Widget _buildExportSection(BuildContext context) {
+    final scopeItems = _shareableSchedule?.pickerItems ?? const <DropDownItem<ShareScope>>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -397,15 +404,27 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
           onChanged: (format) {
             if (format == null) return;
             setState(() => _exportFormat = format);
+            if (format == _ExportFormat.sharedFile && _shareableSchedule == null) {
+              unawaited(_loadShareableSchedule());
+            }
           },
         ),
+        if (_exportFormat == _ExportFormat.sharedFile) ...[
+          const SizedBox(height: 16),
+          DropDown<ShareScope>(
+            label: AppLocalizations.of(context).shareScopeLabel,
+            initialValue: scopeItems.firstWhereOrNull((item) => !item.isDivider && item.value == _exportScope),
+            items: scopeItems,
+            onChanged: scopeItems.isEmpty ? null : (item) => setState(() => _exportScope = item?.value ?? _exportScope),
+          ),
+        ],
         const SizedBox(height: 16),
         HeliumElevatedButton(
           onPressed: _exportData,
           buttonText: AppLocalizations.of(context).importExportExportButton,
           icon: Icons.download_outlined,
           isLoading: _isExporting,
-          enabled: !_isExporting,
+          enabled: !_isExporting && (_exportFormat != _ExportFormat.sharedFile || _exportScope != null),
         ),
       ],
     );
@@ -417,6 +436,10 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       DropdownMenuItem(
         value: _ExportFormat.heliumFile,
         child: HeliumText(l10n.importExportHeliumFileOption, style: AppStyles.formText(context)),
+      ),
+      DropdownMenuItem(
+        value: _ExportFormat.sharedFile,
+        child: HeliumText(l10n.importExportSharedFileOption, style: AppStyles.formText(context)),
       ),
       DropdownMenuItem(
         enabled: false,
@@ -557,6 +580,25 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     return null;
   }
 
+  Future<void> _loadShareableSchedule() async {
+    try {
+      final schedule = await ShareableSchedule.load(context);
+      if (!mounted) return;
+      setState(() {
+        _shareableSchedule = schedule;
+        _exportScope ??= schedule.pickerItems.firstWhereOrNull((item) => !item.isDivider)?.value;
+      });
+    } on HeliumException catch (e) {
+      _log.warning('Failed to load shareable classes: ${e.runtimeType} code=${e.code}');
+      if (!mounted) return;
+      SnackBarHelper.show(
+        context,
+        AppLocalizations.of(context).importExportLoadClassesFailedMessage,
+        type: SnackType.error,
+      );
+    }
+  }
+
   Future<void> _loadImportTargets() async {
     setState(() {
       _isLoadingTargets = true;
@@ -639,9 +681,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       if (!mounted) return;
 
       if (response.statusCode == 200) {
-        final summary = _summarizeImport(
-          response.data as Map<String, dynamic>,
-        );
+        final summary = ImportSummary.fromCounts(response.data as Map<String, dynamic>);
 
         // The API answers 200 with zero counts when it recognized nothing.
         if (summary.importedNothing) {
@@ -710,26 +750,6 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     }
   }
 
-  _ImportSummary _summarizeImport(Map<String, dynamic> data) {
-    final l10n = AppLocalizations.of(context);
-    var total = 0;
-    final parts = <String>[];
-
-    for (final entity in _ImportedEntity.values) {
-      final count = data[entity.key] as int? ?? 0;
-      if (count == 0) continue;
-
-      total += count;
-
-      final description = entity.describe(count);
-      if (description != null) {
-        parts.add(description);
-      }
-    }
-
-    return _ImportSummary(total: total, description: parts.isEmpty ? '' : parts.reduce(l10n.commonListJoin));
-  }
-
   Future<void> _exportData() async {
     setState(() {
       _isExporting = true;
@@ -738,10 +758,19 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
 
     final format = _exportFormat;
     final calendar = format.calendar;
+    final isShared = format == _ExportFormat.sharedFile;
     try {
       final response = await _dioClient.dio.get<Uint8List>(
-        calendar == null ? ApiUrl.importExportExportUrl : ApiUrl.importExportExportIcsUrl,
-        queryParameters: calendar == null ? null : {'calendar': calendar},
+        isShared
+            ? ApiUrl.importExportExportSharedUrl
+            : calendar == null
+            ? ApiUrl.importExportExportUrl
+            : ApiUrl.importExportExportIcsUrl,
+        queryParameters: isShared
+            ? _exportScope!.queryParameters
+            : calendar == null
+            ? null
+            : {'calendar': calendar},
         options: _dioClient.cacheService.noCacheOptions().copyWith(
           responseType: ResponseType.bytes,
         ),
@@ -762,7 +791,11 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
         final contentDisposition = response.headers.value(
           'content-disposition',
         );
-        String filename = calendar == null ? 'Helium_backup.json' : 'Helium.ics';
+        String filename = isShared
+            ? 'Helium_shared.json'
+            : calendar == null
+            ? 'Helium_backup.json'
+            : 'Helium.ics';
         if (contentDisposition != null) {
           final match = RegExp(r'filename=(.+)').firstMatch(contentDisposition);
           if (match != null) {
@@ -874,6 +907,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
 
 enum _ExportFormat {
   heliumFile(null),
+  sharedFile(null),
   everything('all'),
   assignments('homework'),
   classSchedules('courseschedules'),
@@ -909,51 +943,4 @@ class _ImportTarget {
 
   @override
   int get hashCode => Object.hash(kind, id);
-}
-
-/// Every count the import API returns. Omitting one lets an import that landed
-/// rows summarize as empty.
-enum _ImportedEntity {
-  courseGroups('course_groups'),
-  courses('courses'),
-  courseSchedules('course_schedules'),
-  categories('categories'),
-  homework('homework'),
-  events('events'),
-  resourceGroups('resource_groups'),
-  resources('resources'),
-  reminders('reminders'),
-  notes('notes'),
-  externalCalendars('external_calendars');
-
-  final String key;
-
-  const _ImportedEntity(this.key);
-
-  /// The imported [count], or null for one that counts toward the total
-  /// without being named.
-  String? describe(int count) => switch (this) {
-    courseGroups || courseSchedules || resourceGroups => null,
-    courses => LocaleNotifier().localizations.importExportImportedClasses(count),
-    categories => LocaleNotifier().localizations.importExportImportedCategories(count),
-    homework => LocaleNotifier().localizations.importExportImportedAssignments(count),
-    events => LocaleNotifier().localizations.importExportImportedEvents(count),
-    resources => LocaleNotifier().localizations.importExportImportedResources(count),
-    reminders => LocaleNotifier().localizations.importExportImportedReminders(count),
-    notes => LocaleNotifier().localizations.importExportImportedNotes(count),
-    externalCalendars => LocaleNotifier().localizations.importExportImportedExternalCalendars(count),
-  };
-}
-
-class _ImportSummary {
-  final int total;
-  final String description;
-
-  const _ImportSummary({required this.total, required this.description});
-
-  bool get importedNothing => total == 0;
-
-  String get message => description.isEmpty
-      ? LocaleNotifier().localizations.importExportImportCompleteMessage
-      : LocaleNotifier().localizations.importExportImportedMessage(description);
 }

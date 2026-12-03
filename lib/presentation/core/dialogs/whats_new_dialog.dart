@@ -91,6 +91,13 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
                   children: [
                     _buildFeatureItem(
                       context,
+                      icon: Icons.share_outlined,
+                      title: AppLocalizations.of(context).whatsNewSharingTitle,
+                      description: AppLocalizations.of(context).whatsNewSharingDescription,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildFeatureItem(
+                      context,
                       icon: Icons.widgets_outlined,
                       title: AppLocalizations.of(context).whatsNewHomeScreenWidgetsTitle,
                       description: AppLocalizations.of(context).whatsNewHomeScreenWidgetsDescription,
@@ -101,13 +108,6 @@ class _WhatsNewDialogWidgetState extends State<_WhatsNewDialogWidget> {
                       icon: Icons.calculate_outlined,
                       title: AppLocalizations.of(context).whatsNewLetterGradesTitle,
                       description: AppLocalizations.of(context).whatsNewLetterGradesDescription,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildFeatureItem(
-                      context,
-                      icon: Icons.repeat,
-                      title: AppLocalizations.of(context).whatsNewRepeatingTitle,
-                      description: AppLocalizations.of(context).whatsNewRepeatingDescription,
                     ),
                     if (showDonationLink) ...[
                       const SizedBox(height: 8),

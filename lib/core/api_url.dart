@@ -120,6 +120,9 @@ class ApiUrl {
   static String plannerCourseGroupsDetailsUrl(int groupId) =>
       '/planner/coursegroups/$groupId/';
 
+  static String plannerCourseGroupsRotateShareTokenUrl(int groupId) =>
+      '/planner/coursegroups/$groupId/sharetoken/';
+
   static String plannerCourseGroupsCoursesListUrl(int groupId) =>
       '/planner/coursegroups/$groupId/courses/';
 
@@ -127,6 +130,11 @@ class ApiUrl {
     int groupId,
     int courseId,
   ) => '/planner/coursegroups/$groupId/courses/$courseId/';
+
+  static String plannerCourseGroupsCoursesRotateShareTokenUrl(
+    int groupId,
+    int courseId,
+  ) => '/planner/coursegroups/$groupId/courses/$courseId/sharetoken/';
 
   static const plannerCourseSchedulesUrl = '/planner/courseschedules/';
 
@@ -175,4 +183,10 @@ class ApiUrl {
   static const importExportExportIcsUrl = '/importexport/export/ics/';
   static const importExportExampleScheduleUrl =
       '/importexport/import/exampleschedule/';
+  static const importExportExportSharedUrl = '/importexport/export/shared/';
+  static String importExportSharePreviewUrl(String shareToken) =>
+      '/importexport/share/$shareToken/';
+
+  static String importExportShareImportUrl(String shareToken) =>
+      '/importexport/share/$shareToken/import/';
 }

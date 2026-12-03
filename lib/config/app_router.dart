@@ -34,6 +34,7 @@ import 'package:heliumapp/presentation/features/planner/views/planner_screen.dar
 import 'package:heliumapp/presentation/features/resources/views/resource_add_screen.dart';
 import 'package:heliumapp/presentation/features/resources/views/resources_screen.dart';
 import 'package:heliumapp/presentation/features/settings/views/settings_screen.dart';
+import 'package:heliumapp/presentation/features/settings/views/share_screen.dart';
 import 'package:heliumapp/presentation/navigation/shell/navigation_shell.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
@@ -153,6 +154,12 @@ void initializeRouter({String? initialLocation}) {
         path: AppRoute.connectScreen,
         pageBuilder: (context, state) => MaterialPage(
           child: ConnectScreen(query: state.uri.query),
+        ),
+      ),
+      GoRoute(
+        path: '${AppRoute.shareScreen}/:shareToken',
+        pageBuilder: (context, state) => MaterialPage(
+          child: ShareScreen(shareToken: state.pathParameters['shareToken']!),
         ),
       ),
       GoRoute(

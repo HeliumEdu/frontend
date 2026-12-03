@@ -172,6 +172,8 @@ class MockModels {
     int? gradeScaleTemplate,
   }) {
     return CourseGroupModel(
+      shareToken: '',
+      shareEnabled: false,
       id: id,
       title: title,
       startDate: startDate ?? DateTime.parse('2025-08-25'),
@@ -276,6 +278,8 @@ class MockModels {
     int? gradeScaleTemplate,
   }) {
     return CourseModel(
+      shareToken: '',
+      shareEnabled: false,
       id: id,
       title: title,
       startDate: startDate ?? DateTime.parse('2025-08-25'),

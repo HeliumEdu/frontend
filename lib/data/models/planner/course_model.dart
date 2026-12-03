@@ -27,6 +27,8 @@ class CourseModel extends BaseTitledModel {
   final int? numHomeworkCompleted;
   final int? numHomeworkGraded;
   final List<int> notes;
+  final String shareToken;
+  final bool shareEnabled;
 
   CourseModel({
     required super.id,
@@ -53,6 +55,8 @@ class CourseModel extends BaseTitledModel {
     this.numHomeworkCompleted,
     this.numHomeworkGraded,
     this.notes = const [],
+    required this.shareToken,
+    required this.shareEnabled,
   });
 
   factory CourseModel.fromJson(Map<String, dynamic> json) {
@@ -87,6 +91,8 @@ class CourseModel extends BaseTitledModel {
       numHomeworkCompleted: json['num_homework_completed'],
       numHomeworkGraded: json['num_homework_graded'],
       notes: json['notes'] != null ? List<int>.from(json['notes']) : [],
+      shareToken: json['share_token'],
+      shareEnabled: json['share_enabled'],
     );
   }
 
@@ -115,6 +121,8 @@ class CourseModel extends BaseTitledModel {
     int? numHomeworkCompleted,
     int? numHomeworkGraded,
     List<int>? notes,
+    String? shareToken,
+    bool? shareEnabled,
   }) {
     return CourseModel(
       id: id ?? this.id,
@@ -141,6 +149,8 @@ class CourseModel extends BaseTitledModel {
       numHomeworkCompleted: numHomeworkCompleted ?? this.numHomeworkCompleted,
       numHomeworkGraded: numHomeworkGraded ?? this.numHomeworkGraded,
       notes: notes ?? this.notes,
+      shareToken: shareToken ?? this.shareToken,
+      shareEnabled: shareEnabled ?? this.shareEnabled,
     );
   }
 }

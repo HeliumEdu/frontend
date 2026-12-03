@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:heliumapp/config/app_route.dart';
 import 'package:heliumapp/config/app_theme.dart' show seedColor;
+import 'package:heliumapp/core/api_url.dart';
 import 'package:heliumapp/data/models/drop_down_item.dart';
 import 'package:heliumapp/utils/date_time_helpers.dart';
 import 'package:heliumapp/utils/planner_helper.dart';
@@ -22,8 +25,12 @@ class AppConstants {
   static const supportConnectedAppsUrl = '$supportWhereToStartUrl/#connect-your-ai-assistant';
   static const supportFeedsUrl = '$_heliumBaseUrl/support/sync-and-integration/how-to-sync-helium-out-to-google-apple-or-other-calendars-using-feeds';
   static const supportImportExportUrl = '$_heliumBaseUrl/support/import-export-and-backup/importing-and-exporting-your-data';
+  static const supportSharingUrl = '$_heliumBaseUrl/support/classes/sharing-classes';
   static const supportGradesDashboardUrl = '$_heliumBaseUrl/support/grades-and-progress/understanding-the-grades-dashboard/';
   static const supportSchedulesUrl = '$_heliumBaseUrl/support/classes/class-meeting-schedules';
+
+  static String shareUrl(String shareToken) =>
+      '${kIsWeb ? Uri.base.origin : ApiUrl.baseUrl.replaceFirst('://api.', '://app.')}${AppRoute.shareScreen}/$shareToken';
 
   static const assignmentIcon = Icons.assignment_outlined;
   static const eventIcon = Icons.event_outlined;
@@ -58,6 +65,10 @@ class AppConstants {
   /// Cell edge to content in every table column, so the first and last
   /// columns' content also sits this far from the table's border.
   static const tableCellInset = 8.0;
+  /// Pointer-host scrollbar, slimmer than Flutter's default so it covers less
+  /// of the content it floats over while scrolling.
+  static const scrollbarThickness = 6.0;
+  static const scrollbarCrossAxisMargin = 1.0;
 
   static const textFitMinimumScale = 0.85;
   static const textFitMinimumFontSize = 11.0;

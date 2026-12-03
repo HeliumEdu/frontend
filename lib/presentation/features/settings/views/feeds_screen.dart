@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/core/api_url.dart';
@@ -11,6 +10,7 @@ import 'package:heliumapp/presentation/features/auth/bloc/auth_event.dart';
 import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
+import 'package:heliumapp/presentation/ui/components/shareable_link.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
 import 'package:heliumapp/presentation/ui/feedback/confirm_action_dialog.dart';
 import 'package:heliumapp/presentation/ui/feedback/info_container.dart';
@@ -21,7 +21,6 @@ import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:heliumapp/utils/url_helpers.dart';
-import 'package:share_plus/share_plus.dart';
 
 class FeedsScreen extends StatefulWidget {
   final UserModel user;
@@ -142,106 +141,7 @@ class _FeedsScreenState extends State<FeedsScreen> {
               ],
             ),
             const Divider(height: 24),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12.0,
-                          vertical: 12.0,
-                        ),
-                        decoration: BoxDecoration(
-                          color: context.colorScheme.surfaceContainer,
-                          borderRadius: BorderRadius.circular(10.0),
-                          border: Border.all(
-                            color: context.colorScheme.outline.withValues(
-                              alpha: 0.2,
-                            ),
-                          ),
-                        ),
-                        child: SelectableText(
-                          url,
-                          style: AppStyles.standardBodyTextLight(context),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: HeliumElevatedButton(
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: url));
-                          SnackBarHelper.show(
-                            context,
-                            copiedMessage,
-                            copyable: false,
-                          );
-                        },
-                        icon: Icons.copy_outlined,
-                        buttonText: MaterialLocalizations.of(context).copyButtonLabel,
-                        backgroundColor: color,
-                        minHeight: 36,
-                        // Standard density so the Copy and Share buttons stay a
-                        // consistent 36px on both mobile and web instead of the
-                        // adaptive density shrinking them on desktop.
-                        visualDensity: VisualDensity.standard,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Builder(
-                      builder: (buttonContext) => IconButton(
-                        onPressed: () async {
-                          final box =
-                              buttonContext.findRenderObject() as RenderBox?;
-                          final sharePositionOrigin = box != null
-                              ? box.localToGlobal(Offset.zero) & box.size
-                              : null;
-
-                          try {
-                            await SharePlus.instance.share(
-                              ShareParams(
-                                text: url,
-                                sharePositionOrigin: sharePositionOrigin,
-                              ),
-                            );
-                          } on PlatformException {
-                            final context =
-                                rootScaffoldMessengerKey.currentContext;
-                            if (context != null && context.mounted) {
-                              SnackBarHelper.show(
-                                context,
-                                AppLocalizations.of(context).feedsShareFailedMessage,
-                                type: SnackType.error,
-                              );
-                            }
-                          }
-                        },
-                        icon: Icon(
-                          Icons.share_outlined,
-                          color: color,
-                          semanticLabel: MaterialLocalizations.of(context).shareButtonLabel,
-                        ),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 36,
-                          minHeight: 36,
-                        ),
-                        style: IconButton.styleFrom(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          backgroundColor: color.withValues(alpha: 0.12),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+            ShareableLink(url: url, copiedMessage: copiedMessage, color: color),
           ],
         ),
       ),

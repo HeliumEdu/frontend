@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:heliumapp/config/semantic_colors.dart';
 import 'package:heliumapp/core/contrast_service.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
+import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
@@ -99,6 +100,12 @@ class AppTheme {
         backgroundColor: colorScheme.surface,
         foregroundColor: colorScheme.onSurface,
       ),
+      scrollbarTheme: PlatformBehavior.isDesktopHost
+          ? const ScrollbarThemeData(
+              thickness: WidgetStatePropertyAll(AppConstants.scrollbarThickness),
+              crossAxisMargin: AppConstants.scrollbarCrossAxisMargin,
+            )
+          : null,
       cardTheme: CardThemeData(
         color: colorScheme.surface,
         margin: const EdgeInsets.only(bottom: 12),

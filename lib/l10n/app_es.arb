@@ -1704,6 +1704,7 @@
   "importExportNothingExportedMessage": "No se exportó nada.",
   "importExportNothingToImportMessage": "No hay nada que importar de este archivo.",
   "importExportReimportExampleButton": "Reimportar horario de ejemplo",
+  "importExportSharedFileOption": "Archivo de Helium para compartir (sin datos confidenciales)",
   "linkedNoteBothChangedAtDeleteMessage": "{item, select, assignment{Esta tarea y su nota cambiaron en otro dispositivo después de que la abrieras, la última vez {when}. ¿Guardar tus cambios y eliminar la nota?} event{Este evento y su nota cambiaron en otro dispositivo después de que lo abrieras, la última vez {when}. ¿Guardar tus cambios y eliminar la nota?} class{Esta clase y su nota cambiaron en otro dispositivo después de que la abrieras, la última vez {when}. ¿Guardar tus cambios y eliminar la nota?} resource{Este recurso y su nota cambiaron en otro dispositivo después de que lo abrieras, la última vez {when}. ¿Guardar tus cambios y eliminar la nota?} other{Este elemento y su nota cambiaron en otro dispositivo después de que lo abrieras, la última vez {when}. ¿Guardar tus cambios y eliminar la nota?}}",
   "@linkedNoteBothChangedAtDeleteMessage": {
     "description": "Shown when both the item and its note changed on another device and the user cleared the note to delete it, with when that device last saved.",
@@ -3257,6 +3258,41 @@
   "settingsTooltip": "Ajustes",
   "setupAccountPreparingMessage": "Preparando todo...",
   "setupAccountTimedOutMessage": "Vuelve a iniciar sesión para continuar.",
+  "shareCourseGroupLabel": "Agregar clase a",
+  "shareEnabledLabel": "Compartir",
+  "@shareEnabledLabel": {
+    "description": "Label of the switch that turns a share link on or off."
+  },
+  "shareFailedMessage": "No se pudo actualizar el enlace para compartir.",
+  "shareGroupGradeScaleMessage": "Esta clase usará la escala de calificaciones de este grupo.",
+  "shareInfo": "La función de compartir permite que otros agreguen una copia de un grupo o clase, sin datos confidenciales.",
+  "@shareInfo": {
+    "description": "Explains the Share dialog."
+  },
+  "shareLinkCopiedMessage": "Enlace para compartir copiado.",
+  "shareNewGroupOption": "Crear un nuevo grupo",
+  "shareRequestMessage": "{scope, select, group{¿Agregar este grupo a tu Helium?} other{¿Agregar esta clase a tu Helium?}}",
+  "@shareRequestMessage": {
+    "placeholders": {
+      "scope": {
+        "type": "String",
+        "description": "group when the link shares a group of classes, class when it shares one class."
+      }
+    }
+  },
+  "shareResourceGroupLabel": "Agregar recursos a",
+  "shareRotateMessage": "Al renovarlo, se reemplaza este enlace, así que el actual dejará de funcionar y tendrás que compartir el nuevo. Las copias ya agregadas no se ven afectadas.",
+  "shareRotateTitle": "Renovar enlace para compartir",
+  "shareScopeLabel": "Grupo o clase",
+  "shareSkipResourcesOption": "No agregar recursos",
+  "@shareSkipResourcesOption": {
+    "description": "Option under 'Add resources to' that imports a shared group or class without its resources."
+  },
+  "shareTitle": "Horario compartido",
+  "@shareTitle": {
+    "description": "Title of the screen a share link opens."
+  },
+  "shareUnavailableMessage": "Este enlace no está disponible. Pídele a quien lo compartió que vuelva a activar la opción de compartir o que te dé un nuevo enlace.",
   "signInButton": "Iniciar sesión",
   "signInForgotPasswordLink": "¿Olvidaste tu contraseña?",
   "signInMethodRemoveLabel": "Eliminar {provider}",
@@ -3504,7 +3540,7 @@
   },
   "whatsNewLetterGradesDescription": "Elige la escala de calificaciones de tu escuela para ver calificaciones con letras y luego agrega créditos a tus clases para seguir tu promedio",
   "whatsNewLetterGradesTitle": "Calificaciones con letras y promedio",
-  "whatsNewRepeatingDescription": "Ahora las tareas y los eventos pueden repetirse, así que una lectura semanal o una reunión mensual solo hay que agregarla una vez",
-  "whatsNewRepeatingTitle": "Tareas y eventos recurrentes",
+  "whatsNewSharingDescription": "Comparte una clase o un grupo completo con un enlace, y cualquiera podrá agregar una copia a su propio Helium, sin datos confidenciales (calificaciones, completado, prioridades, notas, recordatorios, archivos adjuntos)",
+  "whatsNewSharingTitle": "Compartir clases",
   "whatsNewTitle": "¿Qué hay de nuevo?"
 }

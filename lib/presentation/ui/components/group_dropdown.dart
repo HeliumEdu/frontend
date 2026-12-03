@@ -16,6 +16,7 @@ class GroupDropdown<T extends BaseTitledModel> extends StatelessWidget {
   final bool isReadOnly;
   final VoidCallback? onCreate;
   final Function(T)? onEdit;
+  final Function(T)? onShare;
   final T? initialSelection;
 
   /// Determines whether a given group shows edit/delete controls. Defaults
@@ -30,6 +31,7 @@ class GroupDropdown<T extends BaseTitledModel> extends StatelessWidget {
     this.isReadOnly = false,
     this.onCreate,
     this.onEdit,
+    this.onShare,
     this.initialSelection,
     this.isEditable,
   });
@@ -109,6 +111,19 @@ class GroupDropdown<T extends BaseTitledModel> extends StatelessWidget {
         ? []
         : [
             const SizedBox(width: 12),
+            if (onShare case final onShare?) ...[
+              HeliumIconButton(
+                onPressed: () {
+                  if (Navigator.canPop(context)) {
+                    Navigator.pop(context);
+                  }
+                  onShare(item);
+                },
+                icon: Icons.share_outlined,
+                label: MaterialLocalizations.of(context).shareButtonLabel,
+              ),
+              const SizedBox(width: 8),
+            ],
             HeliumIconButton(
               onPressed: () {
                 if (Navigator.canPop(context)) {
