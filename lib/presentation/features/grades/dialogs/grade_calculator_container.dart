@@ -11,7 +11,7 @@ import 'package:heliumapp/presentation/features/grades/dialogs/grade_calculator_
 import 'package:heliumapp/presentation/features/grades/dialogs/grade_calculator_gpa.dart';
 import 'package:heliumapp/presentation/features/grades/dialogs/grade_projection_tab.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/grade_label.dart';
 import 'package:heliumapp/presentation/ui/components/grade_point_label.dart';
 import 'package:heliumapp/presentation/ui/components/helium_text.dart';
@@ -258,7 +258,7 @@ class _GradeCalculatorContainerState extends State<GradeCalculatorContainer>
         ),
         if (course.gradeScale.isNotEmpty) ...[
           const SizedBox(height: 12),
-          DropDown<GradeCalculatorMode>(
+          HeliumDropdown<GradeCalculatorMode>(
             key: ValueKey(_mode),
             label: AppLocalizations.of(context).gradeCalculatorCalculateForLabel,
             initialValue: modes[_mode.index],

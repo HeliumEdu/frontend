@@ -36,7 +36,7 @@ import 'package:heliumapp/presentation/features/shared/controllers/basic_form_co
 import 'package:heliumapp/presentation/ui/components/account_email_field.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/sign_in_methods_menu.dart';
 import 'package:heliumapp/presentation/ui/components/support_helium_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/confirm_action_dialog.dart';
@@ -1287,7 +1287,7 @@ class _SettingsScreenState extends BasePageScreenState<SettingsScreen> {
                           Row(
                             children: [
                               Expanded(
-                                child: LabelAndTextFormField(
+                                child: HeliumTextFormField(
                                   key: const Key(
                                     SettingsScreen.deleteAccountPasswordField,
                                   ),

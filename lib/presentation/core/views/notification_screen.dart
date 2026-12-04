@@ -31,7 +31,7 @@ import 'package:heliumapp/presentation/features/shared/bloc/notification_count/n
 import 'package:heliumapp/presentation/features/shared/bloc/notification_count/notification_count_state.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/generic_label.dart';
-import 'package:heliumapp/presentation/ui/components/non_touch_selectable_text.dart';
+import 'package:heliumapp/presentation/ui/components/helium_selectable_text.dart';
 import 'package:heliumapp/presentation/ui/feedback/empty_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
@@ -600,7 +600,7 @@ class _NotificationsScreenState
                     ),
 
                     const SizedBox(height: 4),
-                    NonTouchSelectableText(
+                    HeliumSelectableText(
                       notification.body,
                       style: AppStyles.standardBodyTextLight(context).copyWith(
                         color: context.colorScheme.onSurface.withValues(
@@ -612,7 +612,7 @@ class _NotificationsScreenState
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        NonTouchSelectableText(
+                        HeliumSelectableText(
                           plannerItem != null
                               ? HeliumDateTime.formatDateTimeRange(
                                   HeliumDateTime.toLocal(

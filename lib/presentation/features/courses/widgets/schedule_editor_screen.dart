@@ -13,8 +13,8 @@ import 'package:heliumapp/presentation/features/courses/bloc/course_state.dart';
 import 'package:heliumapp/presentation/features/courses/constants/schedule_constants.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_picker_field.dart';
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
 import 'package:heliumapp/presentation/ui/components/weekday_selector.dart';
@@ -491,7 +491,7 @@ class _ScheduleEditorScreenState extends BaseDialogState<ScheduleEditorScreen>
       children: [
         Text(AppLocalizations.of(context).scheduleRotationTitle, style: AppStyles.featureText(context)),
         const SizedBox(height: 14),
-        DropDown<int>(
+        HeliumDropdown<int>(
           initialValue: templateItems.firstWhere(
             (item) => item.id == _template,
           ),

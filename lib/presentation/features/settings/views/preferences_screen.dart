@@ -15,7 +15,7 @@ import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_bloc.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_event.dart';
 import 'package:heliumapp/presentation/features/courses/bloc/course_state.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
 import 'package:heliumapp/presentation/ui/feedback/warning_container.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
@@ -217,7 +217,7 @@ class PreferencesScreenState extends State<PreferencesScreen> {
             _buildRegionalFormatFields(),
 
             _buildSectionHeader(AppLocalizations.of(context).preferencesPlannerSection),
-            DropDown(
+            HeliumDropdown(
               label: AppLocalizations.of(context).preferencesDefaultViewLabel,
               initialValue: CalendarConstants.defaultViewItems.firstWhere(
                 (dv) => dv.value == _selectedDefaultView,
@@ -283,7 +283,7 @@ class PreferencesScreenState extends State<PreferencesScreen> {
               ),
 
             _buildSectionHeader(AppLocalizations.of(context).preferencesCalendarSection),
-            DropDown(
+            HeliumDropdown(
               label: AppLocalizations.of(context).preferencesWeekStartsOnLabel,
               initialValue: CalendarConstants.dayNamesItems.firstWhere(
                 (fd) => fd.value == _selectedWeekStartsOn,
@@ -429,7 +429,7 @@ class PreferencesScreenState extends State<PreferencesScreen> {
             ),
 
             _buildSectionHeader(AppLocalizations.of(context).preferencesRemindersSection),
-            DropDown(
+            HeliumDropdown(
               label: AppLocalizations.of(context).preferencesDefaultReminderLabel,
               initialValue: reminderTypeItems.firstWhere(
                 (rt) => rt.value == _selectedReminderType,
@@ -454,7 +454,7 @@ class PreferencesScreenState extends State<PreferencesScreen> {
               controller: _reminderOffsetController,
               maxValue: 100,
               maxSpinnerWidth: 120,
-              trailing: DropDown(
+              trailing: HeliumDropdown(
                 initialValue: ReminderConstants.offsetTypeItems.firstWhere(
                   (rot) => rot.value == _selectedReminderOffsetType,
                 ),
@@ -633,7 +633,7 @@ class PreferencesScreenState extends State<PreferencesScreen> {
       for (final (index, language) in HeliumLocale.supportedLanguages.indexed)
         DropDownItem<String>(id: index, value: language, label: HeliumLocale.nativeNames[language]!),
     ];
-    return DropDown<String>(
+    return HeliumDropdown<String>(
       key: const Key(PreferencesScreen.languageField),
       label: l10n.preferencesLanguageLabel,
       initialValue: items.firstWhere((item) => item.value == _selectedLanguage),

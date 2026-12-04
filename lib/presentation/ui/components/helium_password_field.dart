@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/l10n/app_localizations.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 
 class HeliumPasswordField extends StatefulWidget {
   final String? label;
@@ -36,7 +36,7 @@ class _HeliumPasswordFieldState extends State<HeliumPasswordField> {
 
   @override
   Widget build(BuildContext context) {
-    return LabelAndTextFormField(
+    return HeliumTextFormField(
       label: widget.label,
       hintText: widget.hintText ?? '',
       prefixIcon: widget.prefixIcon,

@@ -9,7 +9,7 @@ import 'package:heliumapp/presentation/features/settings/controllers/change_emai
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_password_field.dart';
 import 'package:heliumapp/presentation/ui/layout/helium_full_screen_scroll_view.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/feedback/warning_container.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
@@ -129,7 +129,7 @@ class ChangeEmailScreenState extends State<ChangeEmailScreen> {
                   ),
                   const SizedBox(height: 16),
                 ],
-                LabelAndTextFormField(
+                HeliumTextFormField(
                   label: AppLocalizations.of(context).changeEmailNewEmailLabel,
                   autofocus: PlatformBehavior.autofocusesOnOpen,
                   prefixIcon: Icons.email_outlined,

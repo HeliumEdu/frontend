@@ -59,11 +59,14 @@ class HeliumElevatedButton extends StatefulWidget {
     );
   }
 
-  /// The label color on [backgroundColor]: the theme's on-primary label, or
-  /// whichever of black or white reads better when that falls below WCAG AA.
+  /// The label color on [backgroundColor]: the theme's on-primary label on the
+  /// brand primary, or whichever of black or white reads better when that
+  /// falls below WCAG AA on another color.
   static Color labelColor(ColorScheme colorScheme, Color? backgroundColor) {
     final onPrimary = AppTheme.onPrimaryText(colorScheme);
-    if (backgroundColor == null || HeliumColors.contrastRatio(onPrimary, backgroundColor) >= 4.5) {
+    if (backgroundColor == null ||
+        backgroundColor == colorScheme.primary ||
+        HeliumColors.contrastRatio(onPrimary, backgroundColor) >= 4.5) {
       return onPrimary;
     }
     return HeliumColors.highestContrastTextColor(backgroundColor);

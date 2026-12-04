@@ -792,7 +792,9 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
                                     tablet: 16,
                                     desktop: 16,
                                   ),
-                                  color: context.colorScheme.onSurface,
+                                  color: context.colorScheme.onSurface.withValues(
+                                    alpha: 0.6,
+                                  ),
                                 ),
                               ),
                             ],

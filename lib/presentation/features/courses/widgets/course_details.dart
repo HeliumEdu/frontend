@@ -28,7 +28,7 @@ import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/flow/multi_step_container.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_picker_field.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
@@ -194,7 +194,7 @@ class CourseDetailsState extends State<CourseDetails>
                 children: [
                   Text(AppLocalizations.of(context).courseDetailsStep, style: AppStyles.featureText(context)),
                   const SizedBox(height: 14),
-                  LabelAndTextFormField(
+                  HeliumTextFormField(
                     label: AppLocalizations.of(context).courseTitleLabel,
                     autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
                     controller: formController.titleController,
@@ -211,7 +211,7 @@ class CourseDetailsState extends State<CourseDetails>
                     onToTap: () => _selectDate(context, false),
                   ),
                   const SizedBox(height: 14),
-                  LabelAndTextFormField(
+                  HeliumTextFormField(
                     label: AppLocalizations.of(context).courseWebsiteLabel,
                     controller: formController.urlController,
                     validator: BasicFormController.validateUrl,
@@ -234,7 +234,7 @@ class CourseDetailsState extends State<CourseDetails>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: LabelAndTextFormField(
+                        child: HeliumTextFormField(
                           label: AppLocalizations.of(context).courseTeacherLabel,
                           controller: formController.teacherNameController,
                           onChanged: (_) => formController.markChanged(),
@@ -242,7 +242,7 @@ class CourseDetailsState extends State<CourseDetails>
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: LabelAndTextFormField(
+                        child: HeliumTextFormField(
                           label: AppLocalizations.of(context).courseTeacherEmailLabel,
                           controller: formController.teacherEmailController,
                           onChanged: (_) => formController.markChanged(),
@@ -286,7 +286,7 @@ class CourseDetailsState extends State<CourseDetails>
                         if (!formController.isOnline) ...[
                           const SizedBox(width: 12),
                           Expanded(
-                            child: LabelAndTextFormField(
+                            child: HeliumTextFormField(
                               label: AppLocalizations.of(context).courseLocationLabel,
                               controller: formController.roomController,
                               onChanged: (_) => formController.markChanged(),
