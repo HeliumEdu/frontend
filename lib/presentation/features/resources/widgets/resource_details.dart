@@ -28,9 +28,9 @@ import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/resource_constants.dart';
 import 'package:heliumapp/utils/snack_bar_helpers.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/notes_editor.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
@@ -187,7 +187,7 @@ class ResourceDetailsState extends State<ResourceDetails>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  LabelAndTextFormField(
+                  HeliumTextFormField(
                     label: AppLocalizations.of(context).resourceTitleLabel,
                     autofocus: PlatformBehavior.autofocusesOnOpen,
                     focusNode: _titleFocusNode,
@@ -198,7 +198,7 @@ class ResourceDetailsState extends State<ResourceDetails>
                     onFieldSubmitted: (value) => (widget.onSubmitRequested ?? onSubmit).call(),
                   ),
                   const SizedBox(height: 14),
-                  DropDown<ResourceGroupModel>(
+                  HeliumDropdown<ResourceGroupModel>(
                     label: AppLocalizations.of(context).resourceGroupLabel,
                     initialValue: _groupItems.firstWhereOrNull(
                       (item) => item.id == formController.selectedResourceGroupId,
@@ -239,7 +239,7 @@ class ResourceDetailsState extends State<ResourceDetails>
                     ),
                   ),
                   const SizedBox(height: 14),
-                  DropDown(
+                  HeliumDropdown(
                     label: AppLocalizations.of(context).resourceStatusLabel,
                     initialValue: ResourceConstants.statusItems.firstWhere(
                       (mc) => mc.id == formController.selectedStatus,
@@ -253,7 +253,7 @@ class ResourceDetailsState extends State<ResourceDetails>
                     },
                   ),
                   const SizedBox(height: 14),
-                  DropDown(
+                  HeliumDropdown(
                     label: AppLocalizations.of(context).resourceConditionLabel,
                     initialValue: ResourceConstants.conditionItems.firstWhere(
                       (mc) => mc.id == formController.selectedCondition,
@@ -267,7 +267,7 @@ class ResourceDetailsState extends State<ResourceDetails>
                     },
                   ),
                   const SizedBox(height: 14),
-                  LabelAndTextFormField(
+                  HeliumTextFormField(
                     label: AppLocalizations.of(context).resourceWebsiteLabel,
                     controller: formController.urlController,
                     validator: BasicFormController.validateUrl,
@@ -286,7 +286,7 @@ class ResourceDetailsState extends State<ResourceDetails>
                     ),
                   ),
                   const SizedBox(height: 14),
-                  LabelAndTextFormField(
+                  HeliumTextFormField(
                     label: AppLocalizations.of(context).resourcePriceLabel,
                     controller: formController.priceController,
                     onChanged: (_) => formController.markChanged(),

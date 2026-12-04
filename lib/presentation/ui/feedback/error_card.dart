@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:heliumapp/config/analytics_event.dart';
 import 'package:heliumapp/config/app_theme.dart';
@@ -30,9 +32,27 @@ class ErrorCard extends StatefulWidget {
 }
 
 class _ErrorCardState extends State<ErrorCard> {
+  Timer? _shownTimer;
+
   @override
   void initState() {
     super.initState();
+    _shownTimer = Timer(const Duration(seconds: 1), _logShownInForeground);
+  }
+
+  @override
+  void dispose() {
+    _shownTimer?.cancel();
+    super.dispose();
+  }
+
+  void _logShownInForeground() {
+    final lifecycleState = WidgetsBinding.instance.lifecycleState;
+    if (lifecycleState == AppLifecycleState.paused ||
+        lifecycleState == AppLifecycleState.hidden ||
+        lifecycleState == AppLifecycleState.detached) {
+      return;
+    }
     AnalyticsService().logEvent(
       name: AnalyticsEvent.debugErrorDisplay,
       parameters: {

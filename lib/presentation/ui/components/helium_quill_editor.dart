@@ -1,30 +1,24 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill/quill_delta.dart';
 import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
+import 'package:heliumapp/utils/quill_clipboard.dart';
 import 'package:heliumapp/utils/quill_helpers.dart';
 import 'package:heliumapp/utils/quill_html_sanitizers.dart';
 import 'package:heliumapp/utils/quill_paste.dart';
-import 'package:quill_native_bridge/quill_native_bridge.dart';
-import 'package:vsc_quill_delta_to_html/vsc_quill_delta_to_html.dart';
 
-/// - **Web inbound**: intercepts the browser `paste` event (no clipboard-read
-///   permission) and converts clipboard HTML via [HtmlToDelta].
-/// - **Web outbound**: intercepts the browser `copy` event (no clipboard-write
-///   permission) and writes both `text/html` and `text/plain` to the
-///   clipboard so rich formatting survives paste into external apps.
-/// - **Same-tab**: caches the copied [Delta] so an in-app copy/paste round-
-///   trip preserves formatting even though Flutter web never calls
-///   `clipboardSelection()`.
-/// - **Mobile outbound**: overrides [CopySelectionTextIntent] to write HTML
-///   to the native clipboard via [QuillNativeBridge].
+/// Copy and paste keep a note's formatting, through [QuillClipboard]:
 ///
-/// The static Delta cache is shared across all [HeliumQuillEditor] instances
-/// so a copy in one Helium editor can be pasted into another within the same
-/// browser tab.
+/// - **Outbound**: copy and cut, from the keyboard or the selection menu, put
+///   both HTML and plain text on the clipboard. On web, the browser `copy`
+///   and `cut` events (no clipboard-write permission) carry them.
+/// - **Within the app**: a paste of Helium's own last copy, in this editor or
+///   another, restores its formatting exactly.
+/// - **Web inbound**: intercepts the browser `paste` event (no clipboard-read
+///   permission) and converts clipboard HTML via [HtmlToDelta]. Elsewhere,
+///   flutter_quill's own rich paste converts it.
 class HeliumQuillEditor extends StatefulWidget {
   final QuillController controller;
 
@@ -54,11 +48,6 @@ class _HeliumQuillEditorState extends State<HeliumQuillEditor> {
   late final ScrollController _scrollController;
   void Function()? _removeWebClipboardListeners;
 
-  // Shared across all instances so a copy in one Helium editor can be
-  // pasted in another within the same browser tab.
-  static String _webCopiedPlainText = '';
-  static Delta _webCopiedDelta = Delta();
-
   FocusNode get _effectiveFocusNode => widget.focusNode ?? _ownFocusNode;
 
   @override
@@ -68,7 +57,8 @@ class _HeliumQuillEditorState extends State<HeliumQuillEditor> {
     _scrollController = ScrollController();
     _removeWebClipboardListeners = registerQuillClipboardListeners(
       isEditorFocused: () => _effectiveFocusNode.hasFocus,
-      onCopy: _captureWebCopy,
+      onCopy: ({required cut}) =>
+          QuillClipboard.capture(widget.controller, cut: cut),
       onPaste: _handleWebPaste,
     );
   }
@@ -79,34 +69,6 @@ class _HeliumQuillEditorState extends State<HeliumQuillEditor> {
     _ownFocusNode.dispose();
     _scrollController.dispose();
     super.dispose();
-  }
-
-  ({String html, String plain})? _captureWebCopy() {
-    final sel = widget.controller.selection;
-    if (!sel.isValid || sel.isCollapsed) return null;
-    final plain = widget.controller.document
-        .getPlainText(sel.start, sel.end - sel.start);
-    final delta =
-        widget.controller.document.toDelta().slice(sel.start, sel.end);
-    _webCopiedPlainText = plain;
-    _webCopiedDelta = delta;
-    return (html: _deltaToHtml(delta), plain: plain);
-  }
-
-  Future<void> _handleMobileCopy() async {
-    final sel = widget.controller.selection;
-    if (!sel.isValid || sel.isCollapsed) return;
-    final plain = widget.controller.document
-        .getPlainText(sel.start, sel.end - sel.start);
-    final delta =
-        widget.controller.document.toDelta().slice(sel.start, sel.end);
-    final html = _deltaToHtml(delta);
-    final bridge = QuillNativeBridge();
-    if (await bridge.isSupported(QuillNativeBridgeFeature.copyHtmlToClipboard)) {
-      await bridge.copyHtmlToClipboard(html);
-    } else {
-      await Clipboard.setData(ClipboardData(text: plain));
-    }
   }
 
   void _handleWebPaste(String? html, String? plainText) {
@@ -122,19 +84,12 @@ class _HeliumQuillEditorState extends State<HeliumQuillEditor> {
     final len = sel.isValid ? sel.end - sel.start : 0;
     final end = start + len;
 
-    // Within-app copy: match against our own browser-copy cache. Flutter web
-    // never calls clipboardSelection(), so Quill's static cache is always
-    // empty; we maintain our own via the copy event listener.
-    if (plainText != null &&
-        plainText.trimRight() == _webCopiedPlainText.trimRight() &&
-        _webCopiedPlainText.isNotEmpty &&
-        _webCopiedDelta.isNotEmpty) {
-      widget.controller.replaceText(
-        start,
-        len,
-        _webCopiedDelta,
-        TextSelection.collapsed(offset: end),
-      );
+    if (QuillClipboard.pasteCopied(
+      widget.controller,
+      plainText,
+      start: start,
+      length: len,
+    )) {
       return;
     }
 
@@ -179,25 +134,16 @@ class _HeliumQuillEditorState extends State<HeliumQuillEditor> {
     }
   }
 
-  String _deltaToHtml(Delta delta) {
-    final ops = delta.toJson().cast<Map<String, dynamic>>();
-    return QuillDeltaToHtmlConverter(
-      ops,
-      ConverterOptions(
-        sanitizerOptions: OpAttributeSanitizerOptions(
-          allow8DigitHexColors: true,
-        ),
-      ),
-    ).convert();
-  }
-
   @override
   Widget build(BuildContext context) {
     return Actions(
       actions: {
         if (!kIsWeb)
           CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(
-            onInvoke: (_) => _handleMobileCopy(),
+            onInvoke: (intent) => QuillClipboard.copy(
+              widget.controller,
+              cut: intent.collapseSelection,
+            ),
           ),
       },
       child: Semantics(
@@ -234,7 +180,45 @@ class _HeliumQuillEditorState extends State<HeliumQuillEditor> {
     if (PlatformBehavior.opensNoteLinksOnClick) {
       config = config.copyWith(customRecognizerBuilder: clickToOpenNoteLink);
     }
+    if (!kIsWeb) {
+      config = config.copyWith(contextMenuBuilder: _buildContextMenu);
+    }
     return config;
+  }
+
+  /// Quill's own selection menu, with Copy and Cut keeping the formatting.
+  Widget _buildContextMenu(BuildContext context, QuillRawEditorState state) {
+    final buttonItems = [
+      for (final item in state.contextMenuButtonItems)
+        switch (item.type) {
+          ContextMenuButtonType.copy => item.copyWith(
+            onPressed: () => _copyFromMenu(state, cut: false),
+          ),
+          ContextMenuButtonType.cut => item.copyWith(
+            onPressed: () => _copyFromMenu(state, cut: true),
+          ),
+          _ => item,
+        },
+    ];
+    return TextFieldTapRegion(
+      child: AdaptiveTextSelectionToolbar.buttonItems(
+        buttonItems: buttonItems,
+        anchors: state.contextMenuAnchors,
+      ),
+    );
+  }
+
+  void _copyFromMenu(QuillRawEditorState state, {required bool cut}) {
+    final selectionEnd = widget.controller.selection.end;
+    QuillClipboard.copy(widget.controller, cut: cut);
+    state.bringIntoView(state.textEditingValue.selection.extent);
+    state.hideToolbar();
+    if (!cut) {
+      widget.controller.updateSelection(
+        TextSelection.collapsed(offset: selectionEnd),
+        ChangeSource.local,
+      );
+    }
   }
 
   /// Hides the keyboard when the user drags the note's content, as

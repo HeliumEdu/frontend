@@ -30,7 +30,7 @@ import 'package:heliumapp/presentation/features/settings/widgets/share_counts.da
 import 'package:heliumapp/presentation/features/settings/widgets/share_details.dart';
 import 'package:heliumapp/presentation/ui/components/account_email_field.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
@@ -337,7 +337,7 @@ class _ShareScreenState extends BasePageScreenState<ShareScreen> {
       ?skipItem,
       for (final group in groups) DropDownItem<T>(id: group.id, value: group, label: group.title),
     ];
-    return DropDown<T>(
+    return HeliumDropdown<T>(
       label: label,
       initialValue: isSkipped
           ? skipItem

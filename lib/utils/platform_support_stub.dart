@@ -17,13 +17,32 @@ Future<void> initialize() async {
   if (_isIOSAppOnMac) _channel.setMethodCallHandler(_onNativeCall);
 }
 
-Future<void> _onNativeCall(MethodCall call) async {
+Future<Object?> _onNativeCall(MethodCall call) async {
   switch (call.method) {
     case 'escapePressed':
       _deliverEscape();
+      return null;
+    case 'editMenuAction':
+      return _deliverEditMenuAction(call.arguments as String);
     default:
       throw MissingPluginException(call.method);
   }
+}
+
+bool _deliverEditMenuAction(String action) {
+  final context = FocusManager.instance.primaryFocus?.context;
+  final Intent intent = switch (action) {
+    'copy' => CopySelectionTextIntent.copy,
+    'cut' => const CopySelectionTextIntent.cut(SelectionChangedCause.keyboard),
+    'paste' => const PasteTextIntent(SelectionChangedCause.keyboard),
+    _ => throw ArgumentError(action),
+  };
+  if (context == null ||
+      Actions.maybeFind<Intent>(context, intent: intent) == null) {
+    return false;
+  }
+  Actions.maybeInvoke<Intent>(context, intent);
+  return true;
 }
 
 void _deliverEscape() {

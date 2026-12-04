@@ -6,7 +6,7 @@ import 'package:heliumapp/utils/platform_behavior.dart';
 import 'package:heliumapp/utils/spell_check_helpers.dart';
 import 'package:heliumapp/utils/tab_moves_focus_formatter.dart';
 
-class LabelAndTextFormField extends StatefulWidget {
+class HeliumTextFormField extends StatefulWidget {
   final String? label;
   final String hintText;
   final IconData? prefixIcon;
@@ -31,7 +31,7 @@ class LabelAndTextFormField extends StatefulWidget {
 
   final bool? spellCheck;
 
-  const LabelAndTextFormField({
+  const HeliumTextFormField({
     super.key,
     this.label,
     this.prefixIcon,
@@ -57,10 +57,10 @@ class LabelAndTextFormField extends StatefulWidget {
   });
 
   @override
-  State<LabelAndTextFormField> createState() => _LabelAndTextFormFieldState();
+  State<HeliumTextFormField> createState() => _HeliumTextFormFieldState();
 }
 
-class _LabelAndTextFormFieldState extends State<LabelAndTextFormField> {
+class _HeliumTextFormFieldState extends State<HeliumTextFormField> {
   static const _trailingButtonSize = 48.0;
   static const _trailingButtonLabelOffset = 30.0;
   static const _verticalContentPaddingWithAffordance = 15.0;

@@ -15,6 +15,7 @@ import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_event.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/notification_count/notification_count_bloc.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/notification_count/notification_count_event.dart';
 import 'package:heliumapp/core/notification_reconciler.dart';
@@ -210,6 +211,7 @@ class _NavigationShellState extends State<NavigationShell> {
     DioClient().cacheService.addInactivityResumeListener(_checkGettingStartedDialog);
     DioClient().cacheService.addInactivityResumeListener(_refreshInfo);
     DioClient().cacheService.addQuickResumeListener(_refreshNotificationCount);
+    DioClient().cacheService.addQuickResumeListener(_retryFailedInfo);
     _checkDialogs();
     _refreshNotificationCount();
   }
@@ -223,6 +225,7 @@ class _NavigationShellState extends State<NavigationShell> {
     DioClient().cacheService.removeQuickResumeListener(
       _refreshNotificationCount,
     );
+    DioClient().cacheService.removeQuickResumeListener(_retryFailedInfo);
     _inheritableProvidersNotifier.dispose();
     super.dispose();
   }
@@ -234,7 +237,15 @@ class _NavigationShellState extends State<NavigationShell> {
     unawaited(NotificationReconciler().reconcile());
   }
 
-  void _refreshInfo() => context.read<InfoBloc>().add(LoadInfoEvent());
+  void _refreshInfo() {
+    if (context.read<InfoBloc>().state is InfoLoadFailed) return;
+    context.read<InfoBloc>().add(LoadInfoEvent());
+  }
+
+  void _retryFailedInfo() {
+    if (context.read<InfoBloc>().state is! InfoLoadFailed) return;
+    context.read<InfoBloc>().add(RetryInfoEvent(restartBackoff: true));
+  }
 
   void _print() {
     FocusManager.instance.primaryFocus?.unfocus();

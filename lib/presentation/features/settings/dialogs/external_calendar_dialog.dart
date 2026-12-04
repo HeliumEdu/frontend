@@ -13,7 +13,7 @@ import 'package:heliumapp/presentation/features/settings/controllers/external_ca
 import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_text.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
 import 'package:heliumapp/presentation/ui/dialogs/conflict_resolving_dialog.dart';
 import 'package:heliumapp/presentation/ui/components/color_selector.dart';
@@ -138,7 +138,7 @@ class _ExternalCalendarWidgetState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LabelAndTextFormField(
+        HeliumTextFormField(
           label: AppLocalizations.of(context).externalCalendarNameLabel,
           autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
           controller: _formController.titleController,
@@ -147,7 +147,7 @@ class _ExternalCalendarWidgetState
           onFieldSubmitted: (value) => handleSubmit(),
         ),
         const SizedBox(height: 14),
-        LabelAndTextFormField(
+        HeliumTextFormField(
           label: AppLocalizations.of(context).externalCalendarUrlLabel,
           controller: _formController.urlController,
           validator: BasicFormController.validateRequiredUrl,

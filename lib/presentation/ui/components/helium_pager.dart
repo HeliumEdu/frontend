@@ -3,7 +3,7 @@ import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/utils/print_helpers.dart';
 import 'package:heliumapp/data/models/drop_down_item.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 
@@ -266,7 +266,7 @@ class HeliumPager extends StatelessWidget {
         const SizedBox(width: 8),
         SizedBox(
           width: 100,
-          child: DropDown<String>(
+          child: HeliumDropdown<String>(
             initialValue: currentItem,
             items: dropDownItems,
             onChanged: (newItem) {

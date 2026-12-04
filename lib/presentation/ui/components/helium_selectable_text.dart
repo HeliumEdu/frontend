@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
 
-class NonTouchSelectableText extends StatelessWidget {
+class HeliumSelectableText extends StatelessWidget {
   final String data;
   final TextStyle? style;
   final int? maxLines;
 
-  const NonTouchSelectableText(
+  const HeliumSelectableText(
     this.data, {
     super.key,
     this.style,

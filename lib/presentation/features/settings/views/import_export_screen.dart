@@ -27,7 +27,7 @@ import 'package:heliumapp/presentation/features/settings/import_summary.dart';
 import 'package:heliumapp/presentation/features/settings/share_scope.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_text.dart';
@@ -411,7 +411,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
         ),
         if (_exportFormat == _ExportFormat.sharedFile) ...[
           const SizedBox(height: 16),
-          DropDown<ShareScope>(
+          HeliumDropdown<ShareScope>(
             label: AppLocalizations.of(context).shareScopeLabel,
             initialValue: scopeItems.firstWhereOrNull((item) => !item.isDivider && item.value == _exportScope),
             items: scopeItems,

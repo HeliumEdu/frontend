@@ -17,7 +17,7 @@ import 'package:heliumapp/presentation/features/shared/controllers/basic_form_co
 import 'package:heliumapp/presentation/features/resources/controllers/resource_group_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
 
@@ -160,7 +160,7 @@ class _ResourceGroupWidgetState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LabelAndTextFormField(
+        HeliumTextFormField(
           label: AppLocalizations.of(context).resourceGroupTitleLabel,
           autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
           controller: _formController.titleController,

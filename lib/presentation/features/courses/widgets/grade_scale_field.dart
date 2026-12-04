@@ -4,7 +4,7 @@ import 'package:heliumapp/data/models/drop_down_item.dart';
 import 'package:heliumapp/data/models/planner/grade_scale_band_model.dart';
 import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/features/courses/dialogs/grade_scale_dialog.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
 
@@ -47,7 +47,7 @@ class GradeScaleField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DropDown<int>(
+    return HeliumDropdown<int>(
       key: ValueKey(selected),
       label: AppLocalizations.of(context).gradeScaleFieldLabel,
       initialValue: items.firstWhereOrNull((item) => item.id == selected),

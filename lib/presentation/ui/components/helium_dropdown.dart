@@ -3,7 +3,7 @@ import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/data/models/drop_down_item.dart';
 import 'package:heliumapp/utils/app_style.dart';
 
-class DropDown<T> extends StatelessWidget {
+class HeliumDropdown<T> extends StatelessWidget {
   static const _iconTextSpacing = 12.0;
   static const _trailingButtonSize = 48.0;
   static const _trailingButtonLabelOffset = 30.0;
@@ -17,7 +17,7 @@ class DropDown<T> extends StatelessWidget {
   final Widget? trailingIconButton;
   final String? helperText;
 
-  const DropDown({
+  const HeliumDropdown({
     super.key,
     this.label,
     this.prefixIcon,

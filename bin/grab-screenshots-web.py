@@ -5,6 +5,7 @@ Chrome window and writes each PNG straight into the www project:
 
   www/src/assets/img/screenshots/                (feature shots, 1880x1000)
   www/src/assets/img/screenshots/grade-calculator-square.png   (1000x1360)
+  www/src/assets/img/screenshots/share-*.png                    (share dialog and import, @2x)
   www/public/press/screenshots/web/helium-web-full-*.png       (2880x1680)
   www/src/assets/img/screenshots/frames/frame-laptop.png       (framed month view)
   www/src/assets/img/og-default.png                            (OG card, 1200x630)
@@ -57,6 +58,12 @@ FEATURE_CROP = (1880, 1000)
 SQUARE_SCALE = 2
 SQUARE_CROP = (1000, 1360)
 
+# Sharing, center-cropped like the calculator square: (slug, route, viewport height, crop).
+SHARE_SHOTS = [
+    ("share-dialog", "/classes", FEATURE_SIZE[1], SQUARE_CROP),
+    ("share-import", "/planner", 900, (1000, 1600)),
+]
+
 # Press shots and the laptop frame, uncropped.
 PRESS_SIZE = (1440, 840)
 PRESS_SCALE = 2
@@ -90,6 +97,9 @@ SETUP_NOTES = {
              '"Graded" is at its top.',
     "external-calendars": 'With Agenda view showing behind it, add a dark green named "Molecular Biology '
                           'Seminars" with URL https://mcb.berkeley.edu/seminars/mcb_seminars.ics — delete when done.',
+    "share-dialog": 'Click Share on "Fall Semester", turn sharing on for "Creative Writing", and leave it selected.',
+    "share-import": 'Sign out, sign in as a second account (e.g. jamie.rivera@example.com, with a "Fall Semester" of '
+                    'its own), and open the "Creative Writing" share link. Sign back in as yourself afterwards.',
 }
 
 # Shots whose www filename differs from the name shown in the prompt.
@@ -227,6 +237,15 @@ def capture_feature(browser, slug, route, width, crop_x, crop_y):
         browser.emulate(size, scale)
 
 
+def capture_share(browser, slug, route, height, crop_size):
+    if not wants_shot(slug):
+        return
+    browser.open(route, (FEATURE_SIZE[0], height), SQUARE_SCALE)
+    if not confirm_capture(slug):
+        return
+    save(center_crop(browser.capture(), crop_size), FEATURE_DEST / f"{slug}.png")
+
+
 def frame_laptop(capture):
     template = Image.open(LAPTOP_TEMPLATE).convert("RGBA")
     x, y = LAPTOP_VIEWPORT_ORIGIN
@@ -331,6 +350,8 @@ def main():
             sign_in_with_plain_chrome()
             run_device(session, "Web: marketing site feature shots (1144x760 @1.8x)", FEATURE_DEST, capture_feature,
                        FEATURE_SHOTS)
+            run_device(session, "Web: marketing site share shots (1144 wide @2x)", FEATURE_DEST, capture_share,
+                       SHARE_SHOTS)
             run_device(session, "Web: press kit full-app shots (1440x840 @2x)", PRESS_DEST, capture_press, PRESS_SHOTS)
         except QuitRequested:
             print("Quitting.")

@@ -1238,6 +1238,12 @@ class TodosDataSource extends BaseDataGridSource {
     final priorityColor = HeliumColors.getColorForPriority(
       clampedPriority.toDouble(),
     );
+    final priorityEdgeColor = HeliumColors.ensureContrast(
+      priorityColor,
+      background: _context.colorScheme.surface,
+      target: _context.colorScheme.onSurface,
+      minimumRatio: 3,
+    );
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: AppConstants.tableCellInset),
@@ -1255,6 +1261,7 @@ class TodosDataSource extends BaseDataGridSource {
           child: Container(
             decoration: BoxDecoration(
               color: priorityColor,
+              border: Border.all(color: priorityEdgeColor),
               borderRadius: BorderRadius.circular(4),
             ),
           ),

@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/ui/components/helium_picker_field.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
 import 'package:heliumapp/utils/app_style.dart';
 
@@ -58,7 +58,7 @@ void main() {
       // GIVEN
       await pumpField(
         tester,
-        LabelAndTextFormField(hintText: 'Title', controller: TextEditingController(text: 'Hello')),
+        HeliumTextFormField(hintText: 'Title', controller: TextEditingController(text: 'Hello')),
         textScale: textScale,
       );
 
@@ -77,7 +77,7 @@ void main() {
     // GIVEN
     await pumpField(
       tester,
-      LabelAndTextFormField(hintText: 'Title', controller: TextEditingController(text: 'Hello')),
+      HeliumTextFormField(hintText: 'Title', controller: TextEditingController(text: 'Hello')),
       textScale: 0.8,
     );
     final box = textFieldOf(tester);
@@ -98,7 +98,7 @@ void main() {
 
   testWidgets('an error shows below the field, which keeps its height', (tester) async {
     // GIVEN
-    await pumpField(tester, const LabelAndTextFormField(hintText: 'Title', errorText: 'This field is required'));
+    await pumpField(tester, const HeliumTextFormField(hintText: 'Title', errorText: 'This field is required'));
 
     // WHEN
     final field = textFieldOf(tester);
@@ -113,7 +113,7 @@ void main() {
 
   testWidgets('a read-only field is filled with the read-only surface color', (tester) async {
     // GIVEN
-    await pumpField(tester, const LabelAndTextFormField(initialValue: 'student@example.com', readOnly: true));
+    await pumpField(tester, const HeliumTextFormField(initialValue: 'student@example.com', readOnly: true));
 
     // WHEN
     final decoration = tester.widget<InputDecorator>(find.byType(InputDecorator)).decoration;
@@ -128,7 +128,7 @@ void main() {
       tester,
       Column(
         children: [
-          LabelAndTextFormField(hintText: 'Title', controller: TextEditingController()),
+          HeliumTextFormField(hintText: 'Title', controller: TextEditingController()),
           SpinnerField(controller: TextEditingController(text: '1')),
           HeliumDateField(date: DateTime(2026, 11, 17), onTap: () {}),
         ],
@@ -137,7 +137,7 @@ void main() {
 
     // WHEN
     final text = tester
-        .getRect(find.descendant(of: find.byType(LabelAndTextFormField), matching: find.byType(InputDecorator)))
+        .getRect(find.descendant(of: find.byType(HeliumTextFormField), matching: find.byType(InputDecorator)))
         .height;
     final spinner = tester
         .getRect(find.descendant(of: find.byType(SpinnerField), matching: find.byType(InputDecorator)))

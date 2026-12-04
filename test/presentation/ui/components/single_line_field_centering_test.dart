@@ -5,10 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/data/models/drop_down_item.dart';
 import 'package:heliumapp/l10n/app_localizations.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_picker_field.dart';
 import 'package:heliumapp/presentation/ui/components/helium_search_field.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/quill_search_bar.dart';
 import 'package:heliumapp/presentation/ui/components/searchable_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
@@ -22,8 +22,8 @@ void main() {
   ];
   final date = DateTime(2026, 11, 17);
   final fields = <String, ({Widget Function() build, String? typedText, String? shownText})>{
-    'LabelAndTextFormField': (
-      build: () => LabelAndTextFormField(controller: TextEditingController(text: '42')),
+    'HeliumTextFormField': (
+      build: () => HeliumTextFormField(controller: TextEditingController(text: '42')),
       typedText: null,
       shownText: null,
     ),
@@ -32,8 +32,8 @@ void main() {
       typedText: null,
       shownText: null,
     ),
-    'DropDown': (
-      build: () => DropDown<int>(items: items, initialValue: items.last, onChanged: (_) {}),
+    'HeliumDropdown': (
+      build: () => HeliumDropdown<int>(items: items, initialValue: items.last, onChanged: (_) {}),
       typedText: null,
       shownText: items.last.label,
     ),
@@ -129,9 +129,9 @@ void main() {
   }
 
   for (final name in [
-    'LabelAndTextFormField',
+    'HeliumTextFormField',
     'SpinnerField',
-    'DropDown',
+    'HeliumDropdown',
     'SearchableDropdown',
     'HeliumSearchField',
     'HeliumDateField',

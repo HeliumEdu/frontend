@@ -15,7 +15,7 @@ import 'package:heliumapp/presentation/features/settings/share_scope.dart';
 import 'package:heliumapp/presentation/features/settings/widgets/share_counts.dart';
 import 'package:heliumapp/presentation/features/settings/widgets/share_details.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/components/shareable_link.dart';
@@ -72,7 +72,7 @@ class _ShareLinksSectionState extends State<ShareLinksSection> {
           ),
         ),
         const SizedBox(height: 12),
-        DropDown<ShareScope>(
+        HeliumDropdown<ShareScope>(
           label: l10n.shareScopeLabel,
           initialValue: items.firstWhereOrNull((item) => !item.isDivider && item.value == _scope),
           items: items,

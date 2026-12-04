@@ -38,7 +38,7 @@ import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/generic_label.dart';
 import 'package:heliumapp/presentation/ui/components/helium_icon_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_search_field.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/label_delete_action.dart';
 import 'package:heliumapp/presentation/ui/components/notes_editor.dart';
 import 'package:heliumapp/presentation/ui/components/resource_title_label.dart';
@@ -1261,7 +1261,7 @@ class _NoteAddScreenState extends BasePageScreenState<NoteAddScreen>
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: LabelAndTextFormField(
+                child: HeliumTextFormField(
                   hintText: AppLocalizations.of(context).noteTitleHint,
                   controller: _titleController,
                   focusNode: _titleFocusNode,

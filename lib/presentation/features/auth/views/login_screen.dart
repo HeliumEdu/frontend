@@ -22,7 +22,7 @@ import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
 import 'package:heliumapp/presentation/ui/components/helium_password_field.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/layout/unauthenticated_scaffold.dart';
 import 'package:heliumapp/utils/app_assets.dart';
 import 'package:heliumapp/utils/app_style.dart';
@@ -255,7 +255,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
 
             const SizedBox(height: 50),
 
-            LabelAndTextFormField(
+            HeliumTextFormField(
               key: const Key(CredentialsFormController.emailField),
               hintText: AppLocalizations.of(context).authEmailHint,
               autofocus: PlatformBehavior.autofocusesOnOpen,

@@ -16,6 +16,7 @@ enum KeyboardFlickerFix {
   private typealias SetClientMethod = @convention(c) (
     AnyObject, Selector, Int32, NSDictionary
   ) -> Void
+  private typealias ViewSetClientMethod = @convention(c) (AnyObject, Selector, Int32) -> Void
 
   private static let clearSelector = NSSelectorFromString("clearTextInputClient")
   private static let hideSelector = NSSelectorFromString("hideTextInput")
@@ -67,6 +68,16 @@ enum KeyboardFlickerFix {
       callOriginal(originalClear, instance, clearSelector)
       setPendingRemoval(instance, false)
       return
+    }
+
+    if let activeView {
+      let viewSetClientSelector = NSSelectorFromString("setTextInputClient:")
+      if let method = class_getInstanceMethod(type(of: activeView), viewSetClientSelector) {
+        unsafeBitCast(method_getImplementation(method), to: ViewSetClientMethod.self)(
+          activeView, viewSetClientSelector, 0
+        )
+      }
+      activeView.frame = .zero
     }
 
     let timerSelector = NSSelectorFromString(

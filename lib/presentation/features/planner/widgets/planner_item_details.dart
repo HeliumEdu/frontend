@@ -38,12 +38,12 @@ import 'package:heliumapp/presentation/features/shared/bloc/core/base_event.dart
 import 'package:heliumapp/presentation/ui/feedback/conflict_dialog.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/features/shared/widgets/flow/multi_step_container.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/grade_label.dart';
 import 'package:heliumapp/presentation/ui/components/helium_picker_field.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
 import 'package:heliumapp/presentation/ui/components/helium_text.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/notes_editor.dart';
 import 'package:heliumapp/presentation/ui/components/resource_title_label.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
@@ -319,7 +319,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
                     ],
                   ),
                   const SizedBox(height: 14),
-                  LabelAndTextFormField(
+                  HeliumTextFormField(
                     key: const Key(PlannerItemFormController.titleField),
                     label: AppLocalizations.of(context).plannerItemTitleLabel,
                     autofocus: PlatformBehavior.autofocusesOnOpen,
@@ -335,7 +335,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
                   if (!widget.isEdit && _courses.isEmpty)
                     _buildNoClassesNotice(),
                   if (!_isEvent) ...[
-                    DropDown(
+                    HeliumDropdown(
                       label: AppLocalizations.of(context).plannerItemClassLabel,
                       initialValue: _courseItems.firstWhereOrNull(
                         (c) => c.id == formController.selectedCourse,
@@ -502,7 +502,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        DropDown(
+        HeliumDropdown(
           label: AppLocalizations.of(context).plannerItemCategoryLabel,
           initialValue: _categoryItems.firstWhereOrNull(
             (c) => c.id == formController.selectedCategory,
@@ -640,7 +640,7 @@ class PlannerItemDetailsState extends State<PlannerItemDetails>
               if (_showsGradeField) ...[
                 const SizedBox(width: 8),
                 Expanded(
-                  child: LabelAndTextFormField(
+                  child: HeliumTextFormField(
                     key: const Key(PlannerItemFormController.gradeField),
                     hintText: AppLocalizations.of(context).plannerItemGradeHint,
                     controller: formController.gradeController,

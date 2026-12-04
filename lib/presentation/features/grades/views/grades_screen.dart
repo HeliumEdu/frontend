@@ -37,6 +37,7 @@ import 'package:heliumapp/presentation/ui/components/group_dropdown.dart';
 import 'package:heliumapp/presentation/ui/components/helium_checkbox_list_tile.dart';
 import 'package:heliumapp/presentation/ui/components/helium_text.dart';
 import 'package:heliumapp/presentation/ui/components/hover_tap_target.dart';
+import 'package:heliumapp/presentation/ui/components/percent_bar.dart';
 import 'package:heliumapp/presentation/ui/dialogs/helium_menu.dart';
 import 'package:heliumapp/presentation/ui/feedback/empty_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
@@ -470,6 +471,13 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
       context,
       overallGradeUrgency,
     );
+    final overallGradeTierIcon = GradeHelper.parseGrade(grade) == null
+        ? null
+        : switch (overallGradeUrgency) {
+            2 => Icons.warning_amber,
+            3 => Icons.warning_outlined,
+            _ => null,
+          };
 
     final trend = selectedGroup.trend;
 
@@ -498,6 +506,18 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                       cornerStyle: CornerStyle.bothCurve,
                       thicknessUnit: GaugeSizeUnit.factor,
                     ),
+                    annotations: <GaugeAnnotation>[
+                      if (overallGradeTierIcon != null)
+                        GaugeAnnotation(
+                          angle: 270,
+                          positionFactor: 0.4,
+                          widget: Icon(
+                            overallGradeTierIcon,
+                            size: Responsive.getIconSize(context, mobile: 18, tablet: 20, desktop: 24),
+                            color: overallGradeColor,
+                          ),
+                        ),
+                    ],
                     pointers: <GaugePointer>[
                       RangePointer(
                         value: grade,
@@ -661,6 +681,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
         (timePercent == 0 && completionPercent == 0);
     final _PaceStatus status;
     final Color statusColor;
+    IconData? behindIcon;
     if (isWarmingUp) {
       status = _PaceStatus.warmingUp;
       statusColor = context.colorScheme.outline;
@@ -676,10 +697,9 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     } else {
       status = _PaceStatus.behind;
       final expectedWorkAtRiskCutoff = timePercent * (_atRiskThreshold / 100);
-      statusColor = HeliumColors.urgencyColor(
-        context,
-        completionPercent < expectedWorkAtRiskCutoff ? 3 : 2,
-      );
+      final behindUrgency = completionPercent < expectedWorkAtRiskCutoff ? 3 : 2;
+      behindIcon = behindUrgency == 3 ? Icons.warning_outlined : Icons.warning_amber;
+      statusColor = HeliumColors.urgencyColor(context, behindUrgency);
     }
 
     return _buildSummaryCard(
@@ -700,39 +720,10 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                 ),
               ),
               Expanded(
-                child: Stack(
-                  children: [
-                    Container(
-                      height: 24,
-                      decoration: BoxDecoration(
-                        color: context.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(12.0),
-                      ),
-                    ),
-                    FractionallySizedBox(
-                      widthFactor: completionPercent / 100,
-                      child: Container(
-                        height: 24,
-                        decoration: BoxDecoration(
-                          color: statusColor,
-                          borderRadius: BorderRadius.circular(12.0),
-                        ),
-                      ),
-                    ),
-                    Container(
-                      height: 24,
-                      alignment: Alignment.center,
-                      child: Text(
-                        '$completionPercent%',
-                        style: AppStyles.smallSecondaryText(context).copyWith(
-                          color: completionPercent > 50
-                              ? HeliumColors.contrastingTextColor(statusColor)
-                              : context.colorScheme.onSurface,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+                child: PercentBar(
+                  fraction: completionPercent / 100,
+                  fillColor: statusColor,
+                  label: '$completionPercent%',
                 ),
               ),
             ],
@@ -749,41 +740,10 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                 ),
               ),
               Expanded(
-                child: Stack(
-                  children: [
-                    Container(
-                      height: 24,
-                      decoration: BoxDecoration(
-                        color: context.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(12.0),
-                      ),
-                    ),
-                    FractionallySizedBox(
-                      widthFactor: timePercent / 100,
-                      child: Container(
-                        height: 24,
-                        decoration: BoxDecoration(
-                          color: context.colorScheme.outline,
-                          borderRadius: BorderRadius.circular(12.0),
-                        ),
-                      ),
-                    ),
-                    Container(
-                      height: 24,
-                      alignment: Alignment.center,
-                      child: Text(
-                        '$timePercent%',
-                        style: AppStyles.smallSecondaryText(context).copyWith(
-                          color: timePercent > 50
-                              ? HeliumColors.contrastingTextColor(
-                            context.colorScheme.outline,
-                          )
-                              : context.colorScheme.onSurface,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+                child: PercentBar(
+                  fraction: timePercent / 100,
+                  fillColor: context.colorScheme.outline,
+                  label: '$timePercent%',
                 ),
               ),
             ],
@@ -809,7 +769,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                         : status == _PaceStatus.ahead
                         ? Icons.fast_forward_outlined
                         : status == _PaceStatus.behind
-                        ? Icons.warning_outlined
+                        ? behindIcon
                         : Icons.check_circle_outline,
                     size: 18,
                     color: statusColor,
@@ -1402,9 +1362,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
         behavior: HitTestBehavior.opaque,
         onTap: () {
           Feedback.forTap(context);
-          setState(() {
-            _graphExpanded = !_graphExpanded;
-          });
+          _toggleGraphExpanded();
         },
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1477,11 +1435,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
             PrintHidden(
               child: GradeExpandButton(
                 isExpanded: _graphExpanded,
-                onPressed: () {
-                  setState(() {
-                    _graphExpanded = !_graphExpanded;
-                  });
-                },
+                onPressed: _toggleGraphExpanded,
               ),
             ),
           ],
@@ -1647,12 +1601,13 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
                     isVisible: _atRiskThreshold > yAxisRange.min,
                     start: 0,
                     end: _atRiskThreshold,
-                    color: context.semanticColors.warning.withValues(
+                    color: context.colorScheme.error.withValues(
                       alpha: 0.1,
                     ),
                     text: AppLocalizations.of(context).gradesAtRiskZoneLabel,
+                    horizontalTextPadding: '${AppConstants.denseContainerContentInset}px',
                     textStyle: AppStyles.smallSecondaryText(context).copyWith(
-                      color: context.semanticColors.warning.withValues(
+                      color: context.colorScheme.error.withValues(
                         alpha: AppStyles.increasedContrastAlpha(0.8),
                       ),
                     ),
@@ -2166,10 +2121,18 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
     _saveGraphSettingsIfEnabled();
   }
 
+  void _toggleGraphExpanded() {
+    setState(() {
+      _graphExpanded = !_graphExpanded;
+    });
+    _saveGraphSettingsIfEnabled();
+  }
+
   void _saveGraphSettingsIfEnabled() {
     if (!settingsLoaded || !userSettings.rememberFilterState) return;
 
     final graphSettings = {
+      'expanded': _graphExpanded,
       'autoAdjustToGradedRange': _autoAdjustToGradedRange,
       'hideLegend': _hideLegend,
       'viewMode': _graphViewMode.radioValue,
@@ -2189,6 +2152,7 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
 
     try {
       final graphSettings = jsonDecode(savedState) as Map<String, dynamic>;
+      final savedExpanded = graphSettings['expanded'] as bool?;
       final savedAutoAdjust = graphSettings['autoAdjustToGradedRange'] as bool?;
       final savedHideLegend = graphSettings['hideLegend'] as bool?;
       final savedViewMode = graphSettings['viewMode'] as String?;
@@ -2197,6 +2161,9 @@ class _GradesScreenState extends BasePageScreenState<_GradesProvidedScreen> {
               ?.cast<String, bool>();
 
       setState(() {
+        if (savedExpanded != null) {
+          _graphExpanded = savedExpanded;
+        }
         if (savedAutoAdjust != null) {
           _autoAdjustToGradedRange = savedAutoAdjust;
         }

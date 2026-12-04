@@ -10,7 +10,7 @@ import 'package:heliumapp/presentation/features/auth/bloc/auth_state.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/layout/unauthenticated_scaffold.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/app_style.dart';
@@ -156,7 +156,7 @@ class _ForgotPasswordScreenState
               const SizedBox(height: 25),
 
               if (!_emailSent) ...[
-                LabelAndTextFormField(
+                HeliumTextFormField(
                   hintText: AppLocalizations.of(context).authEmailHint,
                   autofocus: PlatformBehavior.autofocusesOnOpen,
                   prefixIcon: Icons.email_outlined,

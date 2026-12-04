@@ -6,16 +6,13 @@ import 'package:heliumapp/data/models/planner/grade_course_model.dart';
 import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/presentation/ui/components/category_title_label.dart';
 import 'package:heliumapp/presentation/ui/components/grade_label.dart';
+import 'package:heliumapp/presentation/ui/components/percent_bar.dart';
 import 'package:heliumapp/utils/app_style.dart';
-import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
 import 'package:heliumapp/utils/responsive_helpers.dart';
 import 'package:heliumapp/utils/sort_helpers.dart';
 
 class GradeCategoryTable extends StatelessWidget {
-  // Category table row element heights
-  static const double _contributionBarHeight = 24;
-
   // Category table column widths
   static const double _gradedColTablet = 70;
   static const double _gradedColDesktop = 120;
@@ -194,11 +191,10 @@ class GradeCategoryTable extends StatelessWidget {
                     (category.gradeByWeight != null &&
                         category.gradeByWeight! > 0 &&
                         totalBreakdown > 0)
-                    ? _buildBreakdownBar(
-                        context,
-                        category,
-                        totalBreakdown,
-                        roundedPercentages[category.id]!,
+                    ? PercentBar(
+                        fraction: category.gradeByWeight! / totalBreakdown,
+                        fillColor: category.color,
+                        label: '${roundedPercentages[category.id]!}%',
                       )
                     : const SizedBox.shrink(),
               ),
@@ -231,51 +227,6 @@ class GradeCategoryTable extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildBreakdownBar(
-    BuildContext context,
-    GradeCategoryModel category,
-    double totalBreakdown,
-    int roundedPercent,
-  ) {
-    final normalizedFraction = category.gradeByWeight! / totalBreakdown;
-    final percentText = '$roundedPercent%';
-    final textColor = normalizedFraction > 0.5
-        ? HeliumColors.contrastingTextColor(category.color)
-        : context.colorScheme.onSurface;
-
-    return Stack(
-      children: [
-        Container(
-          height: _contributionBarHeight,
-          decoration: BoxDecoration(
-            color: context.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12.0),
-          ),
-        ),
-        FractionallySizedBox(
-          widthFactor: normalizedFraction,
-          child: Container(
-            height: _contributionBarHeight,
-            decoration: BoxDecoration(
-              color: category.color,
-              borderRadius: BorderRadius.circular(12.0),
-            ),
-          ),
-        ),
-        Container(
-          height: _contributionBarHeight,
-          alignment: Alignment.center,
-          child: Text(
-            percentText,
-            style: AppStyles.smallSecondaryTextEmphasis(
-              context,
-            ).copyWith(color: textColor),
-          ),
-        ),
-      ],
     );
   }
 }

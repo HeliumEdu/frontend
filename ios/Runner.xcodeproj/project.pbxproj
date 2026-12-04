@@ -10,6 +10,7 @@
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		308D1172BD094FE623D8E870 /* BackgroundIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 893771B5ECE3B471782CCE6E /* BackgroundIntent.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
+		3BF156850D15C4B162BA84D7 /* MacTypingAssists.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55DC0AF495A5277848027A64 /* MacTypingAssists.swift */; };
 		41331668D879C1C5DC8CC9C8 /* HeliumAgendaWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD9649781A98334FB70C23FC /* HeliumAgendaWidget.swift */; };
 		49249B1683477E2BDD82032E /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 98ADF6DA72ED719FDC77B50C /* Pods_Runner.framework */; };
 		5494DD1C76517951E7E5F992 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1FB9511EAD2ED851FAC5BE5B /* Assets.xcassets */; };
@@ -26,6 +27,7 @@
 		A8F258BB2EA6B5A3EA809EBA /* DMSerifDisplay-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0862368F864AACEDE423FF95 /* DMSerifDisplay-Regular.ttf */; };
 		ADBE4ACA98284337BB739454 /* Poppins-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D5051F190ACD5465D5D9928F /* Poppins-SemiBold.ttf */; };
 		B31D97998F1F743671B745E5 /* AgendaStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = FADCEE85074B50F19C5984E3 /* AgendaStyle.swift */; };
+		C3F4065233914347098538D0 /* MacEditMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74B00B421DB24F267093C7E3 /* MacEditMenu.swift */; };
 		DE4C455E21DE1E4300EA0709 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = DE4C455D21DE1E4300EA0709 /* GoogleService-Info.plist */; };
 		EB41F36407FEB37CD715780F /* AgendaSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B9D8DB49F0FB82B1963C28F /* AgendaSample.swift */; };
 		F9CC25E2FF81CBA6E1C6FD91 /* Poppins-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 338E3477AE66AAAA3D77B17D /* Poppins-Regular.ttf */; };
@@ -79,8 +81,10 @@
 		338E3477AE66AAAA3D77B17D /* Poppins-Regular.ttf */ = {isa = PBXFileReference; includeInIndex = 1; path = "Poppins-Regular.ttf"; sourceTree = "<group>"; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
 		53C9D0B4455F52AF1CE487C5 /* AgendaViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgendaViews.swift; sourceTree = "<group>"; };
+		55DC0AF495A5277848027A64 /* MacTypingAssists.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MacTypingAssists.swift; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		74B00B421DB24F267093C7E3 /* MacEditMenu.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MacEditMenu.swift; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
 		7B570A58005A00EE22B1E914 /* AgendaTimeline.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgendaTimeline.swift; sourceTree = "<group>"; };
 		893771B5ECE3B471782CCE6E /* BackgroundIntent.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BackgroundIntent.swift; sourceTree = "<group>"; };
@@ -204,6 +208,8 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				B0D571C851BAA18B57771E39 /* KeyboardFlickerFix.swift */,
+				55DC0AF495A5277848027A64 /* MacTypingAssists.swift */,
+				74B00B421DB24F267093C7E3 /* MacEditMenu.swift */,
 				893771B5ECE3B471782CCE6E /* BackgroundIntent.swift */,
 			);
 			path = Runner;
@@ -460,6 +466,8 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				77E838C4709C39178C11BD5A /* KeyboardFlickerFix.swift in Sources */,
+				3BF156850D15C4B162BA84D7 /* MacTypingAssists.swift in Sources */,
+				C3F4065233914347098538D0 /* MacEditMenu.swift in Sources */,
 				5C4A56DD2BAAE0287B276136 /* BackgroundIntent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

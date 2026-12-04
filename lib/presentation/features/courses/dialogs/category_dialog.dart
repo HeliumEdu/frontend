@@ -14,7 +14,7 @@ import 'package:heliumapp/presentation/ui/dialogs/conflict_resolving_dialog.dart
 import 'package:heliumapp/presentation/ui/components/color_selector.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/features/courses/controllers/category_form_controller.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
 import 'package:heliumapp/utils/color_helpers.dart';
 import 'package:heliumapp/utils/format_helpers.dart';
@@ -137,7 +137,7 @@ class _CategoryWidgetState extends BaseDialogState<_CategoryProvidedWidget>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LabelAndTextFormField(
+        HeliumTextFormField(
           label: AppLocalizations.of(context).categoryTitleLabel,
           autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
           controller: _formController.titleController,

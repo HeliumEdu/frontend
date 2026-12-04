@@ -14,8 +14,8 @@ import 'package:heliumapp/presentation/ui/dialogs/base_dialog_state.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/reminder_form_controller.dart';
 import 'package:heliumapp/presentation/features/planner/constants/reminder_constants.dart';
-import 'package:heliumapp/presentation/ui/components/drop_down.dart';
-import 'package:heliumapp/presentation/ui/components/label_and_text_form_field.dart';
+import 'package:heliumapp/presentation/ui/components/helium_dropdown.dart';
+import 'package:heliumapp/presentation/ui/components/helium_text_form_field.dart';
 import 'package:heliumapp/presentation/ui/components/spinner_field.dart';
 import 'package:heliumapp/utils/conversion_helpers.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
@@ -110,7 +110,7 @@ class _ReminderWidgetState extends BaseDialogState<_ReminderProvidedWidget> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LabelAndTextFormField(
+        HeliumTextFormField(
           label: AppLocalizations.of(context).reminderMessageLabel,
           autofocus: PlatformBehavior.autofocusesOnOpen || !widget.isEdit,
           maxLines: Responsive.isCompactDialogHeight(context) ? 1 : 3,
@@ -121,7 +121,7 @@ class _ReminderWidgetState extends BaseDialogState<_ReminderProvidedWidget> {
           onFieldSubmitted: (value) => handleSubmit(),
         ),
         const SizedBox(height: 14),
-        DropDown(
+        HeliumDropdown(
           initialValue: typeItems.firstWhere(
             (rt) => rt.id == _formController.reminderType,
             orElse: () => typeItems.first,
@@ -141,7 +141,7 @@ class _ReminderWidgetState extends BaseDialogState<_ReminderProvidedWidget> {
           maxValue: 100,
           maxSpinnerWidth: 120,
           onChanged: (_) => _formController.markChanged(),
-          trailing: DropDown(
+          trailing: HeliumDropdown(
             initialValue: ReminderConstants.offsetTypeItems.firstWhere(
               (ot) => ot.id == _formController.reminderOffsetType,
             ),
