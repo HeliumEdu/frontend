@@ -55,6 +55,8 @@ class AnalyticsEvent {
   static const String reminderCreate = 'helium_reminder_create';
   static const String resourceCreate = 'helium_resource_create';
   static const String search = 'helium_search';
+  static const String shareImport = 'helium_share_import';
+  static const String shareLinkEnable = 'helium_share_link_enable';
   static const String themeSelect = 'helium_theme_select';
   static const String todosExportCsv = 'helium_todos_export_csv';
 

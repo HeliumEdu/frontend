@@ -1002,6 +1002,8 @@ class TodosDataSource extends BaseDataGridSource {
 
   CourseModel _fallbackCourse() {
     return CourseModel(
+      shareToken: '',
+      shareEnabled: false,
       id: 0,
       title: LocaleNotifier().localizations.todosUnknownClassLabel,
       color: FallbackConstants.fallbackColor,

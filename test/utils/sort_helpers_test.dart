@@ -469,6 +469,8 @@ CourseGroupModel _createCourseGroup({
   required DateTime startDate,
 }) {
   return CourseGroupModel(
+    shareToken: '',
+    shareEnabled: false,
     id: id,
     title: 'Course Group $id',
     shownOnCalendar: true,

@@ -34,9 +34,11 @@ import 'package:heliumapp/presentation/features/planner/bloc/attachment_state.da
 import 'package:heliumapp/presentation/features/planner/bloc/reminder_bloc.dart';
 import 'package:heliumapp/presentation/features/planner/bloc/reminder_state.dart';
 import 'package:heliumapp/presentation/features/courses/dialogs/course_group_dialog.dart';
+import 'package:heliumapp/presentation/features/courses/dialogs/share_dialog.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/features/courses/views/course_add_screen.dart';
 import 'package:heliumapp/presentation/ui/components/attachments_menu.dart';
+import 'package:heliumapp/presentation/ui/components/course_card_detail.dart';
 import 'package:heliumapp/presentation/ui/components/course_title_label.dart';
 import 'package:heliumapp/presentation/ui/feedback/empty_card.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_card.dart';
@@ -49,7 +51,6 @@ import 'package:heliumapp/presentation/ui/layout/responsive_card_grid.dart';
 import 'package:heliumapp/utils/app_globals.dart';
 import 'package:heliumapp/utils/course_group_helpers.dart';
 import 'package:heliumapp/utils/error_helpers.dart';
-import 'package:heliumapp/utils/format_helpers.dart';
 import 'package:heliumapp/utils/grade_helpers.dart';
 import 'package:heliumapp/utils/app_style.dart';
 import 'package:heliumapp/utils/attachment_helpers.dart';
@@ -432,6 +433,13 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
               group: group,
             );
           },
+          onShare: (group) {
+            showShareDialog(
+              parentContext: context,
+              courseGroupId: group.id,
+              onSharingChanged: () => loadScreenData(forceRefresh: true, keepPlace: true, background: true),
+            );
+          },
         ),
       ),
     );
@@ -793,16 +801,14 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
                       ],
                       if (course.credits > 0) ...[
                         const SizedBox(height: 6),
-                        _buildCardDetail(
-                          context,
+                        CourseCardDetail(
                           icon: Icons.school_outlined,
-                          text: _formatCredits(course.credits),
+                          text: CourseCardDetail.formatCredits(context, course.credits),
                         ),
                       ],
                       if (gradeScaleLabel != null) ...[
                         const SizedBox(height: 6),
-                        _buildCardDetail(
-                          context,
+                        CourseCardDetail(
                           icon: Icons.table_rows_outlined,
                           text: gradeScaleLabel,
                           tooltip: AppLocalizations.of(context).coursesGradeScaleTooltip,
@@ -928,42 +934,6 @@ class _CoursesScreenState extends BasePageScreenState<_CoursesProvidedScreen> {
     } else if (note != null) {
       setState(() => _upsertNoteForCourse(courseId, note));
     }
-  }
-
-  Widget _buildCardDetail(
-    BuildContext context, {
-    required IconData icon,
-    required String text,
-    String? tooltip,
-  }) {
-    final detail = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          icon,
-          size: Responsive.getIconSize(
-            context,
-            mobile: 14,
-            tablet: 16,
-            desktop: 16,
-          ),
-          color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedIconAlpha),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          text,
-          style: AppStyles.smallSecondaryText(context).copyWith(
-            color: context.colorScheme.onSurface.withValues(alpha: AppStyles.mutedTextAlpha),
-          ),
-        ),
-      ],
-    );
-    return tooltip == null ? detail : Tooltip(message: tooltip, child: detail);
-  }
-
-  String _formatCredits(double credits) {
-    final formatted = HeliumNumber.format(credits, fractionDigits: 1, trimZeros: true);
-    return AppLocalizations.of(context).coursesCreditCount(credits, formatted);
   }
 
   List<Container> _buildCourseScheduleContainers(CourseModel course) {

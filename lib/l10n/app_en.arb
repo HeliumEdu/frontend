@@ -1704,6 +1704,7 @@
   "importExportNothingExportedMessage": "Nothing exported.",
   "importExportNothingToImportMessage": "Nothing to import from this file.",
   "importExportReimportExampleButton": "Re-Import Example Schedule",
+  "importExportSharedFileOption": "Helium file to share (without sensitive data)",
   "linkedNoteBothChangedAtDeleteMessage": "{item, select, assignment{This assignment and its note changed on another device after you opened it, most recently {when}. Save your changes and delete the note?} event{This event and its note changed on another device after you opened it, most recently {when}. Save your changes and delete the note?} class{This class and its note changed on another device after you opened it, most recently {when}. Save your changes and delete the note?} resource{This resource and its note changed on another device after you opened it, most recently {when}. Save your changes and delete the note?} other{This item and its note changed on another device after you opened it, most recently {when}. Save your changes and delete the note?}}",
   "@linkedNoteBothChangedAtDeleteMessage": {
     "description": "Shown when both the item and its note changed on another device and the user cleared the note to delete it, with when that device last saved.",
@@ -3153,7 +3154,7 @@
   "securityRevokeTokenTitle": "Revoke API Token",
   "securityRotateButton": "Rotate",
   "@securityRotateButton": {
-    "description": "Button that replaces the API token with a new one."
+    "description": "Button that replaces an API token or share link with a new one, so the old one stops working."
   },
   "securityRotateTokenMessage": "Rotating replaces your current token, so anything using it will stop working until you give it the new one.",
   "securityRotateTokenTitle": "Rotate API Token",
@@ -3257,6 +3258,41 @@
   "settingsTooltip": "Settings",
   "setupAccountPreparingMessage": "Getting things ready ...",
   "setupAccountTimedOutMessage": "Please sign in again to continue.",
+  "shareCourseGroupLabel": "Add class to",
+  "shareEnabledLabel": "Sharing",
+  "@shareEnabledLabel": {
+    "description": "Label of the switch that turns a share link on or off."
+  },
+  "shareFailedMessage": "Failed to update share link.",
+  "shareGroupGradeScaleMessage": "This class will use this group's grade scale.",
+  "shareInfo": "Sharing lets others add a copy of a group or class, without sensitive data.",
+  "@shareInfo": {
+    "description": "Explains the Share dialog."
+  },
+  "shareLinkCopiedMessage": "Share link copied.",
+  "shareNewGroupOption": "Create a new group",
+  "shareRequestMessage": "{scope, select, group{Add this group to your Helium?} other{Add this class to your Helium?}}",
+  "@shareRequestMessage": {
+    "placeholders": {
+      "scope": {
+        "type": "String",
+        "description": "group when the link shares a group of classes, class when it shares one class."
+      }
+    }
+  },
+  "shareResourceGroupLabel": "Add resources to",
+  "shareRotateMessage": "Rotating replaces this link, so the current one will stop working and you'll need to share the new one. Copies already added aren't affected.",
+  "shareRotateTitle": "Rotate Share Link",
+  "shareScopeLabel": "Group or class",
+  "shareSkipResourcesOption": "Don't add resources",
+  "@shareSkipResourcesOption": {
+    "description": "Option under 'Add resources to' that imports a shared group or class without its resources."
+  },
+  "shareTitle": "Shared Schedule",
+  "@shareTitle": {
+    "description": "Title of the screen a share link opens."
+  },
+  "shareUnavailableMessage": "This link isn't available. Ask whoever shared it to turn sharing back on, or for a new link.",
   "signInButton": "Sign In",
   "signInForgotPasswordLink": "Forgot your password?",
   "signInMethodRemoveLabel": "Remove {provider}",
@@ -3504,7 +3540,7 @@
   },
   "whatsNewLetterGradesDescription": "Pick your school's grade scale to see letter grades, then add credits to your classes to track your GPA",
   "whatsNewLetterGradesTitle": "Letter Grades & GPA",
-  "whatsNewRepeatingDescription": "Assignments and events can now repeat, so a weekly reading or a monthly meeting only needs adding once",
-  "whatsNewRepeatingTitle": "Repeating Assignments & Events",
+  "whatsNewSharingDescription": "Share a class or a whole group with a link, and anyone can add a copy to their own Helium, without sensitive data (grades, completion, priorities, notes, reminders, attachments)",
+  "whatsNewSharingTitle": "Share Classes",
   "whatsNewTitle": "What's New?"
 }

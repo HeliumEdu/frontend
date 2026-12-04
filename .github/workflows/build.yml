@@ -42,8 +42,8 @@ permissions:
   issues: none
   pull-requests: none
 
-# The release bot's version bump changes nothing but the version, so its push still tests and keeps the web artifact
-# but promotes nothing to the CI preview, TestFlight or Play Internal
+# The release bot's version bump changes nothing but the version, so its push still unit tests and keeps the web artifact
+# but skips integration tests and promotes nothing to the CI preview, TestFlight or Play Internal
 env:
   IS_VERSION_BUMP: ${{ github.event_name == 'push' && github.actor == 'inertlabs-bot[bot]' && startsWith(github.event.head_commit.message, 'Bump version to ') }}
 
@@ -101,7 +101,10 @@ jobs:
 
   integration-test:
     name: Integration Test
-    if: ${{ github.actor != 'renovate[bot]' && github.actor != 'dependabot[bot]' && !contains(github.event.head_commit.message, '[skip ci]') && (github.event_name != 'workflow_dispatch' || inputs.run_integration_tests) }}
+    if: >-
+      ${{ github.actor != 'renovate[bot]' && github.actor != 'dependabot[bot]' && !contains(github.event.head_commit.message, '[skip ci]') &&
+      (github.event_name != 'workflow_dispatch' || inputs.run_integration_tests) &&
+      !(github.event_name == 'push' && github.actor == 'inertlabs-bot[bot]' && startsWith(github.event.head_commit.message, 'Bump version to ')) }}
     uses: ./.github/workflows/integration.yml
     with:
       suite: full

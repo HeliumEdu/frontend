@@ -11,6 +11,8 @@ class CourseGroupModel extends BaseTitledModel {
   final List<GradeScaleBandModel> gradeScale;
   final int? gradeScaleTemplate;
   final bool exampleSchedule;
+  final String shareToken;
+  final bool shareEnabled;
 
   CourseGroupModel({
     required super.id,
@@ -24,6 +26,8 @@ class CourseGroupModel extends BaseTitledModel {
     required this.gradeScale,
     this.gradeScaleTemplate,
     required this.exampleSchedule,
+    required this.shareToken,
+    required this.shareEnabled,
   });
 
   factory CourseGroupModel.fromJson(Map<String, dynamic> json) {
@@ -41,6 +45,8 @@ class CourseGroupModel extends BaseTitledModel {
       gradeScale: GradeScaleBandModel.listFromJson(json['grade_scale']),
       gradeScaleTemplate: json['grade_scale_template'],
       exampleSchedule: json['example_schedule'],
+      shareToken: json['share_token'],
+      shareEnabled: json['share_enabled'],
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:heliumapp/config/app_theme.dart';
 import 'package:heliumapp/presentation/core/views/base_page_screen_state.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
+import 'package:heliumapp/presentation/ui/dialogs/dialog_snack_bar_scope.dart';
 import 'package:heliumapp/presentation/ui/feedback/discard_changes_scope.dart';
 import 'package:heliumapp/presentation/ui/feedback/error_container.dart';
 import 'package:heliumapp/presentation/ui/feedback/loading_indicator.dart';
@@ -63,19 +64,21 @@ abstract class BaseDialogState<T extends StatefulWidget> extends State<T> {
           color: context.colorScheme.surface,
           borderRadius: BorderRadius.circular(_dialogBorderRadius),
           clipBehavior: Clip.antiAlias,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              buildDialogHeader(),
-              Flexible(
-                child: SingleChildScrollView(
-                  keyboardDismissBehavior:
-                      PlatformBehavior.keyboardDismissBehavior,
-                  padding: AppConstants.dialogContentPadding,
-                  child: _buildForm(context),
+          child: DialogSnackBarScope(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                buildDialogHeader(),
+                Flexible(
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        PlatformBehavior.keyboardDismissBehavior,
+                    padding: AppConstants.dialogContentPadding,
+                    child: _buildForm(context),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -850,6 +850,8 @@ CourseModel _createCourseModel({
   String? room,
 }) {
   return CourseModel(
+    shareToken: '',
+    shareEnabled: false,
     id: id,
     title: title,
     startDate: DateTime.parse('2025-01-01'),

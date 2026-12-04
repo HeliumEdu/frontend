@@ -17,6 +17,7 @@ import 'package:heliumapp/presentation/features/auth/controllers/credentials_for
 import 'package:heliumapp/presentation/features/auth/widgets/google_account_confirmation.dart';
 import 'package:heliumapp/presentation/features/auth/widgets/oauth_relink_prompt.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_bloc.dart';
+import 'package:heliumapp/presentation/features/shared/bloc/info/info_event.dart';
 import 'package:heliumapp/presentation/features/shared/bloc/info/info_state.dart';
 import 'package:heliumapp/presentation/features/shared/controllers/basic_form_controller.dart';
 import 'package:heliumapp/presentation/ui/components/helium_elevated_button.dart';
@@ -59,6 +60,10 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
   void initState() {
     super.initState();
 
+    if (context.read<InfoBloc>().state is InfoLoadFailed) {
+      context.read<InfoBloc>().add(LoadInfoEvent());
+    }
+
     // Defer until after initState so GoRouterState and snackbar scaffold are
     // available; both require an attached BuildContext
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -96,14 +101,14 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
     );
   }
 
-  Widget _buildOAuthButton(OAuthProvider provider) {
+  Widget _buildOAuthButton(OAuthProvider provider, {required bool confirmed}) {
     return SizedBox(
       width: 250,
       height: 40,
       child: IgnorePointer(
-        ignoring: _isOAuthLoading || isSubmitting,
+        ignoring: !confirmed || _isOAuthLoading || isSubmitting,
         child: Opacity(
-          opacity: _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
+          opacity: !confirmed || _isOAuthLoading || isSubmitting ? 0.5 : 1.0,
           child: SignInButton(
             switch (provider) {
               OAuthProvider.google => Buttons.google,
@@ -318,6 +323,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
 
             BlocBuilder<InfoBloc, InfoState>(
               builder: (context, infoState) {
+                final confirmed = infoState is InfoLoaded;
                 final providers = OAuthProvider.offered(infoState is InfoLoaded ? infoState.info.oauthProviders : null);
                 if (providers.isEmpty) return const SizedBox.shrink();
 
@@ -347,7 +353,7 @@ class _LoginScreenViewState extends BasePageScreenState<LoginScreen> {
 
                     for (final (index, provider) in providers.indexed) ...[
                       if (index > 0) const SizedBox(height: 12),
-                      _buildOAuthButton(provider),
+                      _buildOAuthButton(provider, confirmed: confirmed),
                     ],
                   ],
                 );

@@ -45,6 +45,8 @@ Map<String, dynamic> givenCourseGroupJson({
     'grade_scale_template': gradeScaleTemplate,
     'gpa': -1,
     'example_schedule': exampleSchedule,
+    'share_token': '0123456789abcdef0123456789abcdef',
+    'share_enabled': false,
   };
 }
 
@@ -203,6 +205,8 @@ Map<String, dynamic> givenCourseJson({
     'current_grade': currentGrade,
     'schedules': schedules ?? [givenCourseScheduleJson(course: id)],
     'exceptions': exceptions,
+    'share_token': '0123456789abcdef0123456789abcdef',
+    'share_enabled': false,
   };
 }
 
