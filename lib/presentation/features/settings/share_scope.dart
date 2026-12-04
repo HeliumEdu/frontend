@@ -30,9 +30,14 @@ class ShareableSchedule {
 
   const ShareableSchedule({required this.courseGroups, required this.courses});
 
-  static Future<ShareableSchedule> load(BuildContext context) async {
+  static Future<ShareableSchedule> load(BuildContext context, {int? courseGroupId}) async {
     final repository = context.read<CourseBloc>().courseRepository;
-    final results = await Future.wait([repository.getCourseGroups(), repository.getCourses()]);
+    final results = await Future.wait([
+      courseGroupId == null
+          ? repository.getCourseGroups()
+          : repository.getCourseGroup(courseGroupId).then((courseGroup) => [courseGroup]),
+      repository.getCourses(groupId: courseGroupId),
+    ]);
     return ShareableSchedule(
       courseGroups: results[0] as List<CourseGroupModel>,
       courses: results[1] as List<CourseModel>,

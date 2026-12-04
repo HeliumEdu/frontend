@@ -69,7 +69,7 @@ class _ShareDialogState extends BaseDialogState<_ShareDialog> {
 
   Future<void> _loadShareData() async {
     try {
-      final schedule = await ShareableSchedule.load(context);
+      final schedule = await ShareableSchedule.load(context, courseGroupId: widget.courseGroupId);
       if (!mounted) return;
       setState(() {
         _schedule = schedule;
