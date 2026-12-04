@@ -2,13 +2,13 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart';
 
-/// Registers document-level `copy`, `paste`, and `keydown` event listeners for
-/// the Quill editor on web.
+/// Registers document-level `copy`, `cut`, `paste`, and `keydown` event
+/// listeners for the Quill editor on web.
 ///
-/// **Copy**: [onCopy] is called synchronously when the user copies with the
-/// editor focused. It must return `({String html, String plain})` with the
-/// content to place on the clipboard, or `null` for a collapsed/empty
-/// selection. The listener calls [ClipboardEvent.preventDefault] and writes
+/// **Copy and cut**: [onCopy] is called synchronously when the user copies or
+/// cuts with the editor focused, removing a cut selection from the note. It
+/// must return `({String html, String plain})` with the content to place on
+/// the clipboard, or `null` for a collapsed/empty selection. The listener calls [ClipboardEvent.preventDefault] and writes
 /// both representations via [ClipboardEvent.clipboardData.setData] — no
 /// clipboard-write permission required.
 ///
@@ -23,7 +23,7 @@ import 'package:web/web.dart';
 /// dispose.
 void Function()? registerQuillClipboardListeners({
   required bool Function() isEditorFocused,
-  required ({String html, String plain})? Function() onCopy,
+  required ({String html, String plain})? Function({required bool cut}) onCopy,
   required void Function(String? html, String? plainText) onPaste,
 }) {
   bool pasteAsPlainText = false;
@@ -38,15 +38,17 @@ void Function()? registerQuillClipboardListeners({
     }
   }.toJS;
 
-  final copyListener = (JSAny? event) {
+  JSFunction copyListener({required bool cut}) => (JSAny? event) {
     if (!isEditorFocused()) return;
-    final content = onCopy();
+    final content = onCopy(cut: cut);
     if (content == null) return;
     final clipEvent = event as ClipboardEvent;
     clipEvent.preventDefault();
     clipEvent.clipboardData?.setData('text/html', content.html);
     clipEvent.clipboardData?.setData('text/plain', content.plain);
   }.toJS;
+  final onCopyEvent = copyListener(cut: false);
+  final onCutEvent = copyListener(cut: true);
 
   final pasteListener = (JSAny? event) {
     if (!isEditorFocused()) return;
@@ -64,11 +66,13 @@ void Function()? registerQuillClipboardListeners({
   }.toJS;
 
   document.addEventListener('keydown', keydownListener, true.toJS);
-  document.addEventListener('copy', copyListener, true.toJS);
+  document.addEventListener('copy', onCopyEvent, true.toJS);
+  document.addEventListener('cut', onCutEvent, true.toJS);
   document.addEventListener('paste', pasteListener, true.toJS);
   return () {
     document.removeEventListener('keydown', keydownListener, true.toJS);
-    document.removeEventListener('copy', copyListener, true.toJS);
+    document.removeEventListener('copy', onCopyEvent, true.toJS);
+    document.removeEventListener('cut', onCutEvent, true.toJS);
     document.removeEventListener('paste', pasteListener, true.toJS);
   };
 }

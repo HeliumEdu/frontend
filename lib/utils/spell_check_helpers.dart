@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -16,6 +17,10 @@ import 'package:flutter/services.dart';
 /// runs once typing pauses instead. A request superseded by a newer one answers
 /// null, which [EditableText] takes as "no new results" and keeps shifting the
 /// last ones along with the edits.
+///
+/// The app's locales carry no region (`en`, `es`), and `UITextChecker` knows
+/// only regional dictionaries (`en_US`, `es_MX`), answering nothing for a bare
+/// language. A check asks in the device's own region for that language instead.
 SpellCheckConfiguration? get proseSpellCheck =>
     WidgetsBinding.instance.platformDispatcher.nativeSpellCheckServiceDefined
     ? _proseSpellCheck
@@ -42,7 +47,15 @@ class _DebouncedSpellCheckService implements SpellCheckService {
     final waiting = _waiting = Completer<List<SuggestionSpan>?>();
     _timer = Timer(_quietPeriod, () {
       _waiting = null;
-      waiting.complete(_system.fetchSpellCheckSuggestions(locale, text));
+      final regionalLocale = WidgetsBinding.instance.platformDispatcher.locales
+          .firstWhereOrNull(
+            (device) =>
+                device.languageCode == locale.languageCode &&
+                device.countryCode != null,
+          );
+      waiting.complete(
+        _system.fetchSpellCheckSuggestions(regionalLocale ?? locale, text),
+      );
     });
     return waiting.future;
   }

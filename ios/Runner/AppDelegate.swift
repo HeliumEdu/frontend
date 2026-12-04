@@ -21,20 +21,35 @@ import home_widget
     return command
   }()
 
+  private static let shiftTabKeyCommand: UIKeyCommand = {
+    let command = UIKeyCommand(
+      input: "\t",
+      modifierFlags: .shift,
+      action: #selector(shiftTabPressed)
+    )
+    command.wantsPriorityOverSystemBehavior = true
+    return command
+  }()
+
   private var nativeChannel: FlutterMethodChannel?
 
   /// On a Mac, the text system takes Escape in a text field to end editing,
   /// so Flutter never sees the key. This command claims it first and hands
   /// it to Flutter, except while an input method is composing, where Escape
   /// cancels the composition.
+  ///
+  /// Tab reaches a text field as a typed tab, but Shift+Tab types nothing.
+  /// Its command types the tab instead, so Shift+Tab goes back a field, or
+  /// outdents a list in a note, as Tab goes forward.
   override var keyCommands: [UIKeyCommand]? {
     guard ProcessInfo.processInfo.isiOSAppOnMac else { return super.keyCommands }
-    return (super.keyCommands ?? []) + [AppDelegate.escapeKeyCommand]
+    return (super.keyCommands ?? [])
+      + [AppDelegate.escapeKeyCommand, AppDelegate.shiftTabKeyCommand]
   }
 
   override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-    if action == #selector(escapePressed) {
-      return AppDelegate.isEditingText()
+    if action == #selector(escapePressed) || action == #selector(shiftTabPressed) {
+      return AppDelegate.editingTextInput() != nil
     }
     return super.canPerformAction(action, withSender: sender)
   }
@@ -74,6 +89,7 @@ import home_widget
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     AppDelegate.hasStartedFlutterEngine = true
     KeyboardFlickerFix.install()
+    MacTypingAssists.install()
 
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 
@@ -82,6 +98,7 @@ import home_widget
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
     )
     nativeChannel = channel
+    MacEditMenu.install(channel: channel)
     channel.setMethodCallHandler { call, result in
       switch call.method {
       case "getDeliveredReminderIdentifiers":
@@ -97,6 +114,13 @@ import home_widget
         result(AppDelegate.systemProxy())
       case "isiOSAppOnMac":
         result(ProcessInfo.processInfo.isiOSAppOnMac)
+      case "setClipboardRichText":
+        let arguments = call.arguments as! [String: String]
+        UIPasteboard.general.setItems([[
+          UTType.html.identifier: arguments["html"]!,
+          UTType.utf8PlainText.identifier: arguments["plain"]!,
+        ]])
+        result(nil)
       case "supportsWidgetInteractivity":
         if #available(iOS 17, *) {
           result(true)
@@ -137,14 +161,20 @@ import home_widget
     nativeChannel?.invokeMethod("escapePressed", arguments: nil)
   }
 
-  private static func isEditingText() -> Bool {
+  @objc private func shiftTabPressed() {
+    AppDelegate.editingTextInput()?.insertText("\t")
+  }
+
+  private static func editingTextInput() -> UITextInput? {
     let window = UIApplication.shared.connectedScenes
       .compactMap { ($0 as? UIWindowScene)?.keyWindow }
       .first
-    guard let input = window.flatMap(firstResponder(in:)) as? UITextInput else {
-      return false
+    guard let input = window.flatMap(firstResponder(in:)) as? UITextInput,
+      input.markedTextRange == nil
+    else {
+      return nil
     }
-    return input.markedTextRange == nil
+    return input
   }
 
   private static func firstResponder(in view: UIView) -> UIView? {

@@ -1,6 +1,8 @@
 package com.heliumedu.heliumapp
 
 import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.ConnectivityManager
 import android.net.Uri
 import io.flutter.embedding.android.FlutterActivity
@@ -31,6 +33,16 @@ class MainActivity : FlutterActivity() {
                     call.argument<List<String>>("identifiers")!!.forEach {
                         notificationManager.cancel(it, REMINDER_NOTIFICATION_ID)
                     }
+                    result.success(null)
+                }
+                "setClipboardRichText" -> {
+                    getSystemService(ClipboardManager::class.java).setPrimaryClip(
+                        ClipData.newHtmlText(
+                            "Helium",
+                            call.argument<String>("plain")!!,
+                            call.argument<String>("html")!!
+                        )
+                    )
                     result.success(null)
                 }
                 else -> result.notImplemented()

@@ -17,6 +17,7 @@ import 'package:heliumapp/l10n/app_localizations.dart';
 import 'package:heliumapp/utils/error_helpers.dart';
 import 'package:heliumapp/utils/forwarding_localizations.dart';
 import 'package:heliumapp/utils/platform_behavior.dart';
+import 'package:heliumapp/utils/quill_clipboard.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class HeliumQuillLocalizations extends ForwardingQuillLocalizations {
@@ -125,21 +126,25 @@ Document _unrenderableNotePlaceholder() {
 }
 
 /// Creates a [QuillController] pre-configured with Helium's clipboard settings:
-/// rich-paste enabled on native platforms, and the web paste interceptor
-/// activated on web. Where [PlatformBehavior.typesTabAsText], Tab follows
+/// on native platforms, a paste of Helium's own copy keeps its formatting
+/// ([QuillClipboard]) and anything else gets rich paste; on web, the paste
+/// interceptor takes over. Where [PlatformBehavior.typesTabAsText], Tab follows
 /// Quill's desktop rule ([allowsTypedText]). Pass an optional [document] to
 /// pre-populate content; omit it for a blank controller.
 QuillController heliumQuillController({Document? document}) {
+  late final QuillController controller;
   // ignore: experimental_member_use
   final clipboardConfig = QuillClipboardConfig(
     // ignore: experimental_member_use
     enableExternalRichPaste: !kIsWeb,
     // ignore: experimental_member_use
-    onClipboardPaste: kIsWeb ? () async => true : null,
+    onClipboardPaste: kIsWeb
+        ? () async => true
+        : () => QuillClipboard.pasteCopiedFromClipboard(controller),
   );
   // ignore: experimental_member_use
   final config = QuillControllerConfig(clipboardConfig: clipboardConfig);
-  final controller = document != null
+  controller = document != null
       ? QuillController(
           document: document,
           selection: const TextSelection.collapsed(offset: 0),
